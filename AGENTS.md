@@ -2,6 +2,8 @@
 
 An Obsidian plugin (`confluence-integration` in `manifest.json`) that publishes a vault folder to Confluence Data Center 9.2 as a page tree. Atlassian Cloud is not a supported target. This is a fork of `aaronsb/obsidian-to-confluence`, and it wraps the abandoned, Cloud-first `@markdown-confluence/lib` 5.5.2.
 
+The Data Center-native Python successor, `md2conf`, lives in a separate repository (see the Development section of `README.md`). This repository holds only the legacy Obsidian plugin, so do not add Python code here.
+
 ## Build and check
 
 - Install with `npm ci --ignore-scripts`.
