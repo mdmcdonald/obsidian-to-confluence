@@ -1,0 +1,46 @@
+# obsidian-to-confluence
+
+An Obsidian plugin (`confluence-integration` in `manifest.json`) that publishes a vault folder to Confluence Data Center 9.2 as a page tree. Atlassian Cloud is not a supported target. This is a fork of `aaronsb/obsidian-to-confluence`, and it wraps the abandoned, Cloud-first `@markdown-confluence/lib` 5.5.2.
+
+## Build and check
+
+- Install with `npm ci --ignore-scripts`.
+- Before you commit, all of these must pass: `npm test`, `npm run lint`, `npm run prettier-check`, `npm run typecheck` and `npm run build`.
+- `npm test` bundles `tests/*.test.ts` into `dist-tests/` (`esbuild.test.mjs`) and runs them with `node --test`.
+- `npm run build` type-checks `src/` and bundles `src/main.ts` into `main.js`. `main.js` is committed: rebuild and commit it whenever `src/` changes. `npm run dev` rebuilds on every change.
+- Format with `npm run fmt` (Prettier: tabs, 120 columns). ESLint and the Prettier check cover `src/` only.
+
+## Structure
+
+- `src/main.ts`: the plugin entry point, with the settings (`ObsidianPluginSettings` and the defaults in `loadSettings()`), the commands and the publish run.
+- `src/adaptors/obsidian.ts`: `ObsidianAdaptor`, which reads notes and frontmatter for the library and resolves titles, links, labels and the local page tree.
+- `src/StructuredPublisher.ts`: the library `Publisher` subclass that keeps the folder hierarchy; `src/folderTree.ts` builds that hierarchy.
+- `src/MyBaseClient.ts`: the Data Center HTTP client, with retries from `src/retry.ts`. `src/AdfToStorageFormat.ts` converts the library's ADF into storage format.
+- `src/obsidianPreprocess.ts`: rewrites Obsidian syntax (comments, wikilinks, relative links) before the library parses the Markdown.
+- `src/ConfluenceSettingTab.ts`, `src/CompletedModal.tsx` and `src/ConfluencePerPageForm.tsx`: the user interface.
+- Modules without an `obsidian` import, such as `titleResolution.ts`, `publishFilter.ts`, `publishState.ts` and `dryRun.ts`, hold the logic that `tests/` covers.
+
+## Conventions
+
+- Do not modify `@markdown-confluence/lib`. All behaviour lives in `src/`.
+- Put new logic in a module under `src/` that does not import `obsidian`, and test it in `tests/<module>.test.ts` with `node:test` and `node:assert/strict`, as `tests/folderTree.test.ts` does. Keep Obsidian-dependent code thin.
+- Give every new setting a default that keeps the current behaviour: in `loadSettings()` in `src/main.ts`, or in `DEFAULT_NAVIGATION_SETTINGS` in `src/adaptors/obsidian.ts`. Expose it in `src/ConfluenceSettingTab.ts`.
+- When a change alters the rendered output, bump `PUBLISH_HASH_SCHEMA_VERSION` in `src/adaptors/obsidian.ts`, so that skip-unchanged republishes the affected pages.
+- Report anything the user must act on through `UploadResults` (`src/publishResults.ts`) and the completion modal, not only on the console.
+- No release process is documented. The version is in `manifest.json` and `package.json`, and `CHANGELOG.md` has an `## Unreleased` section.
+- Background: `docs/codebase-audit.md` (Data Center 9.2 risks) and `docs/navigation-publishing-spec.md` (navigation features F1 to F13).
+
+## Knowledge layer
+<!-- dotty:knowledge-layer -->
+How these are used is set out in the global instructions. Paths are relative to the repository root.
+
+| Kind | Location |
+|---|---|
+| Facts | `docs/knowledge/knowledge.md` |
+| Hypotheses | `docs/knowledge/hypotheses.md` |
+| Rules | `docs/knowledge/rules.md` |
+| Quality criteria | `docs/knowledge/quality-criteria.md` |
+| Decisions | `docs/decisions/YYYY-MM-DD-topic.md` |
+| Glossary | `GLOSSARY.md`; the navigation terms are defined in section 1 of `docs/navigation-publishing-spec.md` |
+| Reviews (system reviews, thermo-nuclear ledgers, preflight records) | `docs/reviews/`; the 11 July 2026 Data Center 9.2 audit is `docs/codebase-audit.md` |
+| Claude Code auto-memory | `~/dotty/claude/memory/obsidian-to-confluence/` |
