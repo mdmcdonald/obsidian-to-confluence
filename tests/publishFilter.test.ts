@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { compileExcludes, excludeFileFormat, globToRegExpSource, parseExcludeFile } from "../src/publishFilter";
+import {
+	compileExcludes,
+	excludeFileFormat,
+	globToRegExpSource,
+	matchesExclusion,
+	parseExcludeFile,
+	publishStatus,
+	type PublishScope,
+} from "../src/publishFilter";
 
 // ---------------------------------------------------------------------------
 // Glob semantics (F3)
@@ -90,6 +98,61 @@ test("patterns are relative to the publish folder, not the vault root", () => {
 	assert.equal(p("Knowledge/domain/radar/index.md"), false);
 });
 
+test("a trailing slash names a directory at any depth", () => {
+	const p = compileExcludes(["drafts/"]);
+	assert.equal(p("drafts/x.md"), true);
+	assert.equal(p("a/b/drafts/deep/x.md"), true);
+	assert.equal(p("drafts.md"), false);
+	assert.equal(compileExcludes(["notes/drafts/"])("a/notes/drafts/x.md"), false, "an inner slash anchors it");
+});
+
+test("a leading slash anchors to the publish folder, and a leading ./ is ignored", () => {
+	for (const pattern of ["/drafts", "/drafts/", "/drafts/**"]) {
+		const p = compileExcludes([pattern]);
+		assert.equal(p("drafts/x.md"), true, pattern);
+		assert.equal(p("a/drafts/x.md"), false, pattern);
+	}
+	assert.equal(compileExcludes(["./notes/*.md"])("notes/x.md"), true);
+});
+
+// ---------------------------------------------------------------------------
+// The publish decision
+// ---------------------------------------------------------------------------
+
+const SCOPE: PublishScope = {
+	folderToPublish: "Docs",
+	excludes: compileExcludes(["_drafts/"]),
+	reportPath: "Docs/_check.md",
+};
+const status = (path: string, frontmatter?: Record<string, unknown>) => publishStatus(path, { frontmatter }, SCOPE);
+
+test("a note in the publish folder is published unless a pattern or its author says no", () => {
+	assert.equal(status("Docs/a.md"), "published");
+	assert.equal(status("Docs/_drafts/a.md"), "excluded");
+	assert.equal(status("Docs/a.md", { "connie-publish": false }), "opted-out");
+	assert.equal(status("Other/a.md"), "out-of-scope");
+	assert.equal(status("Docs-old/a.md"), "out-of-scope");
+});
+
+test("connie-publish: true beats a pattern and the publish folder", () => {
+	assert.equal(status("Docs/_drafts/a.md", { "connie-publish": true }), "published");
+	assert.equal(status("Other/a.md", { "connie-publish": true }), "published");
+	assert.equal(matchesExclusion("Docs/_drafts/a.md", SCOPE), true);
+	assert.equal(matchesExclusion("Other/_drafts/a.md", SCOPE), false, "patterns only apply inside the folder");
+});
+
+test("drawings and the check report are never published, even when opted in", () => {
+	const optIn = { "connie-publish": true };
+	assert.equal(status("Docs/_check.md", optIn), "not-a-note");
+	assert.equal(status("Docs/Sketch.excalidraw.md", optIn), "not-a-note");
+	assert.equal(status("Docs/Sketch.md", { ...optIn, "excalidraw-plugin": "parsed" }), "not-a-note");
+	assert.equal(status("Docs/About excalidraw.md"), "published");
+});
+
+test("a note Obsidian has not indexed is not decided either way", () => {
+	assert.equal(publishStatus("Docs/a.md", null, SCOPE), "not-indexed");
+});
+
 // ---------------------------------------------------------------------------
 // Exclusion list files (F3)
 // ---------------------------------------------------------------------------
@@ -114,8 +177,32 @@ test("a YAML flow-style exclude list is read on one line", () => {
 	assert.deepEqual(parseExcludeFile("exclude: [\"a/**\", 'b']", "yaml"), ["a/**", "b"]);
 });
 
-test("a YAML file with no exclude key yields nothing", () => {
-	assert.deepEqual(parseExcludeFile("version: 1\nother:\n  - x", "yaml"), []);
+test("a YAML flow list may span lines, and a glob in it may contain brackets", () => {
+	const yaml = ["exclude: [", "  '**/draft[0-9].md',  # numbered drafts", "  b/**", "]", "other: x"].join("\n");
+	assert.deepEqual(parseExcludeFile(yaml, "yaml"), ["**/draft[0-9].md", "b/**"]);
+});
+
+test("a YAML exclude may be a single string", () => {
+	assert.deepEqual(parseExcludeFile("exclude: '_drafts/**' # for now", "yaml"), ["_drafts/**"]);
+});
+
+test("an empty YAML exclude list is a valid list", () => {
+	for (const yaml of ["exclude: []", "exclude:", "exclude:\n  # nothing yet\nother: x"]) {
+		assert.deepEqual(parseExcludeFile(yaml, "yaml"), [], yaml);
+	}
+});
+
+test("a YAML file without a readable exclude list is refused, not read as empty", () => {
+	for (const yaml of [
+		"version: 1\nother:\n  - x",
+		"- drafts/**",
+		"",
+		'exclude: ["a/**", b',
+		"exclude:\n  drafts:\n    - a/**",
+		"rules:\n  exclude:\n    - a/**",
+	]) {
+		assert.throws(() => parseExcludeFile(yaml, "yaml"), Error, yaml);
+	}
 });
 
 test("a plain-text list file is one pattern per line with # comments", () => {

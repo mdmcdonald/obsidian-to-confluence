@@ -24,7 +24,8 @@ export type LinkDiagnosticKind =
 	| "title-truncated"
 	| "root-landing-refused"
 	| "title-collides-in-space"
-	| "title-collides-with-note";
+	| "title-collides-with-note"
+	| "settings-file-unusable";
 
 export type DiagnosticSeverity = "error" | "warning";
 
@@ -55,6 +56,7 @@ export const LINK_DIAGNOSTIC_KINDS: readonly LinkDiagnosticKind[] = [
 	"root-landing-refused",
 	"title-collides-in-space",
 	"title-collides-with-note",
+	"settings-file-unusable",
 ];
 
 /** Default severity per kind. A link that silently points at the wrong page is
@@ -74,6 +76,7 @@ export const DIAGNOSTIC_SEVERITY: Record<LinkDiagnosticKind, DiagnosticSeverity>
 	"root-landing-refused": "warning",
 	"title-collides-in-space": "error",
 	"title-collides-with-note": "error",
+	"settings-file-unusable": "error",
 };
 
 /** One-line human summary per kind, used by the report and the modal. */
@@ -92,6 +95,7 @@ export const DIAGNOSTIC_LABEL: Record<LinkDiagnosticKind, string> = {
 	"root-landing-refused": "Root landing not written into the parent page",
 	"title-collides-in-space": "Title already used by a page outside the publish tree",
 	"title-collides-with-note": "Title already used by a page published from another note",
+	"settings-file-unusable": "File named in the settings could not be used",
 };
 
 export type DiagnosticSink = (diagnostic: LinkDiagnostic) => void;

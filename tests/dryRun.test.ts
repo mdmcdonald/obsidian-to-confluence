@@ -13,6 +13,7 @@ const EMPTY: DryRunInput = {
 	folderToPublish: "Knowledge",
 	generatedAt: "2026-09-01T09:00:00.000Z",
 	counts: { publishablePages: 0, folderPages: 0, excludedByGlob: 0, excludedByFrontmatter: 0 },
+	overruledExclusions: [],
 	renames: [],
 	landingConflicts: [],
 	folderTitles: [],
@@ -24,6 +25,7 @@ const FULL: DryRunInput = {
 	folderToPublish: "Knowledge",
 	generatedAt: "2026-09-01T09:00:00.000Z",
 	counts: { publishablePages: 2700, folderPages: 222, excludedByGlob: 41, excludedByFrontmatter: 7 },
+	overruledExclusions: ["Knowledge/_drafts/kept.md"],
 	renames: [{ filePath: "Knowledge/a/overview.md", originalTitle: "Overview", renamedTitle: "Overview (a1b2c3)" }],
 	landingConflicts: [
 		{
@@ -71,11 +73,10 @@ test("the report contains every section, in order, even when empty", () => {
 	}
 });
 
-test("the sections are exactly the six the specification names", () => {
-	assert.deepEqual(
-		[...DRY_RUN_SECTIONS],
-		["Summary", "Title renames", "Landing conflicts", "Folder titles", "Diagnostics", "Label preview"],
-	);
+test("notes published in spite of an exclusion pattern are listed", () => {
+	const report = formatDryRunReport(FULL);
+	assert.match(report, /\| Excluded by glob, but published anyway \| 1 \|/);
+	assert.match(report, /## Exclusions overruled by a note[\s\S]*- `Knowledge\/_drafts\/kept\.md`/);
 });
 
 test("the report is itself marked unpublishable and says nothing was written", () => {

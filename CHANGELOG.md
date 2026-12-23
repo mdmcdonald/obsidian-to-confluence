@@ -16,6 +16,28 @@
   previous publish.
 * Let a new note take over the page of a deleted note with the same title.
 
+### Which notes are published
+
+* Stop writing `connie-publish: true` into every published note. It turned each note into a
+  permanent opt-in, so an exclusion pattern added later, or a narrower "Folder to publish",
+  had no effect on it. Notes that already carry the key keep it, because it cannot be told
+  apart from your own: "Check Confluence links and titles" lists the ones a pattern would
+  otherwise exclude.
+* A note that is outside "Folder to publish" and has no `connie-publish: true` is no longer
+  published. Its page is left alone, not reported or trashed.
+* Publish nothing when the exclusion list file is missing or cannot be read. Before, every
+  note it named was published. Report a missing label vocabulary file in the results.
+* Keep a note published when its page was deleted in Confluence. Before, it was set to
+  `connie-publish: false`. The page is created again.
+* Exclusion patterns: `drafts/` now matches at any depth, `/drafts` matches only at the top
+  of the publish folder, and `./` at the start is ignored. Check a list that relies on
+  `drafts/` matching only at the top, because more notes may now be excluded.
+* Never publish Excalidraw drawings. The old check could not match a `.excalidraw.md` file.
+  Pages already made from drawings are treated like those of a deleted note.
+* Say why, when a note published on its own is held back.
+* "Enable publishing" now works on a note that an exclusion pattern matches.
+* Keep comments typed into the exclusion pattern box.
+
 ### Python publisher relocation
 
 * Move the Data Center-native Python application, specification and test suite to the

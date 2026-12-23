@@ -6,7 +6,7 @@ import { TFile, TFolder } from "obsidian";
 import ConfluencePlugin, { type ObsidianPluginSettings } from "../../src/main";
 import type { UploadResults } from "../../src/publishResults";
 import { MockDataCenter, PARENT_ID } from "./mockDataCenter";
-import { setTransport, shown } from "./obsidianStub";
+import { setTransport, shown, type Plugin as StubPlugin } from "./obsidianStub";
 
 export { MockDataCenter, PARENT_ID, SERVICE_ACCOUNT, failure } from "./mockDataCenter";
 export { shown } from "./obsidianStub";
@@ -40,6 +40,8 @@ export class Harness {
 	plugin!: ConfluencePlugin;
 	/** Console output of the plugin calls so far. */
 	readonly log: string[] = [];
+	/** Notes Obsidian has not indexed yet, so their metadata is unknown. */
+	readonly unindexed = new Set<string>();
 	private readonly files = new Map<string, VaultFile>();
 
 	constructor(readonly dc: MockDataCenter) {}
@@ -93,6 +95,19 @@ export class Harness {
 		const { frontmatter = {}, body } = parseNote(this.file(path).raw);
 		change(frontmatter);
 		this.put(path, serialiseNote(frontmatter, body));
+	}
+
+	/**
+	 * Run an editor command on a note. Returns false when the command is not
+	 * offered for it.
+	 */
+	async command(id: string, path: string): Promise<boolean> {
+		const command = (this.plugin as unknown as StubPlugin).commands.get(id);
+		const view = { file: this.file(path) };
+		if (!command?.editorCheckCallback?.(true, null, view)) return false;
+		command.editorCheckCallback(false, null, view);
+		await new Promise((resolve) => setImmediate(resolve));
+		return true;
 	}
 
 	/** The Confluence page id the publisher wrote into a note. */
@@ -159,7 +174,8 @@ export class Harness {
 			metadataCache: {
 				getCache: (path: string) => {
 					const file = this.files.get(path);
-					return file ? { frontmatter: parseNote(file.raw).frontmatter } : null;
+					if (!file || this.unindexed.has(path)) return null;
+					return { frontmatter: parseNote(file.raw).frontmatter };
 				},
 				getFirstLinkpathDest: (link: string) =>
 					this.files.get(link) ??
@@ -167,7 +183,11 @@ export class Harness {
 					[...this.files.values()].find((f) => f.basename === link || f.path.endsWith(`/${link}.md`)) ??
 					null,
 			},
-			workspace: { getActiveViewOfType: () => null, getLeaf: () => ({ openFile: async () => {} }) },
+			workspace: {
+				getActiveViewOfType: () => null,
+				getLeaf: () => ({ openFile: async () => {} }),
+				onLayoutReady: (callback: () => void) => callback(),
+			},
 			fileManager: {
 				processFrontMatter: async (f: VaultFile, change: (frontmatter: Frontmatter) => void) =>
 					this.setFrontmatter(f.path, change),

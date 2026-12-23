@@ -5,12 +5,9 @@ import type { TaxonomyLabelField } from "./taxonomyLabels";
 /** Frontmatter fields offered as label sources (F8), in the order they appear. */
 const LABEL_SOURCE_FIELDS: TaxonomyLabelField[] = ["tags", "subject", "type", "domain", "status", "lifecycle_phase"];
 
-/** Text-area value -> trimmed, comment-free, non-empty lines. */
-function parseLines(value: string): string[] {
-	return value
-		.split("\n")
-		.map((line) => line.trim())
-		.filter((line) => line.length > 0 && !line.startsWith("#"));
+/** The non-blank lines, trimmed. */
+function nonBlank(lines: string[]): string[] {
+	return lines.map((line) => line.trim()).filter((line) => line.length > 0);
 }
 
 export class ConfluenceSettingTab extends PluginSettingTab {
@@ -243,13 +240,13 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("When a note is deleted")
 			.setDesc(
-				'On "Publish All", what to do with a locally tracked page whose source note was deleted or unpublished. Trash uses the documented Data Center DELETE operation to move it to the space trash; Report only logs without touching Confluence. Review cached/frontmatter page IDs before enabling Trash; remote managed-ownership verification is not implemented yet.',
+				'On "Publish All", what to do with a page whose note was deleted, excluded by a pattern, or set to connie-publish: false. A note that is only outside "Folder to publish" keeps its page. The plugin does not check who created a page, so before choosing trash, make sure no note has the connie-page-id of a page you want to keep.',
 			)
 			.addDropdown((dropdown) => {
 				dropdown
 					.addOptions({
 						off: "Do nothing (off)",
-						report: "Report only (log)",
+						report: "List them in the results",
 						trash: "Move the page to trash",
 					})
 					.setValue(this.plugin.settings.onDeletedNote)
@@ -387,8 +384,8 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.addLinesSetting(
 			containerEl,
 			"Exclusion patterns",
-			"One glob per line, matched against each note's path relative to the publish folder. Supports *, **, ? and [abc]; a leading ! re-includes. A note with connie-publish: true is published even if a pattern matches it. Lines starting with # are comments.",
-			"**/_drafts/**\n*.canvas\n!keep/**",
+			"One glob per line, matched against each note's path relative to the publish folder. Supports *, **, ? and [abc]; a leading ! re-includes. A pattern without a slash, or with only a trailing one, matches at any depth; start it with / to match only at the top of the publish folder. A note with connie-publish: true is published even if a pattern matches it. Lines starting with # are comments.",
+			"_drafts/\n/archive/**\n!/archive/keep/**",
 			() => this.plugin.settings.excludeGlobs,
 			(value) => {
 				this.plugin.settings.excludeGlobs = value;
@@ -398,7 +395,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Exclusion list file")
 			.setDesc(
-				"Vault-relative path to a file of more exclusion patterns, concatenated with the list above. A .yaml/.yml file uses a top-level exclude: list; anything else is one pattern per line with # comments.",
+				"Vault-relative path to a file of more exclusion patterns, concatenated with the list above. A .yaml/.yml file uses a top-level exclude: list; anything else is one pattern per line with # comments. If the file is missing or cannot be read, nothing is published.",
 			)
 			.addText((text) =>
 				text
@@ -470,7 +467,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 			"py\nipynb\npdf",
 			() => this.plugin.settings.assetLinkExtensions,
 			(value) => {
-				this.plugin.settings.assetLinkExtensions = value.map((e) => e.replace(/^\./, "").toLowerCase());
+				this.plugin.settings.assetLinkExtensions = nonBlank(value).map((e) => e.replace(/^\./, "").toLowerCase());
 			},
 		);
 
@@ -684,7 +681,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 					.setPlaceholder(placeholder)
 					.setValue(get().join("\n"))
 					.onChange(async (value) => {
-						set(parseLines(value));
+						set(value.split("\n"));
 						await this.plugin.saveSettings();
 					});
 			});

@@ -1,4 +1,4 @@
-import { Vault, MetadataCache, App, TFile } from "obsidian";
+import { Vault, MetadataCache, App, TFile, normalizePath } from "obsidian";
 import {
 	ConfluenceUploadSettings,
 	BinaryFile,
@@ -52,7 +52,16 @@ import {
 	encodeMetadataBlock,
 } from "../obsidianPreprocess";
 import { LinkDiagnostic, makeDiagnostic } from "../linkDiagnostics";
-import { compileExcludes, excludeFileFormat, parseExcludeFile, type ExcludePredicate } from "../publishFilter";
+import {
+	compileExcludes,
+	excludeFileFormat,
+	matchesExclusion,
+	parseExcludeFile,
+	publishStatus,
+	type ExcludePredicate,
+	type PublishScope,
+	type PublishStatus,
+} from "../publishFilter";
 import {
 	consumeFirstHeading,
 	findFirstHeadingLine,
@@ -126,6 +135,15 @@ function humaniseRef(v: string): string {
 		.replace(/--/g, " ")
 		.replace(/[_-]/g, " ")
 		.trim();
+}
+
+function errorText(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+/** The vault path the dry run writes to, for a setting that may be blank. */
+export function dryRunReportPath(setting: string | undefined): string {
+	return normalizePath((setting ?? "").trim() || DEFAULT_NAVIGATION_SETTINGS.dryRunReportPath);
 }
 
 /** Insert a block immediately after the YAML frontmatter (or at the top). */
@@ -252,6 +270,8 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	private landingToFolderTitle: Map<string, string> = new Map();
 	/** Compiled exclusion predicate, rebuilt each computePublishContext(). */
 	private excludes: ExcludePredicate = () => false;
+	/** Why the configured exclusion list file could not be used, if it could not. */
+	exclusionListProblem: string | undefined;
 	/** Vocabulary allowlist for labels; empty means "no vocabulary configured". */
 	private labelAllowlist: Set<string> = new Set();
 	/** Diagnostics collected per source page during loadMarkdownFile(). */
@@ -262,8 +282,6 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	private labelsByPath: Map<string, string[]> = new Map();
 	/** Labels the vocabulary allowlist rejected, with frequency (dry run). */
 	private droppedLabelCounts: Map<string, number> = new Map();
-	/** Counts of what the exclusion rules removed, for the dry-run summary. */
-	private exclusionCounts = { glob: 0, frontmatter: 0 };
 	/** page title of a file → the pages whose `parent` points at it (F12). */
 	private childrenByParentPath: Map<string, string[]> = new Map();
 	/** The configured parent page's title, when the root landing is promoted. */
@@ -285,64 +303,60 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 
 	// -- publish set ---------------------------------------------------------
 
-	/** The publish-folder-relative path used for exclusion matching. */
-	private relativeToPublishFolder(vaultPath: string): string {
-		return relativeTo(this.settings.folderToPublish ?? "", vaultPath);
+	private get scope(): PublishScope {
+		return {
+			folderToPublish: this.settings.folderToPublish ?? "",
+			excludes: this.excludes,
+			reportPath: dryRunReportPath(this.nav.dryRunReportPath),
+		};
 	}
 
-	private isPublishable(file: TFile): boolean {
-		if (file.path.endsWith(".excalidraw")) return false;
-		// The dry-run report is generated INTO the vault; never publish it back.
-		if (this.nav.dryRunReportPath && file.path === this.nav.dryRunReportPath.trim()) return false;
-		const fileFM = this.metadataCache.getCache(file.path);
-		if (!fileFM) return false;
-		const frontMatter = fileFM.frontmatter;
-		const optedIn = !!frontMatter && frontMatter["connie-publish"] === true;
-		const optedOut = !!frontMatter && frontMatter["connie-publish"] === false;
-
-		if (optedOut) return false;
-		const inScope = isPathInFolder(file.path, this.settings.folderToPublish) || optedIn;
-		if (!inScope) return false;
-
-		// An explicit `connie-publish: true` beats a matching exclusion glob —
-		// the note's author has overruled the corpus-wide rule.
-		if (!optedIn && this.excludes(this.relativeToPublishFolder(file.path))) return false;
-		return true;
+	/** Whether a vault file is published, and if not, why. */
+	publishStatus(path: string): PublishStatus {
+		return publishStatus(path, this.metadataCache.getCache(path), this.scope);
 	}
 
-	/** True when a vault file is deliberately kept out of the publish set. */
-	private isExcluded(vaultPath: string): boolean {
-		const fm = this.metadataCache.getCache(vaultPath)?.frontmatter;
-		if (fm && fm["connie-publish"] === false) return true;
-		if (fm && fm["connie-publish"] === true) return false;
-		return this.excludes(this.relativeToPublishFolder(vaultPath));
+	/**
+	 * Whether publishing this note takes `connie-publish: true`, because it is
+	 * outside the publish folder or an exclusion pattern matches it.
+	 */
+	needsOptIn(path: string): boolean {
+		return !isPathInFolder(path, this.scope.folderToPublish) || matchesExclusion(path, this.scope);
 	}
 
-	/** Why a file is NOT publishable — used only by the dry-run counters. */
-	private exclusionReason(file: TFile): "glob" | "frontmatter" | null {
-		const frontMatter = this.metadataCache.getCache(file.path)?.frontmatter;
-		if (frontMatter && frontMatter["connie-publish"] === false) return "frontmatter";
-		if (frontMatter && frontMatter["connie-publish"] === true) return null;
-		if (!isPathInFolder(file.path, this.settings.folderToPublish)) return null;
-		if (this.excludes(this.relativeToPublishFolder(file.path))) return "glob";
-		return null;
-	}
-
-	async getAllPublishableFilePaths(): Promise<string[]> {
+	private markdownPaths(...statuses: PublishStatus[]): string[] {
 		return this.vault
 			.getMarkdownFiles()
-			.filter((f) => this.isPublishable(f))
-			.map((f) => f.path);
+			.map((file) => file.path)
+			.filter((path) => statuses.includes(this.publishStatus(path)));
+	}
+
+	getAllPublishableFilePaths(): string[] {
+		return this.markdownPaths("published");
+	}
+
+	/**
+	 * Notes that are not in the publish set, though nobody chose to unpublish
+	 * them: they are outside the publish folder, or not indexed yet. Their pages
+	 * are left alone.
+	 */
+	getUndecidedFilePaths(): string[] {
+		return this.markdownPaths("out-of-scope", "not-indexed");
 	}
 
 	/** The Confluence page ids these notes carry in their frontmatter. */
 	getPageIds(paths: string[]): Set<string> {
 		const ids = new Set<string>();
 		for (const path of paths) {
-			const id = this.metadataCache.getCache(path)?.frontmatter?.["connie-page-id"];
-			if (id != null && id !== "") ids.add(String(id));
+			const id = this.pageIdOf(path);
+			if (id !== undefined) ids.add(id);
 		}
 		return ids;
+	}
+
+	private pageIdOf(path: string): string | undefined {
+		const id = this.metadataCache.getCache(path)?.frontmatter?.["connie-page-id"];
+		return id == null || id === "" ? undefined : String(id);
 	}
 
 	/**
@@ -360,41 +374,45 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		return this.folderTitleByPath.get(folderRelPath);
 	}
 
-	/** Read the configured exclusion-list file (if any) and compile the globs. */
-	private async compileExclusionRules(): Promise<void> {
+	/**
+	 * Read the exclusion patterns and compile them. When the configured list file
+	 * cannot be used, `exclusionListProblem` says why: the notes it was meant to
+	 * hold back then look publishable.
+	 */
+	async loadExclusionRules(): Promise<void> {
 		const patterns = [...(this.nav.excludeGlobs ?? [])];
 		const listPath = (this.nav.excludeListFile ?? "").trim();
+		this.exclusionListProblem = undefined;
 		if (listPath) {
-			const file = this.app.vault.getAbstractFileByPath(listPath);
-			if (file instanceof TFile) {
-				try {
-					const content = await this.vault.cachedRead(file);
-					patterns.push(...parseExcludeFile(content, excludeFileFormat(listPath)));
-				} catch (e) {
-					console.warn(`[Confluence] Could not read exclusion list ${listPath}:`, e);
-				}
-			} else {
-				console.warn(`[Confluence] Exclusion list file not found: ${listPath}`);
+			try {
+				patterns.push(...parseExcludeFile(await this.readSettingsFile(listPath), excludeFileFormat(listPath)));
+			} catch (e) {
+				this.exclusionListProblem = `Exclusion list file ${listPath}: ${errorText(e)}`;
 			}
 		}
 		this.excludes = compileExcludes(patterns);
 	}
 
-	/** Read the configured label vocabulary file (if any). */
+	/**
+	 * Read the configured label vocabulary file (if any). When it cannot be read,
+	 * labels are published unfiltered: an empty vocabulary would strip every label
+	 * the plugin has applied so far.
+	 */
 	private async loadLabelAllowlist(): Promise<void> {
 		this.labelAllowlist = new Set();
 		const path = (this.nav.labelAllowlistFile ?? "").trim();
 		if (!path) return;
-		const file = this.app.vault.getAbstractFileByPath(path);
-		if (!(file instanceof TFile)) {
-			console.warn(`[Confluence] Label vocabulary file not found: ${path}`);
-			return;
-		}
 		try {
-			this.labelAllowlist = parseLabelAllowlist(await this.vault.cachedRead(file));
+			this.labelAllowlist = parseLabelAllowlist(await this.readSettingsFile(path));
 		} catch (e) {
-			console.warn(`[Confluence] Could not read label vocabulary ${path}:`, e);
+			this.addDiagnostic(makeDiagnostic("settings-file-unusable", path, `Label vocabulary: ${errorText(e)}`));
 		}
+	}
+
+	private async readSettingsFile(path: string): Promise<string> {
+		const file = this.app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile)) throw new Error("it does not exist in the vault");
+		return this.vault.cachedRead(file);
 	}
 
 	// -- publish context -----------------------------------------------------
@@ -420,13 +438,14 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	 *
 	 * @param deduplicateTitles when true, colliding titles are renamed; the
 	 *   title map is built regardless (wikilink resolution needs it either way).
+	 * @returns the vault path of every note in the publish set.
 	 *
 	 * Cost note: resolving any [[link]] requires knowing the target's title, so
 	 * unless titles come from filenames alone this reads every publishable file
 	 * (cachedRead). Even for a single-file publish the whole publishable set is
 	 * walked, because a published page may link to any other.
 	 */
-	async computePublishContext(deduplicateTitles: boolean): Promise<void> {
+	async computePublishContext(deduplicateTitles: boolean): Promise<string[]> {
 		this.dedupMap.clear();
 		this.publishTitleByPath.clear();
 		this.publishableByStem.clear();
@@ -437,19 +456,15 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		this.labelsByPath.clear();
 		this.droppedLabelCounts.clear();
 		this.childrenByParentPath.clear();
-		this.exclusionCounts = { glob: 0, frontmatter: 0 };
 
-		await this.compileExclusionRules();
+		await this.loadExclusionRules();
+		if (this.exclusionListProblem) {
+			const path = this.nav.excludeListFile.trim();
+			this.addDiagnostic(makeDiagnostic("settings-file-unusable", path, this.exclusionListProblem));
+		}
 		await this.loadLabelAllowlist();
 
-		const paths = await this.getAllPublishableFilePaths();
-
-		// Count what the exclusion rules removed (dry-run summary only).
-		for (const file of this.vault.getMarkdownFiles()) {
-			const reason = this.exclusionReason(file);
-			if (reason === "glob") this.exclusionCounts.glob++;
-			else if (reason === "frontmatter") this.exclusionCounts.frontmatter++;
-		}
+		const paths = this.getAllPublishableFilePaths();
 
 		// Title resolution needs file contents unless every title comes from a
 		// filename; skip the reads when it does.
@@ -526,7 +541,7 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		this.folderTitleByPath.clear();
 		this.folderTitleOrigin.clear();
 		this.landingToFolderTitle.clear();
-		if (this.preserveFolderStructure && paths.length > 0) {
+		if (this.preserveFolderStructure) {
 			const structure = deriveStructure(paths);
 			// A landing file becomes its folder's page, so its own title is not a
 			// competing file title — otherwise every landing-titled folder would
@@ -590,6 +605,7 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 
 		// Inverse of `parent` (F12): which published pages decompose from each page.
 		this.buildDecompositionIndex(paths);
+		return paths;
 	}
 
 	/** The library setting must not fight the plugin's own title resolution. */
@@ -664,8 +680,14 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 			.sort((a, b) => a.relPath.localeCompare(b.relPath));
 	}
 
-	getExclusionCounts(): { glob: number; frontmatter: number } {
-		return { ...this.exclusionCounts };
+	/** What the exclusion rules held back or were overruled on, for the dry run. */
+	getExclusions(): { excluded: number; optedOut: number; overruled: string[] } {
+		const inFolder = (path: string) => isPathInFolder(path, this.scope.folderToPublish);
+		return {
+			excluded: this.markdownPaths("excluded").length,
+			optedOut: this.markdownPaths("opted-out").filter(inFolder).length,
+			overruled: this.getAllPublishableFilePaths().filter((path) => matchesExclusion(path, this.scope)),
+		};
 	}
 
 	getDiagnostics(): LinkDiagnostic[] {
@@ -813,7 +835,12 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		if (!dest) return { inVault: false, publishable: false };
 		// In the vault but not published: say so precisely, so the author can tell
 		// a deliberate exclusion from a note that was simply never in scope.
-		return { inVault: true, publishable: false, title: dest.basename, excluded: this.isExcluded(dest.path) };
+		return { inVault: true, publishable: false, title: dest.basename, excluded: this.isHeldBack(dest.path) };
+	}
+
+	/** True when a vault file is deliberately kept out of the publish set. */
+	private isHeldBack(path: string): boolean {
+		return ["opted-out", "excluded"].includes(this.publishStatus(path));
 	}
 
 	/** Index every publishable path by its lower-cased file stem. */
@@ -918,7 +945,7 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		}
 		for (const candidate of candidates) {
 			if (this.app.vault.getAbstractFileByPath(candidate) instanceof TFile) {
-				return { inVault: true, publishable: false, excluded: this.isExcluded(candidate) };
+				return { inVault: true, publishable: false, excluded: this.isHeldBack(candidate) };
 			}
 		}
 		return { inVault: false, publishable: false };
@@ -1087,16 +1114,9 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	}
 
 	async getMarkdownFilesToUpload(): Promise<FilesToUpload> {
-		const filesToPublish: TFile[] = [];
-		for (const file of this.vault.getMarkdownFiles()) {
-			if (this.batchFilter && !this.batchFilter.has(file.path)) continue;
-			if (!this.isPublishable(file)) continue;
-			filesToPublish.push(file);
-		}
-
 		const filesToUpload: MarkdownFile[] = [];
-		for (const file of filesToPublish) {
-			filesToUpload.push(await this.loadMarkdownFile(file.path));
+		for (const path of this.batchFilter ?? this.getAllPublishableFilePaths()) {
+			if (this.publishStatus(path) === "published") filesToUpload.push(await this.loadMarkdownFile(path));
 		}
 		return filesToUpload;
 	}
@@ -1278,26 +1298,34 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		};
 	}
 
+	/**
+	 * Called by the library to write back what it learnt about a page. Only the
+	 * page id is stored. The library also passes `publish: true` for every note it
+	 * publishes, which would turn the note into a permanent opt-in that no
+	 * exclusion pattern can reach, and `publish: false` when a page has gone from
+	 * Confluence, which would silently unpublish the note.
+	 */
 	async updateMarkdownValues(
 		absoluteFilePath: string,
 		values: Partial<ConfluencePageConfig.ConfluencePerPageAllValues>,
 	): Promise<void> {
-		const config = ConfluencePageConfig.conniePerPageConfig;
-		const file = this.app.vault.getAbstractFileByPath(absoluteFilePath);
-		if (file instanceof TFile) {
-			await this.app.fileManager.processFrontMatter(file, (fm) => {
-				for (const propertyKey in config) {
-					if (!config.hasOwnProperty(propertyKey)) {
-						continue;
-					}
+		if (!("pageId" in values) || this.pageIdOf(absoluteFilePath) === values.pageId) return;
+		await this.writePageSettings(absoluteFilePath, { pageId: values.pageId });
+	}
 
-					const { key } = config[propertyKey as keyof ConfluencePageConfig.ConfluencePerPageConfig];
-					const value = values[propertyKey as keyof ConfluencePageConfig.ConfluencePerPageAllValues];
-					if (propertyKey in values) {
-						fm[key] = value;
-					}
-				}
-			});
-		}
+	/** Write per-page settings the author chose into the note's frontmatter. */
+	async writePageSettings(
+		path: string,
+		values: Partial<ConfluencePageConfig.ConfluencePerPageAllValues>,
+	): Promise<void> {
+		const file = this.app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile)) return;
+		await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
+			for (const [property, value] of Object.entries(values)) {
+				const { key } = ConfluencePageConfig.conniePerPageConfig[property as keyof typeof values];
+				if (value === undefined) delete frontmatter[key];
+				else frontmatter[key] = value;
+			}
+		});
 	}
 }
