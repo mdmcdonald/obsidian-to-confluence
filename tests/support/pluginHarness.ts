@@ -1,0 +1,204 @@
+/**
+ * Runs the real plugin entry point against an in-memory vault and a mock Data
+ * Center, so a test can drive `doPublish` the way the commands do.
+ */
+import { TFile, TFolder } from "obsidian";
+import ConfluencePlugin, { type ObsidianPluginSettings } from "../../src/main";
+import type { UploadResults } from "../../src/publishResults";
+import { MockDataCenter, PARENT_ID } from "./mockDataCenter";
+import { setTransport, shown } from "./obsidianStub";
+
+export { MockDataCenter, PARENT_ID, SERVICE_ACCOUNT, failure } from "./mockDataCenter";
+export { shown } from "./obsidianStub";
+
+type Frontmatter = Record<string, unknown>;
+type Note = string | { frontmatter?: Frontmatter; body?: string };
+/** The stub's TFile, plus the raw text the in-memory vault holds for it. */
+type VaultFile = TFile & { raw: string };
+
+const FRONTMATTER = /^---\n([\s\S]*?\n)?---(?:\n|$)/;
+
+/** Frontmatter here is one `key: <JSON>` per line, which is also valid YAML. */
+function parseNote(raw: string): { frontmatter: Frontmatter | undefined; body: string } {
+	const match = FRONTMATTER.exec(raw);
+	if (!match) return { frontmatter: undefined, body: raw };
+	const frontmatter: Frontmatter = {};
+	for (const line of (match[1] ?? "").split("\n").filter(Boolean)) {
+		const colon = line.indexOf(": ");
+		frontmatter[line.slice(0, colon)] = JSON.parse(line.slice(colon + 2));
+	}
+	return { frontmatter, body: raw.slice(match[0].length) };
+}
+
+function serialiseNote(frontmatter: Frontmatter | undefined, body: string): string {
+	const keys = Object.keys(frontmatter ?? {}).filter((key) => frontmatter?.[key] !== undefined);
+	if (keys.length === 0) return body;
+	return `---\n${keys.map((key) => `${key}: ${JSON.stringify(frontmatter?.[key])}`).join("\n")}\n---\n${body}`;
+}
+
+export class Harness {
+	plugin!: ConfluencePlugin;
+	/** Console output of the plugin calls so far. */
+	readonly log: string[] = [];
+	private readonly files = new Map<string, VaultFile>();
+
+	constructor(readonly dc: MockDataCenter) {}
+
+	/** Create or replace a vault file. */
+	write(path: string, note: Note): void {
+		const { frontmatter, body } = typeof note === "string" ? { frontmatter: undefined, body: note } : note;
+		this.put(path, serialiseNote(frontmatter, body ?? `Text of ${path}`));
+	}
+
+	private put(path: string, raw: string): void {
+		const file = this.files.get(path) ?? (new TFile() as VaultFile);
+		file.path = path;
+		file.name = path.split("/").pop() ?? "";
+		const dot = file.name.lastIndexOf(".");
+		file.extension = file.name.slice(dot + 1);
+		file.basename = file.name.slice(0, dot);
+		file.parent = { name: path.split("/").at(-2) ?? "" } as TFile["parent"];
+		file.raw = raw;
+		this.files.set(path, file);
+	}
+
+	private file(path: string): VaultFile {
+		const file = this.files.get(path);
+		if (!file) throw new Error(`No vault file ${path}`);
+		return file;
+	}
+
+	/** Replace a note's body and keep its frontmatter, as an author's edit does. */
+	edit(path: string, body: string): void {
+		this.put(path, serialiseNote(this.frontmatter(path), body));
+	}
+
+	remove(path: string): void {
+		this.file(path);
+		this.files.delete(path);
+	}
+
+	/** Move a note. Its frontmatter, and so its connie-page-id, travels with it. */
+	move(from: string, to: string): void {
+		const { raw } = this.file(from);
+		this.files.delete(from);
+		this.put(to, raw);
+	}
+
+	frontmatter(path: string): Frontmatter | undefined {
+		return parseNote(this.file(path).raw).frontmatter;
+	}
+
+	setFrontmatter(path: string, change: (frontmatter: Frontmatter) => void): void {
+		const { frontmatter = {}, body } = parseNote(this.file(path).raw);
+		change(frontmatter);
+		this.put(path, serialiseNote(frontmatter, body));
+	}
+
+	/** The Confluence page id the publisher wrote into a note. */
+	pageId(path: string): string {
+		return String(this.frontmatter(path)?.["connie-page-id"]);
+	}
+
+	/** Change settings the way the settings tab does. */
+	async configure(settings: Partial<ObsidianPluginSettings>): Promise<void> {
+		await this.quietly(async () => {
+			Object.assign(this.plugin.settings, settings);
+			await this.plugin.saveSettings();
+		});
+	}
+
+	async publish(path?: string, force = false): Promise<UploadResults> {
+		this.dc.requests = [];
+		return this.quietly(() => this.plugin.doPublish(path, force));
+	}
+
+	async dryRun() {
+		return this.quietly(() => this.plugin.runDryRun());
+	}
+
+	/** Start the plugin from the given data.json, as an Obsidian restart does. */
+	async boot(data: object): Promise<void> {
+		const plugin = new (ConfluencePlugin as unknown as new (app: unknown) => ConfluencePlugin)(this.app());
+		(plugin as unknown as { disk: unknown }).disk = data;
+		await this.quietly(async () => plugin.onload());
+		this.plugin = plugin;
+	}
+
+	private async quietly<T>(run: () => Promise<T>): Promise<T> {
+		const { log, warn, error } = console;
+		const record = (...args: unknown[]) => void this.log.push(args.map(String).join(" "));
+		Object.assign(console, { log: record, warn: record, error: record });
+		try {
+			return await run();
+		} finally {
+			Object.assign(console, { log, warn, error });
+		}
+	}
+
+	private app() {
+		const lookup = (path: string): TFile | TFolder | null => {
+			const file = this.files.get(path);
+			if (file) return file;
+			if (![...this.files.keys()].some((key) => key.startsWith(`${path}/`))) return null;
+			const folder = new TFolder();
+			folder.path = path;
+			return folder;
+		};
+		return {
+			vault: {
+				getMarkdownFiles: () => [...this.files.values()].filter((f) => f.extension === "md"),
+				getAbstractFileByPath: lookup,
+				cachedRead: async (f: VaultFile) => f.raw,
+				readBinary: async (f: VaultFile) => new TextEncoder().encode(f.raw).buffer,
+				modify: async (f: VaultFile, raw: string) => this.put(f.path, raw),
+				create: async (path: string, raw: string) => this.put(path, raw),
+				createFolder: async () => {},
+				adapter: { exists: async () => false },
+			},
+			metadataCache: {
+				getCache: (path: string) => {
+					const file = this.files.get(path);
+					return file ? { frontmatter: parseNote(file.raw).frontmatter } : null;
+				},
+				getFirstLinkpathDest: (link: string) =>
+					this.files.get(link) ??
+					this.files.get(`${link}.md`) ??
+					[...this.files.values()].find((f) => f.basename === link || f.path.endsWith(`/${link}.md`)) ??
+					null,
+			},
+			workspace: { getActiveViewOfType: () => null, getLeaf: () => ({ openFile: async () => {} }) },
+			fileManager: {
+				processFrontMatter: async (f: VaultFile, change: (frontmatter: Frontmatter) => void) =>
+					this.setFrontmatter(f.path, change),
+			},
+		};
+	}
+}
+
+/** Start the plugin on a vault whose publish folder is `Docs`. */
+export async function startPlugin(
+	notes: Record<string, Note>,
+	settings: Partial<ObsidianPluginSettings> = {},
+	dc = new MockDataCenter(),
+): Promise<Harness> {
+	shown.notices.length = shown.status.length = shown.modals.length = 0;
+	setTransport(dc.transport);
+	const harness = new Harness(dc);
+	for (const [path, note] of Object.entries(notes)) harness.write(path, note);
+	await harness.boot({
+		confluenceBaseUrl: "https://confluence.example.test",
+		confluenceParentId: PARENT_ID,
+		atlassianUserName: "user",
+		atlassianPassword: "password",
+		folderToPublish: "Docs",
+		retryMax: 0,
+		...settings,
+	});
+	return harness;
+}
+
+/** The vault paths a publish reported as written, in order. */
+export function publishedPaths(results: UploadResults): string[] {
+	return results.filesUploadResult.map((r) => r.adfFile.absoluteFilePath);
+}

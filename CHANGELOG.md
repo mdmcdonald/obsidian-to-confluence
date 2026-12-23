@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Pages of deleted notes
+
+* In "trash" mode, no longer trash:
+  * folder pages that have no landing note, including the ones the same publish created;
+  * a folder's page when its landing note is deleted but the folder is still published;
+  * the configured parent page, when the root landing note is deleted, renamed or excluded;
+  * the page of a moved note whose publish failed.
+* Stop tracking a page that is already missing from Confluence, instead of failing to trash
+  it or reporting it on every publish.
+* Say in the results when the removal limit stopped a clean-up, and which setting raises it.
+* Work out which notes to publish from the current exclusion list, not the one read by the
+  previous publish.
+* Let a new note take over the page of a deleted note with the same title.
+
 ### Python publisher relocation
 
 * Move the Data Center-native Python application, specification and test suite to the

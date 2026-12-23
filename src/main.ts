@@ -9,7 +9,8 @@ import {
 import { MermaidElectronPNGRenderer, PNGQuality } from "./MermaidElectronPNGRenderer";
 import { ConfluenceSettingTab } from "./ConfluenceSettingTab";
 import ObsidianAdaptor from "./adaptors/obsidian";
-import { PublishRecord, detectOrphans, exceedsRemovalCap } from "./publishState";
+import { PublishRecord, detectOrphans, withoutFolderRecords } from "./publishState";
+import { handleOrphanPages } from "./orphanPages";
 import { CompletedModal } from "./CompletedModal";
 import { ObsidianConfluenceClient } from "./MyBaseClient";
 import { StructuredPublisher, ROOT_MANAGED_PROPERTY, mayWriteRootLanding } from "./StructuredPublisher";
@@ -298,19 +299,25 @@ export default class ConfluencePlugin extends Plugin {
 	}
 
 	/**
-	 * Merge one batch's successful uploads into the persisted publish record and
-	 * save immediately (F9). Without this, a run interrupted at page 2,000 would
-	 * re-publish everything next time.
+	 * Record one batch's successful uploads and save at once, so an interrupted
+	 * run does not start again from the first page. A failed note keeps its
+	 * previous record and is retried next time.
 	 */
 	private async checkpointBatch(successes: UploadAdfFileResult[], hashByPath: Map<string, string>): Promise<void> {
+		const parentPageId = this.settings.confluenceParentId.trim();
 		let changed = false;
-		for (const r of successes) {
-			const af = r.adfFile as { absoluteFilePath?: string; pageId?: string } | undefined;
-			if (!af?.absoluteFilePath || !af.pageId) continue;
-			this.settings.publishedPages[af.absoluteFilePath] = {
-				pageId: String(af.pageId),
-				hash: hashByPath.get(af.absoluteFilePath) ?? "",
-				labels: this.adaptor.getLabelsFor(af.absoluteFilePath),
+		for (const { adfFile } of successes) {
+			const { absoluteFilePath: path, pageId } = adfFile;
+			// Folder pages without a landing note have a made-up path. Nothing in
+			// the vault backs them, so a record would look like a deleted note.
+			if (!pageId || !(this.app.vault.getAbstractFileByPath(path) instanceof TFile)) continue;
+			this.settings.publishedPages[path] = {
+				pageId: String(pageId),
+				// No hash when this publish only rewrote the page as another note's
+				// folder. An empty hash never matches, so the note is republished.
+				hash: hashByPath.get(path) ?? this.settings.publishedPages[path]?.hash ?? "",
+				labels: this.adaptor.getLabelsFor(path),
+				...(String(pageId) === parentPageId ? { isParentPage: true as const } : {}),
 			};
 			changed = true;
 		}
@@ -478,8 +485,6 @@ export default class ConfluencePlugin extends Plugin {
 		const fullPublish = !publishFilter;
 		console.log(`[Confluence] === Publish start (filter: ${publishFilter ?? "(all)"}${force ? ", force" : ""}) ===`);
 
-		const paths = publishFilter ? [publishFilter] : await this.adaptor.getAllPublishableFilePaths();
-
 		// Pre-flight: build the publish context against the whole vault (not just
 		// this batch). This computes the effective Confluence title for every
 		// publishable file — needed both to resolve [[wikilinks]] to the right
@@ -488,6 +493,8 @@ export default class ConfluencePlugin extends Plugin {
 		this.adaptor.nav = this.navigationSettings();
 		const rootDiagnostic = await this.prepareRootLanding();
 		await this.adaptor.computePublishContext(this.settings.deduplicateTitles);
+		// After the context, which reads the exclusion list this depends on.
+		const paths = publishFilter ? [publishFilter] : await this.adaptor.getAllPublishableFilePaths();
 
 		// F8: tell the publisher which labels IT applied last time, so a republish
 		// only ever removes plugin-owned labels and restores anyone else's.
@@ -499,9 +506,10 @@ export default class ConfluencePlugin extends Plugin {
 			this.publisher.resetTitlePreflight();
 			// Which note each known page came from, so a title that resolves to
 			// ANOTHER note's page is refused instead of silently overwriting it.
+			// A note that no longer exists owns nothing.
 			this.publisher.pageOwners = new Map(
 				Object.entries(this.settings.publishedPages)
-					.filter(([, rec]) => !!rec.pageId)
+					.filter(([path, rec]) => !!rec.pageId && this.app.vault.getAbstractFileByPath(path) instanceof TFile)
 					.map(([path, rec]) => [String(rec.pageId), path]),
 			);
 		}
@@ -582,18 +590,14 @@ export default class ConfluencePlugin extends Plugin {
 					await new Promise((r) => setTimeout(r, this.settings.batchDelayMs));
 				}
 			}
-			// Update the per-path publish record (for skip-unchanged) and, on a
-			// full publish, report/trash pages whose source note is now gone.
-			try {
-				aggregate.orphansHandled = await this.reconcilePublishState(
-					paths,
-					publishPaths,
-					hashByPath,
-					aggregate,
-					fullPublish,
-				);
-			} catch (e) {
-				console.error("[Confluence] Publish-state reconciliation failed:", e);
+			// Only a full publish knows every live note, so only it can tell which
+			// pages have lost theirs.
+			if (fullPublish) {
+				try {
+					aggregate.orphansHandled = await this.reconcileDeletedNotes(paths, aggregate.filesUploadResult);
+				} catch (e) {
+					console.error("[Confluence] Could not check for pages whose note is gone:", e);
+				}
 			}
 		} finally {
 			const diagnostics = this.adaptor.getDiagnostics();
@@ -601,7 +605,7 @@ export default class ConfluencePlugin extends Plugin {
 			aggregate.diagnostics = diagnostics;
 			aggregate.diagnosticSummary = summariseDiagnostics(diagnostics);
 			const orph = aggregate.orphansHandled;
-			const orphMsg = orph && orph.ok ? `  ${orph.action === "trash" ? "🗑" : "📦"}${orph.ok}` : "";
+			const orphMsg = orph?.removed.length ? `  🗑${orph.removed.length}` : "";
 			notice.setMessage(
 				`Confluence publish done — ✓${aggregate.filesUploadResult.length} ✗${aggregate.failedFiles.length}${skipped ? ` ⏭${skipped}` : ""}${orphMsg}`,
 			);
@@ -616,157 +620,58 @@ export default class ConfluencePlugin extends Plugin {
 	}
 
 	/**
-	 * After a publish, refresh the per-path publish record (pageId + content
-	 * hash) used by skip-unchanged, and — on a full publish — detect pages whose
-	 * source note is no longer publishable and hand them to handleOrphans.
-	 *
-	 * Orphan detection is keyed on pageId, not path, so a moved note (whose
-	 * connie-page-id travels with it) is never treated as a deletion.
+	 * Find pages whose source note is gone, report or trash them as the settings
+	 * say, and forget the ones that are gone. `livePaths` is the whole publish set,
+	 * and `written` is every page this publish wrote.
 	 */
-	private async reconcilePublishState(
-		allPaths: string[],
-		publishPaths: string[],
-		hashByPath: Map<string, string>,
-		aggregate: UploadResults,
-		fullPublish: boolean,
+	private async reconcileDeletedNotes(
+		livePaths: string[],
+		written: UploadAdfFileResult[],
 	): Promise<OrphanSummary | null> {
-		const next: Record<string, PublishRecord> = {
-			...this.settings.publishedPages,
-		};
-
-		// Authoritative pageId per successfully-published path (from the result).
-		const pageIdByPath = new Map<string, string>();
-		for (const r of aggregate.filesUploadResult) {
-			const af = r.adfFile as { absoluteFilePath?: string; pageId?: string } | undefined;
-			if (af?.absoluteFilePath && af.pageId) {
-				pageIdByPath.set(af.absoluteFilePath, String(af.pageId));
-			}
-		}
-
-		// Record successful publishes; skipped files keep their existing record;
-		// failed publishes are left untouched so they retry next time. We record
-		// the pageId even if the hash is missing (computePublishHash threw) so
-		// deletion tracking stays correct — an empty hash just never matches, so
-		// the file republishes until a real hash is captured.
-		for (const path of publishPaths) {
-			const pageId = pageIdByPath.get(path);
-			if (pageId) {
-				next[path] = {
-					pageId,
-					hash: hashByPath.get(path) ?? "",
-					// Remember exactly which labels the plugin applied, so the next
-					// publish can remove only its own (F8).
-					labels: this.adaptor.getLabelsFor(path),
-				};
-			}
-		}
-
-		let orphansHandled: OrphanSummary | null = null;
-
-		if (fullPublish) {
-			// Safety valve: if NOTHING is publishable but pages are tracked, this
-			// is almost certainly a misconfiguration (e.g. a wrong "Folder to
-			// publish") rather than a real mass-deletion. Skip orphan handling so
-			// we never trash the entire space by accident.
-			const trackedCount = Object.keys(this.settings.publishedPages).length;
-			if (allPaths.length === 0 && trackedCount > 0) {
-				console.warn(
-					`[Confluence] 0 publishable notes found but ${trackedCount} page(s) tracked — skipping deletion to avoid mass-removal from a likely misconfiguration. Check "Folder to publish"; use "Reset publish cache" if this is intentional.`,
-				);
-				new Notice("Confluence: 0 publishable notes — skipping deletion (likely misconfiguration).");
-				this.settings.publishedPages = next;
-				return null;
-			}
-			// Detect orphaned pages (move-safe: a reused pageId is never an orphan).
-			const currentSet = new Set(allPaths);
-			const { kept, orphanPageIds } = detectOrphans(next, currentSet);
-			// Orphan path→record map (for retaining ones we couldn't remove).
-			const orphanEntries = Object.entries(next).filter(
-				([p, rec]) => !currentSet.has(p) && rec.pageId && orphanPageIds.includes(rec.pageId),
+		const records = this.settings.publishedPages;
+		const trackedCount = Object.keys(records).length;
+		// Nothing publishable but pages tracked is far more likely to be a wrong
+		// "Folder to publish" than the deletion of every note.
+		if (livePaths.length === 0 && trackedCount > 0) {
+			console.warn(
+				`[Confluence] 0 publishable notes found but ${trackedCount} page(s) tracked — skipping deletion. Check "Folder to publish"; use "Reset publish cache" if this is intentional.`,
 			);
-
-			// Safety valve #2: a suspiciously large orphan set almost always means
-			// a misconfiguration (e.g. a "Folder to publish" typo dropping most
-			// notes) rather than a real bulk deletion. For destructive modes, skip
-			// removal and report instead — and keep the full record (no pruning)
-			// so it re-evaluates correctly once the misconfig is fixed.
-			const cap = this.settings.maxDeletePerPublish ?? 25;
-			const destructive = this.settings.onDeletedNote === "trash";
-			if (destructive && exceedsRemovalCap(orphanPageIds.length, cap)) {
-				console.warn(
-					`[Confluence] ${orphanPageIds.length} orphaned page(s) exceeds the safety limit (${cap}) — NOT removing them. Check "Folder to publish"; raise "Max pages to remove per publish" (or set 0) if this is intentional. Page IDs: ${orphanPageIds.join(", ")}`,
-				);
-				new Notice(
-					`Confluence: ${orphanPageIds.length} pages would be removed — over the safety limit of ${cap}. Skipped; see console.`,
-					10000,
-				);
-				this.settings.publishedPages = next; // keep everything tracked
-				return {
-					action: "report",
-					ok: 0,
-					failed: orphanPageIds.length,
-					ids: orphanPageIds,
-					removed: [],
-				};
-			}
-
-			if (orphanPageIds.length > 0 && this.settings.onDeletedNote !== "off") {
-				orphansHandled = await this.handleOrphans(orphanPageIds, this.settings.onDeletedNote);
-			} else if (orphanPageIds.length > 0) {
-				console.log(`[Confluence] ${orphanPageIds.length} orphaned page(s) detected; deletion is off.`);
-			}
-
-			// Prune state, but RETAIN any orphan whose page we did not actually
-			// remove, so it is not silently forgotten: a failed/unsupported
-			// trash is retried, and orphans seen in "report" mode persist until
-			// really removed. Only "off" drops orphan records without tracking.
-			const removed = new Set(orphansHandled?.removed ?? []);
-			const finalState = { ...kept };
-			if (this.settings.onDeletedNote !== "off") {
-				for (const [p, rec] of orphanEntries) {
-					if (!removed.has(rec.pageId)) finalState[p] = rec;
-				}
-			}
-			this.settings.publishedPages = finalState;
-			return orphansHandled;
+			new Notice("Confluence: 0 publishable notes — skipping deletion (likely misconfiguration).");
+			return null;
 		}
 
-		this.settings.publishedPages = next;
-		return orphansHandled;
-	}
-
-	/** Trash or report Confluence pages whose source note is gone. */
-	private async handleOrphans(pageIds: string[], mode: DeletedNoteAction): Promise<OrphanSummary> {
-		if (mode === "report" || mode === "off") {
-			console.log(`[Confluence] Orphaned page(s) (source note removed): ${pageIds.join(", ")}`);
-			new Notice(`Confluence: ${pageIds.length} orphaned page(s) — see console (deletion set to report-only)`);
-			return { action: "report", ok: 0, failed: 0, ids: pageIds, removed: [] };
+		const pageIdByTitle = new Map(written.map(({ adfFile }) => [adfFile.pageTitle, String(adfFile.pageId)]));
+		const { kept, orphaned } = detectOrphans(records, {
+			paths: new Set(livePaths),
+			pageIds: this.adaptor.getPageIds(livePaths),
+			parentPageId: this.settings.confluenceParentId.trim(),
+			folderPageId: (path) => {
+				const title = this.adaptor.titleOfFolderWithoutLanding(path);
+				return title === undefined ? undefined : (pageIdByTitle.get(title) ?? null);
+			},
+		});
+		const action = this.settings.onDeletedNote;
+		const ids = [...new Set(Object.values(orphaned).map((record) => record.pageId))];
+		if (ids.length === 0 || action === "off") {
+			if (ids.length > 0) console.log(`[Confluence] ${ids.length} orphaned page(s) detected; deletion is off.`);
+			this.settings.publishedPages = kept;
+			return null;
 		}
-		const client = this.getConfluenceClient();
-		let ok = 0;
-		let failed = 0;
-		const removed: string[] = [];
-		for (const id of pageIds) {
-			// Confluence page ids are positive integers; refuse anything else so a
-			// corrupted record can never target page 0 or a malformed id.
-			if (!/^[1-9][0-9]*$/.test(id)) {
-				failed++;
-				console.error(`[Confluence] Skipping orphan with invalid pageId ${JSON.stringify(id)}`);
-				continue;
-			}
-			try {
-				await client.content.deleteContent({ id });
-				ok++;
-				removed.push(id);
-				console.log(`[Confluence] Trashed orphaned page ${id}`);
-			} catch (e) {
-				failed++;
 
-				const status = (e as any)?.response?.status;
-				console.error(`[Confluence] Failed to trash orphaned page ${id} (status ${status ?? "?"}):`, e);
-			}
-		}
-		return { action: "trash", ok, failed, ids: pageIds, removed };
+		const summary = await handleOrphanPages(
+			ids,
+			action,
+			this.settings.maxDeletePerPublish ?? 25,
+			this.getConfluenceClient(),
+		);
+		// Keep tracking every page that is still there, so it is reported or
+		// tried again next time.
+		const gone = new Set([...summary.removed, ...summary.alreadyGone]);
+		this.settings.publishedPages = {
+			...kept,
+			...Object.fromEntries(Object.entries(orphaned).filter(([, record]) => !gone.has(record.pageId))),
+		};
+		return summary;
 	}
 
 	private setupStatusBar(): void {
@@ -1153,7 +1058,7 @@ export default class ConfluencePlugin extends Plugin {
 			},
 			await this.loadData(),
 		);
-		if (!this.settings.publishedPages) this.settings.publishedPages = {};
+		this.settings.publishedPages = withoutFolderRecords(this.settings.publishedPages ?? {});
 		// Page archive is a Confluence Cloud API, not a documented Data Center
 		// content operation. Safely migrate the old setting to report-only.
 		if ((this.settings.onDeletedNote as string) === "archive") {
