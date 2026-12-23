@@ -15,42 +15,75 @@ export interface PublishRecord {
 	 * a republish (F8). Absent on records written before label ownership existed.
 	 */
 	labels?: string[];
-}
-
-export interface OrphanResult {
-	/** Records to keep (every currently-publishable path). */
-	kept: Record<string, PublishRecord>;
-	/** Distinct pageIds whose source note is gone and may be reported or trashed. */
-	orphanPageIds: string[];
+	/**
+	 * The note was written into the configured parent page (root landing). The
+	 * plugin did not create that page, so it must never remove it, even after
+	 * the parent page setting has changed.
+	 */
+	isParentPage?: true;
 }
 
 /**
- * Diff the merged publish records against the set of currently-publishable
- * paths. A record whose path is no longer publishable is pruned; its pageId is
- * an orphan UNLESS the same pageId is still used by another current path — i.e.
- * the note was moved/renamed (its connie-page-id travels with it), not deleted.
- * Orphan detection is therefore keyed on pageId, not path, and never returns a
- * pageId that is still live.
+ * Drop records that are not keyed by a note. Earlier versions also recorded the
+ * folder pages the publisher creates, which no note backs, so deletion
+ * detection saw every one of them as orphaned.
  */
-export function detectOrphans(records: Record<string, PublishRecord>, currentPaths: ReadonlySet<string>): OrphanResult {
-	const currentPageIds = new Set<string>();
-	for (const p of currentPaths) {
-		const rec = records[p];
-		if (rec?.pageId) currentPageIds.add(rec.pageId);
-	}
+export function withoutFolderRecords(records: Record<string, PublishRecord>): Record<string, PublishRecord> {
+	return Object.fromEntries(Object.entries(records).filter(([path]) => /\.md$/i.test(path)));
+}
 
+export interface LivePages {
+	/** Every currently-publishable note path. */
+	paths: ReadonlySet<string>;
+	/** Page ids those notes carry in their frontmatter (`connie-page-id`). */
+	pageIds: ReadonlySet<string>;
+	/** The configured parent page. */
+	parentPageId: string;
+	/**
+	 * For a path that was the landing note of a folder which is still published
+	 * but has no landing note any more: the id of the folder's page, or null when
+	 * this publish did not write it. Undefined for every other path.
+	 */
+	folderPageId(path: string): string | null | undefined;
+}
+
+export interface OrphanResult {
+	/** Records to keep: every one that still belongs to a publishable note. */
+	kept: Record<string, PublishRecord>;
+	/** Records whose source note is gone. Their pages may be reported or trashed. */
+	orphaned: Record<string, PublishRecord>;
+}
+
+/**
+ * Split the publish records into those a live note still backs and those whose
+ * source note is gone. A record that is in neither set is obsolete.
+ *
+ * This decides what "trash" mode removes, so it is keyed on page id rather than
+ * path: a moved note takes its page id with it, and its page is still live. The
+ * id counts as live whether a record or only the note's frontmatter carries it,
+ * because a note that moved and then failed to publish has no record yet.
+ */
+export function detectOrphans(records: Record<string, PublishRecord>, live: LivePages): OrphanResult {
 	const kept: Record<string, PublishRecord> = {};
-	const orphans = new Set<string>();
-	for (const [path, rec] of Object.entries(records)) {
-		if (currentPaths.has(path)) {
-			kept[path] = rec;
+	const orphaned: Record<string, PublishRecord> = {};
+	const recordedIds = new Set(Object.entries(records).flatMap(([path, r]) => (live.paths.has(path) ? [r.pageId] : [])));
+
+	for (const [path, record] of Object.entries(records)) {
+		if (live.paths.has(path)) {
+			kept[path] = record;
 			continue;
 		}
-		if (rec.pageId && !currentPageIds.has(rec.pageId)) {
-			orphans.add(rec.pageId);
-		}
+		if (!record.pageId || record.isParentPage || record.pageId === live.parentPageId) continue;
+		if (recordedIds.has(record.pageId)) continue; // moved, and recorded under its new path
+		const folderPageId = live.folderPageId(path);
+		if (folderPageId === record.pageId) continue; // still in use, as a folder page without a note
+		// Keep tracking the page under its old path while its new use is not
+		// settled: the note moved but has not been published from its new path,
+		// or the folder it was the landing note of has not been written since.
+		if (live.pageIds.has(record.pageId) || folderPageId === null) kept[path] = record;
+		else orphaned[path] = record;
 	}
-	return { kept, orphanPageIds: [...orphans] };
+	return { kept, orphaned };
 }
 
 /**

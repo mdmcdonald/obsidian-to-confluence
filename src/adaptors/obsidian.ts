@@ -28,6 +28,7 @@ import {
 	assertUniqueTitles,
 	splitPath,
 	relativeTo,
+	isLandingFileName,
 	isPathInFolder,
 	resolveRelativePath,
 	titlesExcludingLandings,
@@ -332,6 +333,31 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 			.getMarkdownFiles()
 			.filter((f) => this.isPublishable(f))
 			.map((f) => f.path);
+	}
+
+	/** The Confluence page ids these notes carry in their frontmatter. */
+	getPageIds(paths: string[]): Set<string> {
+		const ids = new Set<string>();
+		for (const path of paths) {
+			const id = this.metadataCache.getCache(path)?.frontmatter?.["connie-page-id"];
+			if (id != null && id !== "") ids.add(String(id));
+		}
+		return ids;
+	}
+
+	/**
+	 * The title of the folder page that `path` was the landing note of, when that
+	 * folder is still published but has no landing note now. The folder page then
+	 * lives on without a note behind it.
+	 */
+	titleOfFolderWithoutLanding(path: string): string | undefined {
+		if (!this.structure) return undefined;
+		const segments = splitPath(relativeTo(this.structure.commonPath, path));
+		const fileName = segments.pop() ?? "";
+		const folderRelPath = segments.join("/");
+		if (this.structure.indexFileByFolder.has(folderRelPath)) return undefined;
+		if (!isLandingFileName(fileName, segments[segments.length - 1] ?? "")) return undefined;
+		return this.folderTitleByPath.get(folderRelPath);
 	}
 
 	/** Read the configured exclusion-list file (if any) and compile the globs. */

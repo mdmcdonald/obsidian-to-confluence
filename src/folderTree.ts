@@ -145,6 +145,11 @@ function landingRank(fileName: string, folderName: string): number {
 	return -1;
 }
 
+/** Whether a note with this name can be the landing page of this folder. */
+export function isLandingFileName(fileName: string, folderName: string): boolean {
+	return landingRank(fileName, folderName) >= 0;
+}
+
 /**
  * Derive the folder hierarchy + per-folder landing file from the FULL set of
  * publishable file paths. Computed once over everything so the result is stable

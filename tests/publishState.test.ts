@@ -1,55 +1,82 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { detectOrphans, exceedsRemovalCap, planLabelChanges, PublishRecord } from "../src/publishState";
+import {
+	detectOrphans,
+	exceedsRemovalCap,
+	planLabelChanges,
+	withoutFolderRecords,
+	type PublishRecord,
+} from "../src/publishState";
 
 const rec = (pageId: string, hash = "h"): PublishRecord => ({ pageId, hash });
 
-test("deleted note → its page is orphaned and pruned", () => {
-	const records = { "a.md": rec("1"), "b.md": rec("2") };
-	const { kept, orphanPageIds } = detectOrphans(records, new Set(["a.md"]));
-	assert.deepEqual(kept, { "a.md": rec("1") });
-	assert.deepEqual(orphanPageIds, ["2"]);
+const live = (paths: string[], pageIds: string[] = [], folderPages: Record<string, string | null> = {}) => ({
+	paths: new Set(paths),
+	pageIds: new Set(pageIds),
+	parentPageId: "100",
+	folderPageId: (path: string) => folderPages[path],
 });
 
-test("moved note (same pageId, new path) is NOT orphaned", () => {
-	// note moved old.md → new.md; connie-page-id travels, so new.md has pageId 1
+test("a deleted note's record is orphaned, the rest are kept", () => {
+	const records = { "a.md": rec("1"), "b.md": rec("2") };
+	assert.deepEqual(detectOrphans(records, live(["a.md"])), {
+		kept: { "a.md": rec("1") },
+		orphaned: { "b.md": rec("2") },
+	});
+});
+
+test("a moved note is not orphaned once its new path is recorded", () => {
 	const records = { "old.md": rec("1"), "new.md": rec("1") };
-	const { kept, orphanPageIds } = detectOrphans(records, new Set(["new.md"]));
-	assert.deepEqual(orphanPageIds, []); // pageId 1 still live under new.md
-	assert.deepEqual(kept, { "new.md": rec("1") }); // old.md pruned, new.md kept
+	assert.deepEqual(detectOrphans(records, live(["new.md"])), { kept: { "new.md": rec("1") }, orphaned: {} });
 });
 
-test("all current paths are kept", () => {
+test("a moved note that has not been published from its new path keeps its old record", () => {
+	const records = { "old.md": rec("1") };
+	assert.deepEqual(detectOrphans(records, live(["new.md"], ["1"])), { kept: records, orphaned: {} });
+});
+
+test("a delete and a move together", () => {
+	const records = { "a.md": rec("1"), "b.md": rec("2"), "b2.md": rec("2"), "c.md": rec("3") };
+	assert.deepEqual(detectOrphans(records, live(["a.md", "b2.md"])), {
+		kept: { "a.md": rec("1"), "b2.md": rec("2") },
+		orphaned: { "c.md": rec("3") },
+	});
+});
+
+test("nothing is orphaned when every note is live, or on a first run", () => {
 	const records = { "a.md": rec("1"), "b.md": rec("2") };
-	const { kept, orphanPageIds } = detectOrphans(records, new Set(["a.md", "b.md"]));
-	assert.deepEqual(kept, records);
-	assert.deepEqual(orphanPageIds, []);
+	assert.deepEqual(detectOrphans(records, live(["a.md", "b.md"])), { kept: records, orphaned: {} });
+	assert.deepEqual(detectOrphans({}, live(["a.md"])), { kept: {}, orphaned: {} });
 });
 
-test("first run / empty records → nothing orphaned", () => {
-	const { kept, orphanPageIds } = detectOrphans({}, new Set(["a.md", "b.md"]));
-	assert.deepEqual(kept, {});
-	assert.deepEqual(orphanPageIds, []);
+test("a record without a page id is dropped", () => {
+	assert.deepEqual(detectOrphans({ "a.md": rec("") }, live([])), { kept: {}, orphaned: {} });
 });
 
-test("multiple distinct orphans, deduped", () => {
-	const records = {
-		"a.md": rec("1"),
-		"b.md": rec("2"),
-		"c.md": rec("2"), // duplicate pageId (defensive)
-		"d.md": rec("3"),
+test("the parent page is never orphaned, now or after the setting changed", () => {
+	const records: Record<string, PublishRecord> = {
+		"README.md": rec("100"),
+		"old/README.md": { ...rec("50"), isParentPage: true },
 	};
-	const { orphanPageIds } = detectOrphans(records, new Set());
-	assert.deepEqual(new Set(orphanPageIds), new Set(["1", "2", "3"]));
-	assert.equal(orphanPageIds.length, 3, "deduped");
+	assert.deepEqual(detectOrphans(records, live(["a.md"])), { kept: {}, orphaned: {} });
 });
 
-test("record without a pageId is pruned but not archived", () => {
-	const records: Record<string, PublishRecord> = { "a.md": { pageId: "", hash: "h" } };
-	const { kept, orphanPageIds } = detectOrphans(records, new Set());
-	assert.deepEqual(kept, {});
-	assert.deepEqual(orphanPageIds, []);
+test("a landing note's page is orphaned only once its folder has a different page", () => {
+	const records = { "Sub/README.md": rec("1") };
+	const withFolderPage = (id: string | null) => live(["Sub/b.md"], [], { "Sub/README.md": id });
+	assert.deepEqual(detectOrphans(records, withFolderPage("1")), { kept: {}, orphaned: {} }, "the folder kept the page");
+	assert.deepEqual(detectOrphans(records, withFolderPage(null)), { kept: records, orphaned: {} }, "not known yet");
+	assert.deepEqual(
+		detectOrphans(records, withFolderPage("2")),
+		{ kept: {}, orphaned: records },
+		"the folder has a new page",
+	);
+});
+
+test("records of folder pages are dropped", () => {
+	const records = { "__folder__/Sub": rec("1"), "Docs/Sub": rec("2"), "Docs/a.md": rec("3"), "Docs/B.MD": rec("4") };
+	assert.deepEqual(Object.keys(withoutFolderRecords(records)), ["Docs/a.md", "Docs/B.MD"]);
 });
 
 test("removal cap blocks a suspiciously large orphan set", () => {
@@ -57,14 +84,6 @@ test("removal cap blocks a suspiciously large orphan set", () => {
 	assert.equal(exceedsRemovalCap(25, 25), false); // exactly at the cap is allowed
 	assert.equal(exceedsRemovalCap(1, 25), false);
 	assert.equal(exceedsRemovalCap(1000, 0), false); // 0 disables the cap
-});
-
-test("delete + move together", () => {
-	// b moved to b2 (pageId 2 stays live); c deleted (pageId 3 orphaned)
-	const records = { "a.md": rec("1"), "b.md": rec("2"), "b2.md": rec("2"), "c.md": rec("3") };
-	const { kept, orphanPageIds } = detectOrphans(records, new Set(["a.md", "b2.md"]));
-	assert.deepEqual(orphanPageIds, ["3"]);
-	assert.deepEqual(kept, { "a.md": rec("1"), "b2.md": rec("2") });
 });
 
 // ---------------------------------------------------------------------------

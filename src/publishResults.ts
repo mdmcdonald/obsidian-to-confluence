@@ -13,11 +13,16 @@ export interface FailedFile {
 
 export interface OrphanSummary {
 	action: Exclude<DeletedNoteAction, "off">;
-	ok: number;
-	failed: number;
+	/** Every page whose source note is gone, including the ones listed below. */
 	ids: string[];
-	/** Page IDs actually removed. Used to prune persisted publish state. */
+	/** Pages this publish moved to the trash. */
 	removed: string[];
+	/** Pages that were already missing from Confluence. */
+	alreadyGone: string[];
+	/** Pages Confluence refused to trash. The next publish tries again. */
+	failed: string[];
+	/** The removal limit, when it stopped this publish from trashing anything. */
+	blockedByLimit?: number;
 }
 
 export interface UploadResults {

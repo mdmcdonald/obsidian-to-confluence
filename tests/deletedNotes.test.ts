@@ -1,0 +1,262 @@
+/**
+ * What "trash" mode may and may not remove from Confluence, driven through the
+ * real publish. A page that belongs to a live note, a live folder or the
+ * configured parent must never be trashed.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { failure, PARENT_ID, publishedPaths, shown, startPlugin } from "./support/pluginHarness";
+
+const TRASH = { onDeletedNote: "trash" } as const;
+
+test("a deleted note's page is trashed and forgotten", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
+	await h.publish();
+	const id = h.pageId("Docs/b.md");
+	h.remove("Docs/b.md");
+
+	const results = await h.publish();
+
+	assert.deepEqual(h.dc.trashedTitles(), ["b"]);
+	assert.deepEqual(results.orphansHandled?.removed, [id]);
+	assert.deepEqual(Object.keys(h.plugin.settings.publishedPages), ["Docs/a.md"]);
+});
+
+test("folder pages with no landing note survive every publish", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/Sub/b.md": "B", "Docs/Sub/Deep/c.md": "C" }, TRASH);
+
+	for (let run = 1; run <= 3; run++) {
+		const results = await h.publish();
+		assert.deepEqual(h.dc.trashedTitles(), [], `run ${run}`);
+		assert.equal(results.orphansHandled ?? null, null, `run ${run}`);
+	}
+	assert.deepEqual(h.dc.breadcrumb("c"), ["Home", "Sub", "Deep", "c"]);
+});
+
+test("folder pages survive with the folder structure off", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "A", "Docs/Sub/b.md": "B", "Docs/Sub/c.md": "C" },
+		{ ...TRASH, preserveFolderStructure: false },
+	);
+	await h.publish();
+	await h.publish();
+	assert.deepEqual(h.dc.trashedTitles(), []);
+});
+
+test("folder pages recorded by an earlier version are dropped on load, not trashed", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/Sub/b.md": "B" }, TRASH);
+	await h.publish();
+	const folder = h.dc.page("Sub");
+	const stale = { pageId: folder.id, hash: "" };
+	await h.boot({
+		...h.plugin.settings,
+		publishedPages: { ...h.plugin.settings.publishedPages, "__folder__/Sub": stale, "Docs/Sub": stale },
+	});
+
+	await h.publish();
+
+	assert.equal(folder.trashed, false);
+	assert.deepEqual(Object.keys(h.plugin.settings.publishedPages).sort(), ["Docs/Sub/b.md", "Docs/a.md"]);
+});
+
+test("publishing one child does not make its folder's landing note look changed", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/Sub/README.md": "Landing", "Docs/Sub/b.md": "B" });
+	await h.publish();
+	await h.publish();
+	const before = h.plugin.settings.publishedPages["Docs/Sub/README.md"];
+
+	await h.publish("Docs/Sub/b.md");
+
+	assert.ok(before.hash);
+	assert.deepEqual(h.plugin.settings.publishedPages["Docs/Sub/README.md"], before);
+});
+
+const ROOT_LANDING_CHANGES: Record<string, (h: Awaited<ReturnType<typeof startPlugin>>) => unknown> = {
+	"is deleted": (h) => h.remove("Docs/README.md"),
+	"is renamed": (h) => h.move("Docs/README.md", "Docs/intro.md"),
+	"opts out of publishing": (h) => h.setFrontmatter("Docs/README.md", (fm) => (fm["connie-publish"] = false)),
+	"stops being promoted": (h) => h.configure({ publishRootLanding: false }),
+	"is deleted after the parent page setting changed": async (h) => {
+		h.dc.addPage({ id: "200", title: "Other home" });
+		await h.configure({ confluenceParentId: "200" });
+		h.remove("Docs/README.md");
+	},
+};
+for (const [change, apply] of Object.entries(ROOT_LANDING_CHANGES)) {
+	test(`the parent page survives when the root landing note ${change}`, async () => {
+		const h = await startPlugin(
+			{ "Docs/README.md": "Welcome", "Docs/a.md": "A", "Docs/b.md": "B" },
+			{ ...TRASH, publishRootLanding: true },
+		);
+		await h.publish();
+		assert.match(h.dc.page("Home").body, /Welcome/, "the landing note was promoted");
+		await apply(h);
+
+		await h.publish();
+		await h.publish();
+
+		assert.equal(h.dc.pages.get(PARENT_ID)?.trashed, false);
+		assert.deepEqual(h.dc.trashedTitles(), []);
+	});
+}
+
+test("a folder page survives losing its landing note", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "A", "Docs/Sub/README.md": "Old landing text", "Docs/Sub/b.md": "B" },
+		TRASH,
+	);
+	await h.publish();
+	await h.publish();
+	h.remove("Docs/Sub/README.md");
+
+	await h.publish();
+	await h.publish();
+
+	assert.deepEqual(h.dc.trashedTitles(), []);
+	assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "b"]);
+});
+
+test("a folder page is trashed with its landing note when the whole folder is deleted", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/Sub/README.md": "Landing", "Docs/Sub/b.md": "B" }, TRASH);
+	await h.publish();
+	h.remove("Docs/Sub/README.md");
+	h.remove("Docs/Sub/b.md");
+	await h.publish();
+	assert.deepEqual(h.dc.trashedTitles().sort(), ["Sub", "b"]);
+});
+
+test("a moved note keeps its page when publishing it fails", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
+	await h.publish();
+	const page = h.dc.page("b");
+	page.lastEditor = "someone-else"; // the library refuses to overwrite this
+	h.move("Docs/b.md", "Docs/b2.md");
+
+	const results = await h.publish();
+
+	assert.deepEqual(
+		results.failedFiles.map((f) => f.fileName),
+		["Docs/b2.md"],
+	);
+	assert.equal(page.trashed, false);
+});
+
+test("a page someone already removed in Confluence is forgotten, not reported as a failure", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
+	await h.publish();
+	const id = h.pageId("Docs/b.md");
+	h.dc.pages.delete(id);
+	h.remove("Docs/b.md");
+
+	const first = await h.publish();
+	const second = await h.publish();
+
+	assert.deepEqual(first.orphansHandled?.alreadyGone, [id]);
+	assert.deepEqual(first.orphansHandled?.failed, []);
+	assert.equal(second.orphansHandled ?? null, null);
+});
+
+test("a 404 that did not come from Confluence does not make the plugin forget a page", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
+	await h.publish();
+	const id = h.pageId("Docs/b.md");
+	h.remove("Docs/b.md");
+	h.dc.intercept = (r) => (r.method === "DELETE" ? { status: 404, text: "<html>Not found</html>" } : undefined);
+
+	const results = await h.publish();
+	assert.deepEqual(results.orphansHandled?.failed, [id]);
+
+	h.dc.intercept = undefined;
+	assert.deepEqual((await h.publish()).orphansHandled?.removed, [id], "the next publish retries");
+});
+
+test("report mode stops reporting a page once it is gone from Confluence", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, { onDeletedNote: "report" });
+	await h.publish();
+	const id = h.pageId("Docs/b.md");
+	h.remove("Docs/b.md");
+
+	assert.deepEqual((await h.publish()).orphansHandled?.ids, [id]);
+	assert.deepEqual((await h.publish()).orphansHandled?.ids, [id], "still there, so still reported");
+	assert.deepEqual(h.dc.trashedTitles(), []);
+
+	h.dc.pages.delete(id);
+	assert.deepEqual((await h.publish()).orphansHandled?.alreadyGone, [id]);
+	assert.equal((await h.publish()).orphansHandled ?? null, null);
+});
+
+test("a removal over the safety limit is blocked, and is not called a failure", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/c.md": "C" },
+		{ ...TRASH, maxDeletePerPublish: 1 },
+	);
+	await h.publish();
+	h.remove("Docs/b.md");
+	h.remove("Docs/c.md");
+
+	const results = await h.publish();
+
+	assert.deepEqual(h.dc.trashedTitles(), []);
+	assert.equal(results.orphansHandled?.blockedByLimit, 1);
+	assert.deepEqual(results.orphansHandled?.failed, []);
+	assert.equal(results.orphansHandled?.ids.length, 2);
+
+	await h.configure({ maxDeletePerPublish: 2 });
+	await h.publish();
+	assert.deepEqual(h.dc.trashedTitles().sort(), ["b", "c"]);
+});
+
+test("nothing is trashed when the publish folder matches no notes", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
+	await h.publish();
+	for (const path of ["Docs/a.md", "Docs/b.md"]) h.setFrontmatter(path, (fm) => delete fm["connie-publish"]);
+	await h.configure({ folderToPublish: "Dosc" });
+
+	await h.publish();
+
+	assert.deepEqual(h.dc.trashedTitles(), []);
+	assert.ok(shown.notices.some((n) => /0 publishable notes/.test(n)));
+});
+
+test("the publish set follows the exclusion list as it is now, not as it was last run", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "A", "Docs/d.md": "D", "exclude.txt": "" },
+		{ ...TRASH, excludeListFile: "exclude.txt" },
+	);
+	await h.publish();
+	h.setFrontmatter("Docs/d.md", (fm) => delete fm["connie-publish"]);
+	h.write("exclude.txt", "d.md");
+	await h.dryRun();
+	h.write("exclude.txt", "");
+
+	await h.publish();
+
+	assert.deepEqual(h.dc.trashedTitles(), []);
+});
+
+test("a title is refused only while the note that owns the page still exists", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/One/Guide.md": "First" }, { deduplicateTitles: false });
+	await h.publish();
+	const id = h.pageId("Docs/One/Guide.md");
+	// The note was replaced by a new file, so no connie-page-id came with it.
+	h.remove("Docs/One/Guide.md");
+	h.write("Docs/Two/Guide.md", "Second");
+
+	const results = await h.publish();
+
+	assert.deepEqual(results.failedFiles, []);
+	assert.ok(publishedPaths(results).includes("Docs/Two/Guide.md"));
+	assert.equal(h.pageId("Docs/Two/Guide.md"), id);
+});
+
+test("a failed trash is reported and retried", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
+	await h.publish();
+	const id = h.pageId("Docs/b.md");
+	h.remove("Docs/b.md");
+	h.dc.intercept = (r) => (r.method === "DELETE" ? failure(403, "No permission") : undefined);
+	assert.deepEqual((await h.publish()).orphansHandled?.failed, [id]);
+	h.dc.intercept = undefined;
+	assert.deepEqual((await h.publish()).orphansHandled?.removed, [id]);
+});

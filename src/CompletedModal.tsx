@@ -1,7 +1,7 @@
 import { Modal, App } from "obsidian";
 import { createRoot, Root } from "react-dom/client";
 import React, { useState } from "react";
-import type { UploadResults } from "./publishResults";
+import type { OrphanSummary, UploadResults } from "./publishResults";
 import {
 	DIAGNOSTIC_LABEL,
 	LINK_DIAGNOSTIC_KINDS,
@@ -13,7 +13,56 @@ export interface UploadResultsProps {
 	uploadResults: UploadResults;
 }
 
-const CompletedView: React.FC<UploadResultsProps> = ({ uploadResults }) => {
+function orphanHeading(summary: OrphanSummary): string {
+	if (summary.blockedByLimit !== undefined) {
+		return `${summary.ids.length - summary.alreadyGone.length} page(s) have lost their note — none were trashed`;
+	}
+	if (summary.action === "report") {
+		return `${summary.ids.length - summary.alreadyGone.length} page(s) have lost their note — not removed`;
+	}
+	return `${summary.removed.length} page(s) trashed because their note is gone`;
+}
+
+/** Pages whose source note is gone, and what this publish did about them. */
+const OrphanedPages: React.FC<{ summary: OrphanSummary }> = ({ summary }) => {
+	const lists: [string, string[]][] = [
+		["Trashed", summary.removed],
+		["Could not be trashed (tried again next time)", summary.failed],
+		["Already missing from Confluence, no longer tracked", summary.alreadyGone],
+	];
+	const handled = new Set(lists.flatMap(([, ids]) => ids));
+	lists.unshift(["Still in Confluence", summary.ids.filter((id) => !handled.has(id))]);
+
+	return (
+		<div
+			className="orphaned-pages"
+			style={{
+				border: "1px solid #e67e22",
+				padding: "12px",
+				borderRadius: "4px",
+				marginBottom: "12px",
+				backgroundColor: "rgba(230, 126, 34, 0.08)",
+			}}
+		>
+			<h3 style={{ color: "#e67e22", marginTop: 0 }}>{orphanHeading(summary)}</h3>
+			{summary.blockedByLimit !== undefined && (
+				<p style={{ fontSize: "12px" }}>
+					That is over the safety limit of {summary.blockedByLimit}. Check that &quot;Folder to publish&quot; is right.
+					If the pages should go, raise &quot;Max pages to remove per publish&quot; and publish again.
+				</p>
+			)}
+			{lists
+				.filter(([, ids]) => ids.length > 0)
+				.map(([label, ids]) => (
+					<p key={label} style={{ fontSize: "12px", opacity: 0.8 }}>
+						{label}: <span style={{ fontFamily: "monospace" }}>{ids.join(", ")}</span>
+					</p>
+				))}
+		</div>
+	);
+};
+
+export const CompletedView: React.FC<UploadResultsProps> = ({ uploadResults }) => {
 	const { errorMessage, failedFiles, filesUploadResult, renamedFiles, skipped, orphansHandled } = uploadResults;
 	const [expanded, setExpanded] = useState(false);
 	const [renamesExpanded, setRenamesExpanded] = useState(false);
@@ -133,32 +182,7 @@ const CompletedView: React.FC<UploadResultsProps> = ({ uploadResults }) => {
 						</div>
 					)}
 
-					{orphansHandled && orphansHandled.ids.length > 0 && (
-						<div
-							className="orphaned-pages"
-							style={{
-								border: "1px solid #e67e22",
-								padding: "12px",
-								borderRadius: "4px",
-								marginBottom: "12px",
-								backgroundColor: "rgba(230, 126, 34, 0.08)",
-							}}
-						>
-							<h3 style={{ color: "#e67e22", marginTop: 0 }}>
-								{orphansHandled.action === "report"
-									? `${orphansHandled.ids.length} orphaned page(s) detected — not removed`
-									: `${orphansHandled.ok} page(s) trashed (source note removed)`}
-							</h3>
-							{orphansHandled.failed > 0 && (
-								<p style={{ fontSize: "12px", color: "#e74c3c" }}>
-									{orphansHandled.failed} could not be processed — see the developer console.
-								</p>
-							)}
-							<p style={{ fontSize: "12px", opacity: 0.7, fontFamily: "monospace" }}>
-								Page IDs: {orphansHandled.ids.join(", ")}
-							</p>
-						</div>
-					)}
+					{orphansHandled && <OrphanedPages summary={orphansHandled} />}
 
 					{diagnostics.length > 0 && (
 						<div
