@@ -26,7 +26,10 @@ const FULL: DryRunInput = {
 	counts: { publishablePages: 2700, folderPages: 222, excludedByGlob: 41, excludedByFrontmatter: 7 },
 	renames: [{ filePath: "Docs/a/overview.md", originalTitle: "Overview", renamedTitle: "Overview (a1b2c3)" }],
 	landingConflicts: [
-		{ folderRelPath: "domain/radar", candidates: ["Docs/domain/radar/index.md", "Docs/domain/radar/README.md"] },
+		{
+			folderRelPath: "domain/radar",
+			candidates: ["Docs/domain/radar/index.md", "Docs/domain/radar/README.md"],
+		},
 	],
 	folderTitles: [
 		{ relPath: "domain/radar", title: "Radar", origin: "landing" },

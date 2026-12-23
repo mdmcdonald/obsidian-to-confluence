@@ -6,7 +6,7 @@ export default [
 		ignores: ["main.js", "dist-tests/**", "node_modules/**"],
 	},
 	{
-		files: ["src/**/*.{ts,tsx}"],
+		files: ["src/**/*.{ts,tsx}", "tests/**/*.ts"],
 		languageOptions: {
 			parser: tsParser,
 			parserOptions: {
@@ -23,10 +23,7 @@ export default [
 			// The Data Center adapter must bridge several Cloud-shaped, untyped
 			// third-party response objects until the upstream library is replaced.
 			"@typescript-eslint/no-explicit-any": "off",
-			"@typescript-eslint/no-unused-vars": [
-				"error",
-				{ argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
-			],
+			"@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
 		},
 	},
 ];

@@ -9,9 +9,9 @@
         "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
         "typecheck": "tsc -noEmit -skipLibCheck && tsc -p tsconfig.tests.json",
         "test": "node esbuild.test.mjs && node --test \"dist-tests/*.cjs\"",
-        "fmt": "npx prettier --write src/",
-        "lint": "eslint src/",
-        "prettier-check": "npx prettier --check src/"
+        "fmt": "prettier --write src/ tests/ \"*.mjs\"",
+        "lint": "eslint src/ tests/",
+        "prettier-check": "prettier --check src/ tests/ \"*.mjs\""
     },
     "keywords": [
         "obsidian",
