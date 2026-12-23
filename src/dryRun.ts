@@ -52,6 +52,8 @@ export interface DryRunInput {
 	/** ISO timestamp; injectable so the fixture test is deterministic. */
 	generatedAt: string;
 	counts: DryRunCounts;
+	/** Notes a pattern matches that `connie-publish: true` publishes anyway. */
+	overruledExclusions: string[];
 	renames: DryRunRename[];
 	landingConflicts: LandingConflict[];
 	folderTitles: DryRunFolderTitle[];
@@ -74,6 +76,7 @@ function cell(value: string): string {
 
 const SECTION_TITLES = [
 	"Summary",
+	"Exclusions overruled by a note",
 	"Title renames",
 	"Landing conflicts",
 	"Folder titles",
@@ -89,12 +92,31 @@ function renderSummary(input: DryRunInput, summary: Record<LinkDiagnosticKind, n
 	lines.push(`| Publishable pages | ${input.counts.publishablePages} |`);
 	lines.push(`| Folder pages | ${input.counts.folderPages} |`);
 	lines.push(`| Excluded by glob | ${input.counts.excludedByGlob} |`);
+	lines.push(`| Excluded by glob, but published anyway | ${input.overruledExclusions.length} |`);
 	lines.push(`| Excluded by frontmatter | ${input.counts.excludedByFrontmatter} |`);
 	lines.push(`| Title renames | ${input.renames.length} |`);
 	lines.push(`| Landing conflicts | ${input.landingConflicts.length} |`);
 	for (const kind of LINK_DIAGNOSTIC_KINDS) {
 		lines.push(`| ${cell(DIAGNOSTIC_LABEL[kind])} (\`${kind}\`) | ${summary[kind]} |`);
 	}
+	lines.push("");
+	return lines;
+}
+
+function renderOverruledExclusions(input: DryRunInput): string[] {
+	const lines: string[] = ["## Exclusions overruled by a note", ""];
+	if (input.overruledExclusions.length === 0) {
+		lines.push("None — every excluded note is held back.", "");
+		return lines;
+	}
+	lines.push(
+		"An exclusion pattern matches these notes, but `connie-publish: true` in their",
+		"frontmatter publishes them anyway. Earlier versions of this plugin wrote that key",
+		"into every note they published, so it may not be your choice. Remove it to exclude",
+		"the note.",
+		"",
+	);
+	for (const path of input.overruledExclusions) lines.push(`- \`${path}\``);
 	lines.push("");
 	return lines;
 }
@@ -236,6 +258,7 @@ export function formatDryRunReport(input: DryRunInput): string {
 		"This report is generated. Nothing was published and no note was modified.",
 		"",
 		...renderSummary(input, summary),
+		...renderOverruledExclusions(input),
 		...renderRenames(input),
 		...renderLandingConflicts(input),
 		...renderFolderTitles(input),

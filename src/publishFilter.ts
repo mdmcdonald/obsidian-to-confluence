@@ -1,5 +1,5 @@
 /**
- * Exclusion globs for the publish set (F3).
+ * Which notes are published, and the exclusion globs behind that decision (F3).
  *
  * `connie-publish: false` is a per-file opt-out that has to be written into
  * every excluded note. For a 2,700-page corpus the exclusions are structural
@@ -9,6 +9,8 @@
  * Pure and dependency-free (no glob library): a small glob→RegExp converter is
  * all this needs, and it keeps the plugin bundle unchanged.
  */
+
+import { isPathInFolder, relativeTo } from "./folderTree";
 
 /** A compiled predicate: true when the (publish-folder-relative) path is excluded. */
 export type ExcludePredicate = (relativePath: string) => boolean;
@@ -27,12 +29,17 @@ const REGEX_SPECIALS = new Set(["\\", "^", "$", ".", "|", "+", "(", ")", "{", "}
  *   `**` matches across directory separators, `*` and `?` do not,
  *   `[abc]` / `[!abc]` are character classes,
  *   a trailing `/` means "everything under this directory",
- *   a pattern with no `/` matches at any depth (like .gitignore).
+ *   a pattern with no other `/` matches at any depth (like .gitignore),
+ *   a leading `/` anchors to the publish folder, and a leading `./` is ignored.
  */
 export function globToRegExpSource(glob: string): string {
-	let pattern = glob;
-	if (pattern.endsWith("/")) pattern = `${pattern}**`;
-	if (!pattern.includes("/")) pattern = `**/${pattern}`;
+	let pattern = glob.replace(/^\.\//, "");
+	const isDirectory = pattern.endsWith("/");
+	if (isDirectory) pattern = pattern.replace(/\/+$/, "");
+	const isAnchored = pattern.includes("/");
+	pattern = pattern.replace(/^\/+/, "");
+	if (!isAnchored) pattern = `**/${pattern}`;
+	if (isDirectory) pattern = `${pattern}/**`;
 
 	let out = "";
 	for (let i = 0; i < pattern.length; i++) {
@@ -117,11 +124,16 @@ export function compileExcludes(patterns: readonly string[]): ExcludePredicate {
 	};
 }
 
-/** Strip an unescaped trailing `#` comment and surrounding quotes from a line. */
-function cleanListEntry(line: string): string {
+/** Drop a whole-line or trailing `#` comment. */
+function stripComment(line: string): string {
+	if (line.trim().startsWith("#")) return "";
 	const hash = line.indexOf(" #");
-	const body = hash >= 0 ? line.slice(0, hash) : line;
-	return body
+	return hash >= 0 ? line.slice(0, hash) : line;
+}
+
+/** Trim a list entry and drop the quotes around it. */
+function unquote(entry: string): string {
+	return entry
 		.trim()
 		.replace(/^["']|["']$/g, "")
 		.trim();
@@ -131,49 +143,119 @@ function cleanListEntry(line: string): string {
  * Read exclusion patterns out of a vault file.
  *
  * A YAML file uses the top-level key `exclude:` holding a list of strings
- * (block or inline flow style); everything else is treated as plain text, one
- * pattern per line with `#` comments. Deliberately a scanner rather than a YAML
- * dependency — the shape accepted is exactly the shape documented.
+ * (block or flow style) or a single string; everything else is treated as plain
+ * text, one pattern per line with `#` comments. Deliberately a scanner rather
+ * than a YAML parser: globs are commonly written unquoted, and `*.canvas` or
+ * `!keep/**` is not a plain string in YAML.
+ *
+ * Throws when a YAML file has no list it can read. Treating that as "nothing is
+ * excluded" would publish everything the file was written to hold back.
  */
 export function parseExcludeFile(content: string, format: "yaml" | "text"): string[] {
-	const lines = content.replace(/\r\n/g, "\n").split("\n");
-	if (format !== "yaml") {
-		return lines.map((l) => (l.trim().startsWith("#") ? "" : cleanListEntry(l))).filter((l) => l.length > 0);
-	}
+	const lines = content.replace(/\r\n/g, "\n").split("\n").map(stripComment);
+	if (format !== "yaml") return lines.map(unquote).filter((entry) => entry.length > 0);
+
+	const start = lines.findIndex((line) => /^exclude:(\s|$)/.test(line));
+	if (start < 0) throw new Error('it has no top-level "exclude:" list');
+	const value = lines[start].slice("exclude:".length).trim();
+	if (value.startsWith("[")) return parseFlowList([value, ...lines.slice(start + 1)].join(" "));
+	if (value) return [unquote(value)];
 
 	const out: string[] = [];
-	let inExclude = false;
-	for (const line of lines) {
-		if (!inExclude) {
-			const m = /^exclude:\s*(.*)$/.exec(line);
-			if (!m) continue;
-			const inline = m[1].trim();
-			if (inline.startsWith("[")) {
-				// Flow style: exclude: ["a/**", "b"]
-				const body = inline.replace(/^\[/, "").replace(/\]\s*$/, "");
-				for (const part of body.split(",")) {
-					const v = cleanListEntry(part);
-					if (v) out.push(v);
-				}
-				continue; // a flow list is complete on its own line
-			}
-			inExclude = true;
-			continue;
-		}
-		if (line.trim() === "" || line.trim().startsWith("#")) continue;
+	for (const line of lines.slice(start + 1)) {
+		if (line.trim() === "") continue;
 		const item = /^\s*-\s+(.*)$/.exec(line);
 		if (item) {
-			const v = cleanListEntry(item[1]);
-			if (v) out.push(v);
-			continue;
+			const entry = unquote(item[1]);
+			if (entry) out.push(entry);
+		} else if (/^\s/.test(line)) {
+			throw new Error(`"${line.trim()}" under "exclude:" is not a list entry`);
+		} else {
+			break; // the next top-level key
 		}
-		// A non-indented, non-list line ends the block.
-		if (!/^\s/.test(line)) inExclude = false;
 	}
 	return out;
+}
+
+/** The entries of a YAML flow list (`["a/**", b]`) at the start of `text`. */
+function parseFlowList(text: string): string[] {
+	const out: string[] = [];
+	const entry = /\s*(?:"([^"]*)"|'([^']*)'|([^,\]]*))\s*([,\]])/y;
+	entry.lastIndex = 1; // past the opening bracket
+	for (;;) {
+		const match = entry.exec(text);
+		if (!match) throw new Error('its "exclude:" list has no closing "]"');
+		const pattern = (match[1] ?? match[2] ?? match[3]).trim();
+		if (pattern) out.push(pattern);
+		if (match[4] === "]") return out;
+	}
 }
 
 /** Choose the parse format from a vault-relative filename. */
 export function excludeFileFormat(path: string): "yaml" | "text" {
 	return /\.ya?ml$/i.test(path.trim()) ? "yaml" : "text";
 }
+
+// ---------------------------------------------------------------------------
+// The publish decision
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether a note is published, and if not, why:
+ *
+ *   `not-a-note`   a drawing, or the generated dry-run report
+ *   `not-indexed`  Obsidian has not read the note's frontmatter yet
+ *   `opted-out`    `connie-publish: false`
+ *   `excluded`     an exclusion pattern matches
+ *   `out-of-scope` outside the publish folder, and not opted in
+ */
+export type PublishStatus = "published" | "not-a-note" | "not-indexed" | "opted-out" | "excluded" | "out-of-scope";
+
+export interface PublishScope {
+	/** The configured folder. Empty or "/" is the whole vault. */
+	folderToPublish: string;
+	/** Compiled exclusion patterns, matched relative to the publish folder. */
+	excludes: ExcludePredicate;
+	/** Where the dry run writes its report, which must never be published. */
+	reportPath: string;
+}
+
+type Frontmatter = Readonly<Record<string, unknown>>;
+
+/** Excalidraw keeps drawings in markdown files that hold compressed JSON. */
+function isDrawing(path: string, frontmatter: Frontmatter | undefined): boolean {
+	return /\.excalidraw(\.md)?$/i.test(path) || frontmatter?.["excalidraw-plugin"] !== undefined;
+}
+
+/** Whether an exclusion pattern matches, whatever the note's own frontmatter says. */
+export function matchesExclusion(path: string, scope: PublishScope): boolean {
+	return isPathInFolder(path, scope.folderToPublish) && scope.excludes(relativeTo(scope.folderToPublish, path));
+}
+
+/**
+ * Decide whether one note is published. `connie-publish` in the frontmatter is
+ * the author's own decision, so it beats both the publish folder and a pattern.
+ * `cache` is Obsidian's metadata for the note, or null when it has none yet.
+ */
+export function publishStatus(
+	path: string,
+	cache: { frontmatter?: Frontmatter } | null,
+	scope: PublishScope,
+): PublishStatus {
+	if (path === scope.reportPath || isDrawing(path, cache?.frontmatter)) return "not-a-note";
+	if (!cache) return "not-indexed";
+	const choice = cache.frontmatter?.["connie-publish"];
+	if (choice === false) return "opted-out";
+	if (choice === true) return "published";
+	if (!isPathInFolder(path, scope.folderToPublish)) return "out-of-scope";
+	return matchesExclusion(path, scope) ? "excluded" : "published";
+}
+
+/** Why a note that was asked for by name is not published, for the results. */
+export const NOT_PUBLISHED_REASON: Record<Exclude<PublishStatus, "published">, string> = {
+	"not-a-note": "This file is a drawing or the generated check report, which are never published.",
+	"not-indexed": "Obsidian has not indexed this note yet. Try again in a moment.",
+	"opted-out": "Publishing is turned off for this note (connie-publish: false).",
+	excluded: "An exclusion pattern matches this note. Add connie-publish: true to publish it anyway.",
+	"out-of-scope": 'This note is outside "Folder to publish". Add connie-publish: true to publish it anyway.',
+};

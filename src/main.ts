@@ -1,4 +1,4 @@
-import { Plugin, Notice, MarkdownView, Workspace, TFile, normalizePath } from "obsidian";
+import { Plugin, Notice, MarkdownView, Workspace, TFile } from "obsidian";
 import {
 	ConfluenceUploadSettings,
 	Publisher,
@@ -15,10 +15,11 @@ import { CompletedModal } from "./CompletedModal";
 import { ObsidianConfluenceClient } from "./MyBaseClient";
 import { StructuredPublisher, ROOT_MANAGED_PROPERTY, mayWriteRootLanding } from "./StructuredPublisher";
 import { DataCenterSettingsLoader } from "./DataCenterSettingsLoader";
-import { isPathInFolder, type ChildrenMacroMode } from "./folderTree";
+import type { ChildrenMacroMode } from "./folderTree";
+import { NOT_PUBLISHED_REASON } from "./publishFilter";
 import { DeletedNoteAction, FailedFile, OrphanSummary, UploadResults } from "./publishResults";
 import { LinkDiagnostic, summariseDiagnostics } from "./linkDiagnostics";
-import { DEFAULT_NAVIGATION_SETTINGS, type AdaptorNavigationSettings } from "./adaptors/obsidian";
+import { DEFAULT_NAVIGATION_SETTINGS, dryRunReportPath, type AdaptorNavigationSettings } from "./adaptors/obsidian";
 import type { ConsumeFirstHeading, TitleSource } from "./titleResolution";
 import type { AssetLinkMode } from "./attachments";
 import type { LatexRendering } from "./AdfToStorageFormat";
@@ -191,6 +192,9 @@ export default class ConfluencePlugin extends Plugin {
 		this.adaptor.mapTaxonomyToLabels = this.settings.mapTaxonomyToLabels;
 		this.adaptor.preserveFolderStructure = this.settings.preserveFolderStructure;
 		this.adaptor.nav = this.navigationSettings();
+		// So the enable and disable commands know the rules before the first
+		// publish. The list file is only readable once the vault has loaded.
+		workspace.onLayoutReady(() => void this.adaptor.loadExclusionRules());
 
 		const quality = this.settings.mermaidQuality || "high";
 		const mermaidRenderer = new MermaidElectronPNGRenderer(quality, this);
@@ -364,17 +368,23 @@ export default class ConfluencePlugin extends Plugin {
 					successes.push(element.successfulUploadResult);
 					continue;
 				}
-				const reason = element.reason ?? "No Reason Provided";
-				console.error(`[Confluence] FAILED ${element.node.file.absoluteFilePath}: ${reason}`);
+				const { absoluteFilePath } = element.node.file;
+				let reason = element.reason ?? "No Reason Provided";
 				if (reason.includes("last updated by another user")) {
-					console.error(
-						`[Confluence] Page was last updated by a different account — check that your API credentials own these pages.`,
-					);
+					reason += "\n\nCheck that this account is the one that should own these pages.";
 				}
-				if (reason.includes("outside the page tree")) {
-					console.error(`[Confluence] A page with this title already exists in a different location in Confluence.`);
-				}
-				failures.push({ fileName: element.node.file.absoluteFilePath, reason });
+				console.error(`[Confluence] FAILED ${absoluteFilePath}: ${reason}`);
+				failures.push({ fileName: absoluteFilePath, reason });
+			}
+			const handled = new Set([
+				...successes.map(({ adfFile }) => adfFile.absoluteFilePath),
+				...failures.map(({ fileName }) => fileName),
+			]);
+			for (const path of batchPaths) {
+				if (handled.has(path)) continue;
+				const status = this.adaptor.publishStatus(path);
+				const reason = status === "published" ? "The publisher returned no result." : NOT_PUBLISHED_REASON[status];
+				failures.push({ fileName: path, reason });
 			}
 			return { successes, failures };
 		} finally {
@@ -394,14 +404,12 @@ export default class ConfluencePlugin extends Plugin {
 	 * Exposed as a plugin method (not just a command) so a harness can drive it.
 	 */
 	async runDryRun(): Promise<DryRunResult> {
-		this.adaptor.nav = this.navigationSettings();
 		// Root-landing promotion needs the network to decide, and the dry run is
 		// deliberately offline, so report the intent rather than probing.
 		this.adaptor.rootLandingAllowed = false;
 		this.adaptor.rootPageTitle = undefined;
 
-		await this.adaptor.computePublishContext(this.settings.deduplicateTitles);
-		const paths = await this.adaptor.getAllPublishableFilePaths();
+		const paths = await this.adaptor.computePublishContext(this.settings.deduplicateTitles);
 
 		// Rendering each page is what produces the link diagnostics, the derived
 		// label set and the attachment list; a page that fails to render is a
@@ -415,7 +423,7 @@ export default class ConfluencePlugin extends Plugin {
 		}
 
 		const folderTitles = this.adaptor.getFolderTitles();
-		const exclusions = this.adaptor.getExclusionCounts();
+		const exclusions = this.adaptor.getExclusions();
 		const derived = this.adaptor.getAllDerivedLabels();
 		const dropped = this.adaptor.getDroppedLabelCounts();
 
@@ -425,9 +433,10 @@ export default class ConfluencePlugin extends Plugin {
 			counts: {
 				publishablePages: paths.length,
 				folderPages: folderTitles.length,
-				excludedByGlob: exclusions.glob,
-				excludedByFrontmatter: exclusions.frontmatter,
+				excludedByGlob: exclusions.excluded,
+				excludedByFrontmatter: exclusions.optedOut,
 			},
+			overruledExclusions: exclusions.overruled,
 			renames: this.adaptor.getTitleRenames().map((r) => ({
 				filePath: r.filePath,
 				originalTitle: r.originalTitle,
@@ -459,7 +468,7 @@ export default class ConfluencePlugin extends Plugin {
 	 * still returned in memory rather than lost.
 	 */
 	private async writeDryRunReport(report: string): Promise<string> {
-		const path = normalizePath((this.settings.dryRunReportPath || "").trim() || "_confluence-check.md");
+		const path = dryRunReportPath(this.settings.dryRunReportPath);
 		try {
 			const existing = this.app.vault.getAbstractFileByPath(path);
 			if (existing instanceof TFile) {
@@ -490,11 +499,14 @@ export default class ConfluencePlugin extends Plugin {
 		// publishable file — needed both to resolve [[wikilinks]] to the right
 		// page title and to rename any titles that would collide (the latter
 		// only when the deduplicateTitles setting is on).
-		this.adaptor.nav = this.navigationSettings();
 		const rootDiagnostic = await this.prepareRootLanding();
-		await this.adaptor.computePublishContext(this.settings.deduplicateTitles);
-		// After the context, which reads the exclusion list this depends on.
-		const paths = publishFilter ? [publishFilter] : await this.adaptor.getAllPublishableFilePaths();
+		const allPaths = await this.adaptor.computePublishContext(this.settings.deduplicateTitles);
+		if (fullPublish && this.adaptor.exclusionListProblem) {
+			throw new Error(
+				`${this.adaptor.exclusionListProblem}. Nothing was published, because the notes it excludes would have been published too.`,
+			);
+		}
+		const paths = publishFilter ? [publishFilter] : allPaths;
 
 		// F8: tell the publisher which labels IT applied last time, so a republish
 		// only ever removes plugin-owned labels and restores anyone else's.
@@ -641,9 +653,10 @@ export default class ConfluencePlugin extends Plugin {
 		}
 
 		const pageIdByTitle = new Map(written.map(({ adfFile }) => [adfFile.pageTitle, String(adfFile.pageId)]));
+		const undecided = this.adaptor.getUndecidedFilePaths();
 		const { kept, orphaned } = detectOrphans(records, {
-			paths: new Set(livePaths),
-			pageIds: this.adaptor.getPageIds(livePaths),
+			paths: new Set([...livePaths, ...undecided]),
+			pageIds: this.adaptor.getPageIds([...livePaths, ...undecided]),
 			parentPageId: this.settings.confluenceParentId.trim(),
 			folderPageId: (path) => {
 				const title = this.adaptor.titleOfFolderWithoutLanding(path);
@@ -741,6 +754,13 @@ export default class ConfluencePlugin extends Plugin {
 		this.settings.lastPublishFailed = failed;
 		await this.saveData(this.settings);
 		this.refreshStatusBar();
+	}
+
+	private setPublishChoice(file: TFile, publish: boolean | undefined): void {
+		this.adaptor.writePageSettings(file.path, { publish }).catch((error) => {
+			console.error(`[Confluence] Could not update ${file.path}:`, error);
+			new Notice(`Could not update ${file.path}: ${extractErrorMessage(error)}`);
+		});
 	}
 
 	/** Used by the settings tab "Clear cache" button. */
@@ -939,28 +959,9 @@ export default class ConfluencePlugin extends Plugin {
 		this.addCommand({
 			id: "enable-publishing",
 			name: "Enable publishing to Confluence",
-			editorCheckCallback: (checking, _editor, view) => {
-				if (!view.file) {
-					return false;
-				}
-
-				if (checking) {
-					const frontMatter = this.app.metadataCache.getCache(view.file.path)?.frontmatter;
-					const file = view.file;
-					const enabledForPublishing =
-						(isPathInFolder(file.path, this.settings.folderToPublish) &&
-							(!frontMatter || frontMatter["connie-publish"] !== false)) ||
-						(frontMatter && frontMatter["connie-publish"] === true);
-					return !enabledForPublishing;
-				}
-
-				this.app.fileManager.processFrontMatter(view.file, (frontmatter) => {
-					if (view.file && isPathInFolder(view.file.path, this.settings.folderToPublish)) {
-						delete frontmatter["connie-publish"];
-					} else {
-						frontmatter["connie-publish"] = true;
-					}
-				});
+			editorCheckCallback: (checking, _editor, { file }) => {
+				if (!file || ["published", "not-a-note"].includes(this.adaptor.publishStatus(file.path))) return false;
+				if (!checking) this.setPublishChoice(file, this.adaptor.needsOptIn(file.path) ? true : undefined);
 				return true;
 			},
 		});
@@ -968,28 +969,9 @@ export default class ConfluencePlugin extends Plugin {
 		this.addCommand({
 			id: "disable-publishing",
 			name: "Disable publishing to Confluence",
-			editorCheckCallback: (checking, _editor, view) => {
-				if (!view.file) {
-					return false;
-				}
-
-				if (checking) {
-					const frontMatter = this.app.metadataCache.getCache(view.file.path)?.frontmatter;
-					const file = view.file;
-					const enabledForPublishing =
-						(isPathInFolder(file.path, this.settings.folderToPublish) &&
-							(!frontMatter || frontMatter["connie-publish"] !== false)) ||
-						(frontMatter && frontMatter["connie-publish"] === true);
-					return enabledForPublishing;
-				}
-
-				this.app.fileManager.processFrontMatter(view.file, (frontmatter) => {
-					if (view.file && isPathInFolder(view.file.path, this.settings.folderToPublish)) {
-						frontmatter["connie-publish"] = false;
-					} else {
-						delete frontmatter["connie-publish"];
-					}
-				});
+			editorCheckCallback: (checking, _editor, { file }) => {
+				if (!file || this.adaptor.publishStatus(file.path) !== "published") return false;
+				if (!checking) this.setPublishChoice(file, false);
 				return true;
 			},
 		});
@@ -1019,7 +1001,7 @@ export default class ConfluencePlugin extends Plugin {
 								}
 							}
 						}
-						this.adaptor.updateMarkdownValues(file.path, valuesToSet);
+						this.adaptor.writePageSettings(file.path, valuesToSet);
 						close();
 					},
 				}).open();
