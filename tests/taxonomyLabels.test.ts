@@ -65,28 +65,18 @@ test("deriveTaxonomyLabels: subject list + type scalar", () => {
 });
 
 test("deriveTaxonomyLabels: a scalar subject is treated as a single term", () => {
-	assert.deepEqual(deriveTaxonomyLabels({ subject: "Data Mesh" }, ["subject"]), [
-		"data-mesh",
-	]);
+	assert.deepEqual(deriveTaxonomyLabels({ subject: "Data Mesh" }, ["subject"]), ["data-mesh"]);
 });
 
 test("deriveTaxonomyLabels: type falls back to document_type", () => {
-	assert.deepEqual(
-		deriveTaxonomyLabels({ document_type: "Decision Record" }, ["type"]),
-		["decision-record"],
-	);
+	assert.deepEqual(deriveTaxonomyLabels({ document_type: "Decision Record" }, ["type"]), ["decision-record"]);
 });
 
 test("deriveTaxonomyLabels: de-dupes terms that slug to the same value (case-fold)", () => {
-	assert.deepEqual(deriveTaxonomyLabels({ subject: ["AI", "ai", "Ai"] }, ["subject"]), [
-		"ai",
-	]);
+	assert.deepEqual(deriveTaxonomyLabels({ subject: ["AI", "ai", "Ai"] }, ["subject"]), ["ai"]);
 	// Internal punctuation collapses to a hyphen, so "A.I." is a distinct slug
 	// (we don't silently merge it into "ai").
-	assert.deepEqual(deriveTaxonomyLabels({ subject: ["AI", "A.I."] }, ["subject"]), [
-		"ai",
-		"a-i",
-	]);
+	assert.deepEqual(deriveTaxonomyLabels({ subject: ["AI", "A.I."] }, ["subject"]), ["ai", "a-i"]);
 });
 
 test("deriveTaxonomyLabels: only requested fields are projected", () => {

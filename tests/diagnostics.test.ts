@@ -187,18 +187,15 @@ test("an unresolved absolute path emits absolute-link-unresolved once", () => {
 });
 
 test("a markdown note link reports the reason it failed, not a generic one", () => {
-	assert.deepEqual(
-		collect((o) => preprocessMarkdownLinks("[a](x.md)", o), { resolve: () => excluded }).kinds,
-		["target-excluded"],
-	);
-	assert.deepEqual(
-		collect((o) => preprocessMarkdownLinks("[a](x.md)", o), { resolve: () => unpublished }).kinds,
-		["target-not-published"],
-	);
-	assert.deepEqual(
-		collect((o) => preprocessMarkdownLinks("[a](x.md)", o), { resolve: () => notInVault }).kinds,
-		["target-not-in-vault"],
-	);
+	assert.deepEqual(collect((o) => preprocessMarkdownLinks("[a](x.md)", o), { resolve: () => excluded }).kinds, [
+		"target-excluded",
+	]);
+	assert.deepEqual(collect((o) => preprocessMarkdownLinks("[a](x.md)", o), { resolve: () => unpublished }).kinds, [
+		"target-not-published",
+	]);
+	assert.deepEqual(collect((o) => preprocessMarkdownLinks("[a](x.md)", o), { resolve: () => notInVault }).kinds, [
+		"target-not-in-vault",
+	]);
 });
 
 test("the summary counts match the diagnostics the preprocessors emitted", () => {

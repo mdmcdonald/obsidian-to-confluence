@@ -52,7 +52,11 @@ function mockClient(preexisting: Record<string, { title: string; parent: string 
 			users: { getCurrentUser: async () => ({ accountId: "ME" }) },
 			content: {
 				getContentById: async ({ id }: any) => {
-					if (!pages[id]) { const e: any = new Error("404"); e.response = { status: 404 }; throw e; }
+					if (!pages[id]) {
+						const e: any = new Error("404");
+						e.response = { status: 404 };
+						throw e;
+					}
 					return toContent(pages[id]);
 				},
 				getContent: async ({ title }: any) => {
@@ -96,33 +100,59 @@ function mkFile(p: string) {
 	};
 }
 
-async function run(paths: string[], preexisting: Record<string, { title: string; parent: string }> = {}, honorCreate = false) {
+async function run(
+	paths: string[],
+	preexisting: Record<string, { title: string; parent: string }> = {},
+	honorCreate = false,
+) {
 	const structure = deriveStructure(paths);
-	const folderTitle = computeFolderTitles(structure.folders, paths.map((p) => p.split("/").pop()!.replace(/\.md$/, "")));
+	const folderTitle = computeFolderTitles(
+		structure.folders,
+		paths.map((p) => p.split("/").pop()!.replace(/\.md$/, "")),
+	);
 	const files = paths.map(mkFile);
 	const tree = buildTree(files, {
 		commonPath: structure.commonPath,
 		folderTitle,
 		indexFileByFolder: structure.indexFileByFolder,
 		folderFileAdf: { ...ADF },
-		convertFile: (mf: any) => ({ folderName: "", absoluteFilePath: mf.absoluteFilePath, fileName: mf.fileName, contents: { ...ADF }, pageTitle: mf.pageTitle, frontmatter: {}, tags: [], pageId: mf.pageId, dontChangeParentPageId: false, contentType: "page", blogPostDate: undefined }),
+		convertFile: (mf: any) => ({
+			folderName: "",
+			absoluteFilePath: mf.absoluteFilePath,
+			fileName: mf.fileName,
+			contents: { ...ADF },
+			pageTitle: mf.pageTitle,
+			frontmatter: {},
+			tags: [],
+			pageId: mf.pageId,
+			dontChangeParentPageId: false,
+			contentType: "page",
+			blogPostDate: undefined,
+		}),
 	});
 	const mc = mockClient(preexisting, honorCreate);
-	const published: any[] = await ensureAllFilesExistInConfluence(mc.client as any, adaptor, tree as any, "SP", PARENT, PARENT, settings);
+	const published: any[] = await ensureAllFilesExistInConfluence(
+		mc.client as any,
+		adaptor,
+		tree as any,
+		"SP",
+		PARENT,
+		PARENT,
+		settings,
+	);
 	// Apply the shipping re-parent plan, modelling the move endpoint as re-parenting.
 	const moves = planReparents(published);
 	for (const m of moves) if (mc.pages[m.pageId]) mc.pages[m.pageId].parent = m.targetId;
 	return { mc, published, moves };
 }
 
-const PATHS = [
-	"TopFolder/Folder1/File1.md",
-	"TopFolder/Folder2/File2.md",
-	"TopFolder/Folder3/Folder4/File3.md",
-];
+const PATHS = ["TopFolder/Folder1/File1.md", "TopFolder/Folder2/File2.md", "TopFolder/Folder3/Folder4/File3.md"];
 
 const idOf = (mc: any, title: string) => Object.keys(mc.pages).find((k) => mc.pages[k].title === title);
-const parentOf = (mc: any, title: string) => { const id = idOf(mc, title); return id ? mc.pages[id].parent : undefined; };
+const parentOf = (mc: any, title: string) => {
+	const id = idOf(mc, title);
+	return id ? mc.pages[id].parent : undefined;
+};
 
 test("FRESH publish on a DC that ignores create-ancestors: folders land flat, the move pass nests them", async () => {
 	// martin's case: brand-new folders, but DC drops every created page flat under
@@ -152,10 +182,13 @@ test("on a DC that honours create-ancestors, a fresh publish nests with no moves
 test("steady state: republish over an ALREADY-nested tree issues no moves (no churn)", async () => {
 	// All pages already exist, correctly nested → adopted by title, nothing to move.
 	const nested = {
-		EF1: { title: "Folder1", parent: PARENT }, Efile1: { title: "File1", parent: "EF1" },
-		EF2: { title: "Folder2", parent: PARENT }, Efile2: { title: "File2", parent: "EF2" },
+		EF1: { title: "Folder1", parent: PARENT },
+		Efile1: { title: "File1", parent: "EF1" },
+		EF2: { title: "Folder2", parent: PARENT },
+		Efile2: { title: "File2", parent: "EF2" },
 		EF3: { title: "Folder3", parent: PARENT },
-		EF4: { title: "Folder4", parent: "EF3" }, Efile3: { title: "File3", parent: "EF4" },
+		EF4: { title: "Folder4", parent: "EF3" },
+		Efile3: { title: "File3", parent: "EF4" },
 	};
 	const { moves } = await run(PATHS, nested);
 	assert.equal(moves.length, 0, "no re-parenting when the hierarchy is already correct");
@@ -164,10 +197,18 @@ test("steady state: republish over an ALREADY-nested tree issues no moves (no ch
 // --- pure planReparents edge cases ---------------------------------------------
 test("planReparents: skips root carrier, unresolved pages, and already-correct pages", () => {
 	const moves = planReparents([
-		{ file: { pageId: "P", pageTitle: "root" }, ancestors: [] },              // root carrier (no chain)
-		{ file: { pageTitle: "unresolved" }, ancestors: ["X", "Y"] },              // no pageId
-		{ file: { pageId: "A", pageTitle: "ok" }, ancestors: ["TOP", "B"], existingPageData: { ancestors: [{ id: "TOP" }, { id: "B" }] } }, // correct
-		{ file: { pageId: "C", pageTitle: "move-me" }, ancestors: ["TOP", "D"], existingPageData: { ancestors: [{ id: "TOP" }] } },          // flat → move under D
+		{ file: { pageId: "P", pageTitle: "root" }, ancestors: [] }, // root carrier (no chain)
+		{ file: { pageTitle: "unresolved" }, ancestors: ["X", "Y"] }, // no pageId
+		{
+			file: { pageId: "A", pageTitle: "ok" },
+			ancestors: ["TOP", "B"],
+			existingPageData: { ancestors: [{ id: "TOP" }, { id: "B" }] },
+		}, // correct
+		{
+			file: { pageId: "C", pageTitle: "move-me" },
+			ancestors: ["TOP", "D"],
+			existingPageData: { ancestors: [{ id: "TOP" }] },
+		}, // flat → move under D
 	]);
 	assert.deepEqual(moves, [{ pageId: "C", targetId: "D", title: "move-me" }]);
 });
@@ -267,7 +308,10 @@ test("a title held outside the tree used to abort the whole batch; pre-flight is
 
 	// With it, the colliding subtree is dropped and the rest publishes and nests.
 	const structure = deriveStructure(PATHS);
-	const folderTitle = computeFolderTitles(structure.folders, PATHS.map((p) => p.split("/").pop()!.replace(/\.md$/, "")));
+	const folderTitle = computeFolderTitles(
+		structure.folders,
+		PATHS.map((p) => p.split("/").pop()!.replace(/\.md$/, "")),
+	);
 	const tree = buildTree(PATHS.map(mkFile), {
 		commonPath: structure.commonPath,
 		folderTitle,

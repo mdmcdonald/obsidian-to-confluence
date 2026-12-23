@@ -111,7 +111,7 @@ test("a YAML list file reads the top-level exclude: block", () => {
 });
 
 test("a YAML flow-style exclude list is read on one line", () => {
-	assert.deepEqual(parseExcludeFile('exclude: ["a/**", \'b\']', "yaml"), ["a/**", "b"]);
+	assert.deepEqual(parseExcludeFile("exclude: [\"a/**\", 'b']", "yaml"), ["a/**", "b"]);
 });
 
 test("a YAML file with no exclude key yields nothing", () => {

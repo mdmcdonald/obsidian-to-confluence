@@ -1,12 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import {
-	decodeHtmlEntities,
-	extractLabelLines,
-	replaceForeignObjects,
-	escapeXmlText,
-} from "../src/mermaidSvg";
+import { decodeHtmlEntities, extractLabelLines, replaceForeignObjects, escapeXmlText } from "../src/mermaidSvg";
 
 test("decodeHtmlEntities decodes &amp; last (so &amp;lt; → &lt;)", () => {
 	assert.equal(decodeHtmlEntities("R &amp; D"), "R & D");
@@ -16,15 +11,9 @@ test("decodeHtmlEntities decodes &amp; last (so &amp;lt; → &lt;)", () => {
 });
 
 test("extractLabelLines splits on <br> and block boundaries, decodes entities", () => {
-	assert.deepEqual(extractLabelLines("High-Fidelity Pulse<br/>Captures"), [
-		"High-Fidelity Pulse",
-		"Captures",
-	]);
+	assert.deepEqual(extractLabelLines("High-Fidelity Pulse<br/>Captures"), ["High-Fidelity Pulse", "Captures"]);
 	assert.deepEqual(extractLabelLines("R &amp; D"), ["R & D"]);
-	assert.deepEqual(extractLabelLines("<div>Line1</div><div>Line2</div>"), [
-		"Line1",
-		"Line2",
-	]);
+	assert.deepEqual(extractLabelLines("<div>Line1</div><div>Line2</div>"), ["Line1", "Line2"]);
 	// <br> variants
 	assert.deepEqual(extractLabelLines("a<br>b<br />c<BR/>d"), ["a", "b", "c", "d"]);
 	// empty → one empty line (so a <text> is still emitted)

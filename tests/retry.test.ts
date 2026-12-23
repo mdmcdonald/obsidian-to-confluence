@@ -173,7 +173,10 @@ test("a network error that later succeeds resolves to the response", async () =>
 });
 
 test("the loop honours a Retry-After the server sent", async () => {
-	const t = transport([{ status: 429, retryAfterMs: 250 }, { status: 200, response: "ok" }]);
+	const t = transport([
+		{ status: 429, retryAfterMs: 250 },
+		{ status: 200, response: "ok" },
+	]);
 	assert.equal(await t.run(), "ok");
 	assert.deepEqual(t.waits, [250]);
 });

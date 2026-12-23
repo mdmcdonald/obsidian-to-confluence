@@ -8,9 +8,9 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 
 - Install with `npm ci --ignore-scripts`.
 - Before you commit, all of these must pass: `npm test`, `npm run lint`, `npm run prettier-check`, `npm run typecheck` and `npm run build`.
-- `npm test` bundles `tests/*.test.ts` into `dist-tests/` (`esbuild.test.mjs`) and runs them with `node --test`.
+- `npm test` bundles `tests/*.test.ts` into `dist-tests/` (`esbuild.test.mjs`) and runs them with `node --test`. The bundle replaces `obsidian` with `tests/support/obsidianStub.ts`.
 - `npm run build` type-checks `src/` and bundles `src/main.ts` into `main.js`. `main.js` is committed: rebuild and commit it whenever `src/` changes. `npm run dev` rebuilds on every change.
-- Format with `npm run fmt` (Prettier: tabs, 120 columns). ESLint and the Prettier check cover `src/` only.
+- Format with `npm run fmt` (Prettier: tabs, 120 columns). ESLint covers `src/` and `tests/`; Prettier also covers the `*.mjs` build scripts.
 
 ## Structure
 
@@ -26,6 +26,7 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 
 - Do not modify `@markdown-confluence/lib`. All behaviour lives in `src/`.
 - Put new logic in a module under `src/` that does not import `obsidian`, and test it in `tests/<module>.test.ts` with `node:test` and `node:assert/strict`, as `tests/folderTree.test.ts` does. Keep Obsidian-dependent code thin.
+- Test what a publish does to Confluence through `tests/support/pluginHarness.ts`, which runs the real plugin against an in-memory vault and a mock Data Center, as `tests/deletedNotes.test.ts` does.
 - Give every new setting a default that keeps the current behaviour: in `loadSettings()` in `src/main.ts`, or in `DEFAULT_NAVIGATION_SETTINGS` in `src/adaptors/obsidian.ts`. Expose it in `src/ConfluenceSettingTab.ts`.
 - When a change alters the rendered output, bump `PUBLISH_HASH_SCHEMA_VERSION` in `src/adaptors/obsidian.ts`, so that skip-unchanged republishes the affected pages.
 - Report anything the user must act on through `UploadResults` (`src/publishResults.ts`) and the completion modal, not only on the console.

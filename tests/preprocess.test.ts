@@ -57,10 +57,7 @@ const publishable = (title: string): WikilinkResolution => ({
 test("transformText leaves fenced code blocks untouched", () => {
 	const md = "before ==x==\n```\n==y== inside code\n```\nafter ==z==";
 	const out = transformText(md, (t) => t.replaceAll("==", "@@"));
-	assert.equal(
-		out,
-		"before @@x@@\n```\n==y== inside code\n```\nafter @@z@@",
-	);
+	assert.equal(out, "before @@x@@\n```\n==y== inside code\n```\nafter @@z@@");
 });
 
 test("transformText leaves inline code untouched", () => {
@@ -88,7 +85,12 @@ test("transformText honours fences longer than three markers", () => {
 
 test("segmentMarkdown round-trips byte-for-byte", () => {
 	const md = "para\n\n```js\ncode\n```\n\n`inline` and ~~~\nfence\n~~~\n";
-	assert.equal(segmentMarkdown(md).map((s) => s.text).join(""), md);
+	assert.equal(
+		segmentMarkdown(md)
+			.map((s) => s.text)
+			.join(""),
+		md,
+	);
 });
 
 // ---------------------------------------------------------------------------
@@ -245,17 +247,11 @@ test("embeds (![[...]]) are not treated as wikilinks", () => {
 
 test("wikilinks inside code are not processed", () => {
 	const fence = "```\n[[Page]]\n```";
-	assert.equal(
-		preprocessWikilinks(fence, { resolve: () => publishable("Page") }),
-		fence,
-	);
+	assert.equal(preprocessWikilinks(fence, { resolve: () => publishable("Page") }), fence);
 });
 
 test("[[mention:...]] is left for the library to handle", () => {
-	assert.equal(
-		preprocessWikilinks("[[mention:bob]]", { resolve: () => publishable("x") }),
-		"[[mention:bob]]",
-	);
+	assert.equal(preprocessWikilinks("[[mention:bob]]", { resolve: () => publishable("x") }), "[[mention:bob]]");
 });
 
 test("leftover wikilinks: href (embed) renders as plain text, not a broken anchor", () => {
@@ -334,8 +330,14 @@ test("markdown .md block references link to the page without a false heading anc
 });
 
 test("markdown .md link to an unpublished file falls back to text; external untouched", () => {
-	assert.equal(preprocessMarkdownLinks("[x](../y.md)", { resolve: () => ({ inVault: false, publishable: false }) }), "x");
-	assert.equal(preprocessMarkdownLinks("[s](https://e.com/a.md)", { resolve: () => publishable("z") }), "[s](https://e.com/a.md)");
+	assert.equal(
+		preprocessMarkdownLinks("[x](../y.md)", { resolve: () => ({ inVault: false, publishable: false }) }),
+		"x",
+	);
+	assert.equal(
+		preprocessMarkdownLinks("[s](https://e.com/a.md)", { resolve: () => publishable("z") }),
+		"[s](https://e.com/a.md)",
+	);
 	assert.equal(preprocessMarkdownLinks("[dir](radar/)", { resolve: () => publishable("z") }), "[dir](radar/)");
 });
 
@@ -384,7 +386,9 @@ test("metadata block round-trips and renders a details macro with links", () => 
 	// the codeBlock with our sentinel language renders a Page Properties macro
 	const out = convertAdfToStorageFormat({
 		type: "doc",
-		content: [{ type: "codeBlock", attrs: { language: "confluence-metadata" }, content: [{ type: "text", text: b64 }] }],
+		content: [
+			{ type: "codeBlock", attrs: { language: "confluence-metadata" }, content: [{ type: "text", text: b64 }] },
+		],
 	});
 	assert.ok(out.includes(`<ac:structured-macro ac:name="details">`), out);
 	assert.ok(out.includes(`<tr><th><p>Type</p></th><td><p>MFA Substrate</p></td></tr>`), out);
@@ -392,11 +396,17 @@ test("metadata block round-trips and renders a details macro with links", () => 
 });
 
 test("metadata relationship link with a heading anchor renders ac:anchor", () => {
-	const fields = [{ label: "Parent", values: [{ text: "P", link: { title: "Page", anchor: "Section One", display: "P" } }] }];
-	const b64 = encodeMetadataBlock(fields).replace(/^```confluence-metadata\n/, "").replace(/\n```$/, "");
+	const fields = [
+		{ label: "Parent", values: [{ text: "P", link: { title: "Page", anchor: "Section One", display: "P" } }] },
+	];
+	const b64 = encodeMetadataBlock(fields)
+		.replace(/^```confluence-metadata\n/, "")
+		.replace(/\n```$/, "");
 	const out = convertAdfToStorageFormat({
 		type: "doc",
-		content: [{ type: "codeBlock", attrs: { language: "confluence-metadata" }, content: [{ type: "text", text: b64 }] }],
+		content: [
+			{ type: "codeBlock", attrs: { language: "confluence-metadata" }, content: [{ type: "text", text: b64 }] },
+		],
 	});
 	assert.ok(out.includes(`ac:anchor="SectionOne"`), out);
 });
@@ -432,10 +442,7 @@ test("unmatched marker renders literally", () => {
 });
 
 test("two highlights in one paragraph", () => {
-	assert.equal(
-		para(txt("==a== ==b==")),
-		`<p>${HL_OPEN}a${HL_CLOSE} ${HL_OPEN}b${HL_CLOSE}</p>`,
-	);
+	assert.equal(para(txt("==a== ==b==")), `<p>${HL_OPEN}a${HL_CLOSE} ${HL_OPEN}b${HL_CLOSE}</p>`);
 });
 
 test("markers inside inline code are not highlighted", () => {
@@ -460,9 +467,7 @@ test("page wikilink renders an ac:link by title", () => {
 });
 
 test("heading wikilink renders ac:anchor with spaces removed", () => {
-	const out = para(
-		wikilinkNode({ kind: "page", title: "P", anchor: "My Heading", display: "P > My Heading" }),
-	);
+	const out = para(wikilinkNode({ kind: "page", title: "P", anchor: "My Heading", display: "P > My Heading" }));
 	assert.ok(out.includes(`<ac:link ac:anchor="MyHeading">`));
 	assert.ok(out.includes(`<ri:page ri:content-title="P" />`));
 });
@@ -481,11 +486,7 @@ test("special characters in the title are XML-escaped", () => {
 });
 
 test("highlight wrapping a wikilink renders both", () => {
-	const out = para(
-		txt("==see "),
-		wikilinkNode({ kind: "page", title: "Page", display: "Page" }),
-		txt("=="),
-	);
+	const out = para(txt("==see "), wikilinkNode({ kind: "page", title: "Page", display: "Page" }), txt("=="));
 	assert.equal(
 		out,
 		`<p>${HL_OPEN}see <ac:link><ri:page ri:content-title="Page" /><ac:plain-text-link-body><![CDATA[Page]]></ac:plain-text-link-body></ac:link>${HL_CLOSE}</p>`,
@@ -578,7 +579,10 @@ test("panel nodes map to DC admonition macros (info/note/warning/tip)", () => {
 			type: "doc",
 			content: [{ type: "panel", attrs: { panelType }, content: [{ type: "paragraph", content: [txt("body")] }] }],
 		});
-	assert.equal(panel("info"), `<ac:structured-macro ac:name="info"><ac:rich-text-body><p>body</p></ac:rich-text-body></ac:structured-macro>`);
+	assert.equal(
+		panel("info"),
+		`<ac:structured-macro ac:name="info"><ac:rich-text-body><p>body</p></ac:rich-text-body></ac:structured-macro>`,
+	);
 	assert.ok(panel("warning").includes(`ac:name="warning"`));
 	assert.ok(panel("note").includes(`ac:name="note"`));
 	assert.ok(panel("success").includes(`ac:name="tip"`));
@@ -596,9 +600,7 @@ test("panel title (same line) is lifted into the macro title parameter", () => {
 			{
 				type: "panel",
 				attrs: { panelType: "note" },
-				content: [
-					{ type: "paragraph", content: [txt("My note"), { type: "hardBreak" }, txt("body line")] },
-				],
+				content: [{ type: "paragraph", content: [txt("My note"), { type: "hardBreak" }, txt("body line")] }],
 			},
 		],
 	});
@@ -673,7 +675,7 @@ test("task lists use the documented Data Center storage structure", () => {
 	});
 	assert.equal(
 		out,
-		'<ac:task-list><ac:task><ac:task-status>incomplete</ac:task-status><ac:task-body>Open</ac:task-body></ac:task><ac:task><ac:task-status>complete</ac:task-status><ac:task-body>Done</ac:task-body></ac:task></ac:task-list>',
+		"<ac:task-list><ac:task><ac:task-status>incomplete</ac:task-status><ac:task-body>Open</ac:task-body></ac:task><ac:task><ac:task-status>complete</ac:task-status><ac:task-body>Done</ac:task-body></ac:task></ac:task-list>",
 	);
 });
 
@@ -711,7 +713,10 @@ test("panel title as its own paragraph (blank line) is lifted into the title", (
 			},
 		],
 	});
-	assert.ok(out.includes(`<ac:structured-macro ac:name="warning"><ac:parameter ac:name="title">Warning</ac:parameter>`), out);
+	assert.ok(
+		out.includes(`<ac:structured-macro ac:name="warning"><ac:parameter ac:name="title">Warning</ac:parameter>`),
+		out,
+	);
 	assert.ok(out.includes(`<ac:rich-text-body><p>watch out</p></ac:rich-text-body>`), out);
 });
 
@@ -723,9 +728,7 @@ test("a leftover [!type] marker (trailing-whitespace case) never surfaces as a t
 			{
 				type: "panel",
 				attrs: { panelType: "note" },
-				content: [
-					{ type: "paragraph", content: [txt("[!note]"), { type: "hardBreak" }, txt("body")] },
-				],
+				content: [{ type: "paragraph", content: [txt("[!note]"), { type: "hardBreak" }, txt("body")] }],
 			},
 		],
 	});
@@ -795,7 +798,8 @@ test("integration: a wikilink inside a comment is removed, not linked", () => {
 
 test("a wikilink publishes the title the resolver chose, path and all", () => {
 	const md = preprocessWikilinks("see [[domain/radar/Overview]]", {
-		resolve: (t) => (t === "domain/radar/Overview" ? publishable("Radar Overview") : { inVault: false, publishable: false }),
+		resolve: (t) =>
+			t === "domain/radar/Overview" ? publishable("Radar Overview") : { inVault: false, publishable: false },
 	});
 	assert.deepEqual(decodeSentinel(md.replace("see ", "")), {
 		kind: "page",
@@ -959,7 +963,8 @@ test("an attachment filename with XML-special characters is escaped", () => {
 test("an absolute site path resolves to a page link", () => {
 	const md = preprocessMarkdownLinks("[Radar](/domain/radar/index.md)", {
 		resolve: () => ({ inVault: false, publishable: false }),
-		resolveAbsolute: (t) => (t === "/domain/radar/index.md" ? publishable("Radar") : { inVault: false, publishable: false }),
+		resolveAbsolute: (t) =>
+			t === "/domain/radar/index.md" ? publishable("Radar") : { inVault: false, publishable: false },
 	});
 	assert.equal(decodeSentinel(md)?.title, "Radar");
 });
@@ -1010,7 +1015,9 @@ function latexStorage(adf: unknown, latexRendering: "appfire" | "fallback"): str
 
 const blockMathAdf = {
 	type: "doc",
-	content: [{ type: "codeBlock", attrs: { language: "latex-math-block" }, content: [{ type: "text", text: "E = mc^2" }] }],
+	content: [
+		{ type: "codeBlock", attrs: { language: "latex-math-block" }, content: [{ type: "text", text: "E = mc^2" }] },
+	],
 };
 const inlineMathAdf = {
 	type: "doc",

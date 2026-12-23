@@ -191,7 +191,11 @@ test("a title resolving to this note's OWN page (by record) is fine", async () =
 	const s = space({ "04_Nodes": inside("777") });
 	const owners = new Map([["777", "r/radar/architecture/04_Nodes/index.md"]]);
 	const tree = root([leaf("r/radar/architecture/04_Nodes/index.md", "04_Nodes")]);
-	const result = await pruneTitleCollisions(tree, { lookup: s.lookup, topPageId: TOP, ownerOf: (id) => owners.get(id) });
+	const result = await pruneTitleCollisions(tree, {
+		lookup: s.lookup,
+		topPageId: TOP,
+		ownerOf: (id) => owners.get(id),
+	});
 	assert.deepEqual(result.collisions, []);
 	assert.equal(result.tree.children.length, 1);
 });
@@ -209,7 +213,11 @@ test("a folder that gains a landing file keeps its placeholder page", async () =
 	const s = space({ Guide: inside("55") });
 	const owners = new Map([["55", "__folder__/Guide"]]);
 	const tree = root([{ ...leaf("r/Guide/index.md", "Guide"), children: [leaf("r/Guide/topic.md", "Topic")] }]);
-	const result = await pruneTitleCollisions(tree, { lookup: s.lookup, topPageId: TOP, ownerOf: (id) => owners.get(id) });
+	const result = await pruneTitleCollisions(tree, {
+		lookup: s.lookup,
+		topPageId: TOP,
+		ownerOf: (id) => owners.get(id),
+	});
 	assert.deepEqual(result.collisions, []);
 });
 
@@ -221,7 +229,11 @@ test("a placeholder folder never claims another placeholder's page as a collisio
 	const s = space({ "04_Nodes": inside("777") });
 	const owners = new Map([["777", "__folder__/04_Nodes"]]);
 	const tree = root([folder("04_Nodes", [])]);
-	const result = await pruneTitleCollisions(tree, { lookup: s.lookup, topPageId: TOP, ownerOf: (id) => owners.get(id) });
+	const result = await pruneTitleCollisions(tree, {
+		lookup: s.lookup,
+		topPageId: TOP,
+		ownerOf: (id) => owners.get(id),
+	});
 	assert.deepEqual(result.collisions, []);
 });
 
@@ -229,6 +241,10 @@ test("outside-tree still wins over ownership, and reports as such", async () => 
 	const s = space({ Radar: outside("999") });
 	const owners = new Map([["999", "r/radar.md"]]);
 	const tree = root([leaf("r/radar.md", "Radar")]);
-	const result = await pruneTitleCollisions(tree, { lookup: s.lookup, topPageId: TOP, ownerOf: (id) => owners.get(id) });
+	const result = await pruneTitleCollisions(tree, {
+		lookup: s.lookup,
+		topPageId: TOP,
+		ownerOf: (id) => owners.get(id),
+	});
 	assert.equal(result.collisions[0].kind, "outside-tree");
 });

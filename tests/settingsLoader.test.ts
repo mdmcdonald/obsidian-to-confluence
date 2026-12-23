@@ -1,14 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ConfluenceUploadSettings } from "@markdown-confluence/lib";
-import {
-	DataCenterPublisherSettings,
-	DataCenterSettingsLoader,
-} from "../src/DataCenterSettingsLoader";
+import { DataCenterPublisherSettings, DataCenterSettingsLoader } from "../src/DataCenterSettingsLoader";
 
-function settings(
-	overrides: Partial<DataCenterPublisherSettings> = {},
-): DataCenterPublisherSettings {
+function settings(overrides: Partial<DataCenterPublisherSettings> = {}): DataCenterPublisherSettings {
 	return {
 		...ConfluenceUploadSettings.DEFAULT_SETTINGS,
 		confluenceBaseUrl: "https://confluence.example.test/context/",
@@ -59,10 +54,7 @@ test("rejects missing credentials for the selected auth mode", () => {
 });
 
 test("rejects invalid parent IDs and non-HTTP URLs", () => {
-	assert.throws(
-		() => new DataCenterSettingsLoader(settings({ confluenceParentId: "0" })).load(),
-		/positive integer/,
-	);
+	assert.throws(() => new DataCenterSettingsLoader(settings({ confluenceParentId: "0" })).load(), /positive integer/);
 	assert.throws(
 		() => new DataCenterSettingsLoader(settings({ confluenceBaseUrl: "file:///tmp/wiki" })).load(),
 		/HTTP or HTTPS/,

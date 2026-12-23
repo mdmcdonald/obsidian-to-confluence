@@ -47,12 +47,7 @@ test("publishing-folder checks are segment-aware and support vault root", () => 
 // ---------------------------------------------------------------------------
 
 test("deriveStructure finds folders, READMEs, and per-file folder", () => {
-	const s = deriveStructure([
-		"root/A/readme.md",
-		"root/A/x.md",
-		"root/B/sub/y.md",
-		"root/top.md",
-	]);
+	const s = deriveStructure(["root/A/readme.md", "root/A/x.md", "root/B/sub/y.md", "root/top.md"]);
 	assert.equal(s.commonPath, "root");
 	assert.deepEqual(s.folders.map((f) => f.relPath).sort(), ["A", "B", "B/sub"]);
 	// README in A is its landing file
@@ -82,11 +77,7 @@ test("an eponymous file (folder-named) is the folder landing page", () => {
 // ---------------------------------------------------------------------------
 
 test("folder titles are parent-qualified on collision and avoid file titles", () => {
-	const s = deriveStructure([
-		"r/radar/architecture/x.md",
-		"r/ew/architecture/y.md",
-		"r/standalone.md",
-	]);
+	const s = deriveStructure(["r/radar/architecture/x.md", "r/ew/architecture/y.md", "r/standalone.md"]);
 	const titles = computeFolderTitles(s.folders, ["standalone", "ew"]);
 	const vals = [...titles.values()];
 	// both "architecture" folders are qualified symmetrically (neither bare)
@@ -172,7 +163,10 @@ test("buildTree preserves full nesting for a single deep file (the bug)", () => 
 	const titles = flatten(tree).map((n) => n.title);
 	// radar, an architecture folder, and the file — full chain, not collapsed
 	assert.ok(titles.includes("radar"), JSON.stringify(titles));
-	assert.ok(titles.some((t) => /architecture/.test(t)), JSON.stringify(titles));
+	assert.ok(
+		titles.some((t) => /architecture/.test(t)),
+		JSON.stringify(titles),
+	);
 	assert.ok(titles.includes("L2-06"), JSON.stringify(titles));
 });
 
@@ -187,22 +181,27 @@ test("buildTree promotes a README to the folder page (titled by folder)", () => 
 	// the README is the folder page (real source path, not a placeholder)
 	assert.equal(guide.src, "root/Guide/README.md");
 	// no separate "README" page
-	assert.equal(nodes.some((n) => n.title === "README"), false);
+	assert.equal(
+		nodes.some((n) => n.title === "README"),
+		false,
+	);
 	// topic is a child file under the folder
 	assert.ok(nodes.some((n) => n.title === "topic" && n.src === "root/Guide/topic.md"));
 });
 
 test("buildTree is consistent across batches (same folder → same title)", () => {
-	const ALL = [
-		"r/a/architecture/x.md",
-		"r/b/architecture/y.md",
-	];
+	const ALL = ["r/a/architecture/x.md", "r/b/architecture/y.md"];
 	const ctx = ctxFor(ALL);
-	const t1 = flatten(buildTree([mk("r/a/architecture/x.md")], ctx)).find((n) => n.isFolder && /architecture/.test(n.title));
+	const t1 = flatten(buildTree([mk("r/a/architecture/x.md")], ctx)).find(
+		(n) => n.isFolder && /architecture/.test(n.title),
+	);
 	const t2 = flatten(buildTree(ALL.map(mk), ctx)).find((n) => !n.isFolder && n.src === "r/a/architecture/x.md");
 	// the architecture folder under "a" has a stable title regardless of batch
-	const aArch = flatten(buildTree(ALL.map(mk), ctx)).find((n) => n.isFolder && n.src?.startsWith("__folder__") === false);
-	void t2; void aArch;
+	const aArch = flatten(buildTree(ALL.map(mk), ctx)).find(
+		(n) => n.isFolder && n.src?.startsWith("__folder__") === false,
+	);
+	void t2;
+	void aArch;
 	assert.ok(t1, "folder present in single-file batch");
 	// recompute the a/architecture title directly and confirm it matches both builds
 	const want = ctx.folderTitle.get("a/architecture");
@@ -534,7 +533,12 @@ test("a folder titled from its landing keeps that title instead of colliding wit
 });
 
 test("a NON-landing file with the folder's preferred title still forces qualification", () => {
-	const s = deriveStructure(["r/domain/index.md", "r/domain/radar/index.md", "r/domain/radar/x.md", "r/radar-overview.md"]);
+	const s = deriveStructure([
+		"r/domain/index.md",
+		"r/domain/radar/index.md",
+		"r/domain/radar/x.md",
+		"r/radar-overview.md",
+	]);
 	const titles = new Map([
 		["r/domain/index.md", "Domain Knowledge"],
 		["r/domain/radar/index.md", "Radar"],
