@@ -1,9 +1,15 @@
 import type { ChartData, MermaidRenderer } from "@markdown-confluence/lib";
 import { loadMermaid, type Plugin } from "obsidian";
-import type { Mermaid } from "mermaid";
 import SparkMD5 from "spark-md5";
 import { replaceForeignObjects, sizeSvg, stripBackgroundStyles, type SizedSvg } from "./mermaidSvg";
 import { errorText } from "./text";
+
+/** The part of Mermaid that is used here. Its version is that of the reader's Obsidian. */
+interface Mermaid {
+	mermaidAPI: { getSiteConfig(): { themeVariables?: { fontFamily?: string } } };
+	initialize(settings: object): void;
+	render(id: string, source: string): Promise<{ svg: string }>;
+}
 
 /** How many times its own size a diagram is drawn, so that it is sharp on every screen. */
 const SCALE = 2;
@@ -32,7 +38,7 @@ export interface DiagramFailure {
 }
 
 /** Draws diagrams as PNG images, with the Mermaid that comes with Obsidian. */
-export class MermaidElectronPNGRenderer implements MermaidRenderer {
+export class MermaidPngRenderer implements MermaidRenderer {
 	/** The source of each diagram that could not be drawn. Its page shows the source instead. */
 	readonly failures = new Map<string, DiagramFailure>();
 	private previous: Promise<unknown> = Promise.resolve();

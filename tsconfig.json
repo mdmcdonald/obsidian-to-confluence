@@ -1,7 +1,7 @@
 {
 	"compilerOptions": {
-		"rootDir": "src",
-		"lib": ["ES2020", "DOM"],
+		"lib": ["ES2021", "DOM"],
+		"types": ["node"],
 		"module": "commonjs",
 		"target": "ES2018",
 		"strict": true,
@@ -14,5 +14,5 @@
 		"noImplicitReturns": true,
 		"noFallthroughCasesInSwitch": true
 	},
-	"include": ["src/**/*.ts", "src/**/*.tsx"]
+	"include": ["src", "tests"]
 }

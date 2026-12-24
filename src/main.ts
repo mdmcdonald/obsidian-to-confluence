@@ -5,7 +5,7 @@ import { ConfluenceSettingTab } from "./ConfluenceSettingTab";
 import { DataCenterClient } from "./DataCenterClient";
 import { isError } from "./diagnostics";
 import { checkNotes, formatDryRunReport, type DryRunResult } from "./dryRun";
-import { clearDiagramCache, MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
+import { clearDiagramCache, MermaidPngRenderer } from "./MermaidPngRenderer";
 import { CHECK_REPORT_PATH } from "./publishFilter";
 import type { UploadResults } from "./publishResults";
 import { PublishRun } from "./publishRun";
@@ -83,7 +83,7 @@ export default class ConfluencePlugin extends Plugin {
 			settings,
 			adaptor: this.createAdaptor(settings),
 			client: new DataCenterClient(settings),
-			diagrams: new MermaidElectronPNGRenderer(this),
+			diagrams: new MermaidPngRenderer(this),
 			store: this.publishStore(),
 			onProgress: (message) => {
 				notice.setMessage(`Publishing to Confluence\n${message}`);
