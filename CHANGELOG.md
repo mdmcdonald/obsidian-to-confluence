@@ -159,6 +159,9 @@
   page and the new one.
 * Publish a note again when its last publish failed, when you change its `connie-page-id`, or
   when an image on it has changed.
+* Publish a note again when you edit it while a publish runs and then change it back. Its page
+  kept the text in between. A note that is published after all, because its folder page is made
+  again, does not count as unchanged.
 * Send a relative link such as `../index.md` to the file it names. It could end up at any
   other page called "index".
 * When several published notes share a link's file name and Obsidian's own choice is not

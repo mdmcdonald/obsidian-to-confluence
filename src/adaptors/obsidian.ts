@@ -49,6 +49,8 @@ interface RenderedPage {
 	labels: string[];
 	/** Labels the vocabulary rejected. */
 	droppedLabels: string[];
+	/** The fingerprint of this rendering (see publishHash.ts), unless it is only to be checked. */
+	hash?: string;
 }
 
 function countBy(values: Iterable<string>): Map<string, number> {
@@ -380,7 +382,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 		const files = new Map<string, LocalAdfFile>();
 		const load = async (path: string) => {
 			try {
-				files.set(path, this.convert((await this.renderPage(path)).file));
+				files.set(path, this.convert((await this.renderWithHash(path)).file));
 			} catch (error) {
 				notConverted.set(path, errorText(error));
 			}
@@ -426,8 +428,19 @@ export default class ObsidianAdaptor implements NoteLoader {
 
 	/** The fingerprint skip-unchanged compares (see publishHash.ts). */
 	async computePublishHash(path: string): Promise<string> {
-		const { file, attachments, images } = await this.renderPage(path);
-		return publishHash(
+		return (await this.renderWithHash(path)).hash;
+	}
+
+	/** The fingerprint of what was last loaded for publishing, or nothing, which never matches. */
+	getHashFor(path: string): string {
+		return this.pages.get(path)?.hash ?? "";
+	}
+
+	/** The hash is taken at once, because the library cuts a leading `---` block out of the file that it converts. */
+	private async renderWithHash(path: string): Promise<RenderedPage & { hash: string }> {
+		const page = await this.renderPage(path);
+		const { file, attachments, images } = page;
+		const hash = publishHash(
 			{
 				title: file.pageTitle,
 				contents: file.contents,
@@ -437,6 +450,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 			},
 			this.settings,
 		);
+		return Object.assign(page, { hash });
 	}
 
 	/** Path and content hash of each file, in stable order. */
