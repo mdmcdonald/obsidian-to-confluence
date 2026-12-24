@@ -1,0 +1,62 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { hasContent, rootLandingRefusal } from "../src/rootLanding";
+import { startPlugin } from "./support/pluginHarness";
+
+test("macros and images count as content, and blank markup does not", () => {
+	for (const body of ["", "<p />", "<p>&nbsp;</p><p><br /></p>"]) assert.equal(hasContent(body), false, body);
+	for (const body of [
+		"<p>Text</p>",
+		'<ac:structured-macro ac:name="pagetree" />',
+		'<ac:image><ri:attachment ri:filename="a.png" /></ac:image>',
+		'<img src="a.png" />',
+	]) {
+		assert.equal(hasContent(body), true, body);
+	}
+});
+
+test("the parent page is only written when it is empty or the publisher edited it last", () => {
+	const page = { id: "1", title: "Home", spaceKey: "S", version: 1, body: "<p>Text</p>", lastEditor: "alice" };
+	assert.match(rootLandingRefusal(page, "publisher") ?? "", /last edited by alice/);
+	assert.equal(rootLandingRefusal(page, "alice"), undefined);
+	assert.equal(rootLandingRefusal({ ...page, body: "<p />" }, "publisher"), undefined);
+});
+
+const NOTES = { "Docs/README.md": "Welcome", "Docs/a.md": "A", "Docs/b.md": "B", "Docs/c.md": "C" };
+
+test("an empty parent page that someone else made is filled, once per publish", async () => {
+	const h = await startPlugin(NOTES, { publishRootLanding: true, batchSize: 1 });
+	h.dc.page("Home").lastEditor = "alice";
+	const results = await h.publish();
+	assert.deepEqual(results.failedFiles, []);
+	assert.match(h.dc.page("Home").body, /Welcome/);
+	assert.equal(h.dc.bodyWrites("100"), 1);
+	assert.equal(results.filesUploadResult.length, 4);
+
+	h.edit("Docs/a.md", "A again");
+	await h.publish();
+	assert.equal(h.dc.bodyWrites("100"), 0);
+});
+
+test("a parent page that someone edited since the last publish is left alone, and that is reported", async () => {
+	const h = await startPlugin(NOTES, { publishRootLanding: true });
+	await h.publish();
+	Object.assign(h.dc.page("Home"), { body: "<p>By hand</p>", lastEditor: "alice" });
+	h.edit("Docs/README.md", "Welcome again");
+
+	const results = await h.publish();
+
+	assert.equal(h.dc.page("Home").body, "<p>By hand</p>");
+	assert.deepEqual(
+		results.diagnostics?.map(({ kind, target }) => [kind, target]),
+		[["root-landing-refused", "the parent page has content last edited by alice"]],
+	);
+	assert.match(h.dc.page("README").body, /Welcome again/, "the note gets a page of its own instead");
+});
+
+test("a parent page that cannot be read ends the publish before anything is written", async () => {
+	const h = await startPlugin(NOTES, { confluenceParentId: "999" });
+	await assert.rejects(h.publish(), /Could not read the parent page \(999\)/);
+	assert.deepEqual(h.dc.titles(), ["Home"]);
+});

@@ -150,7 +150,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Deduplicate page titles")
 			.setDesc(
-				"If multiple notes would publish with the same Confluence title (e.g. several README files), append a short hash to each so they can all upload. Without this, Confluence rejects duplicates and the whole batch fails. Renamed pages are listed in the upload report.",
+				"Titles are unique in a Confluence space. When several notes have the same one, add a short code to each, so that all of them can be published. Without this, only the first is published. The results list the renamed pages.",
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.deduplicateTitles).onChange(async (value) => {
@@ -162,7 +162,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Preserve folder structure")
 			.setDesc(
-				"Mirror your vault's folder hierarchy as nested Confluence pages (each folder becomes a page; a folder's README/index becomes its landing page). When off, pages are published flat under the parent. Folder names that repeat across the vault are disambiguated by their parent folder (e.g. \"Radar / Architecture\").",
+				"Publish each folder as a page, with the folder's notes below it. A README or index note becomes the page of its folder. A folder name that occurs more than once is preceded by that of its parent folder, as in \"Radar / Architecture\". Turning this off also turns off the checks that keep a note from taking over another note's page, the root landing page, attached files, and the protection of labels added in Confluence.",
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.preserveFolderStructure).onChange(async (value) => {
@@ -230,7 +230,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("When a note is deleted")
 			.setDesc(
-				'On "Publish All", what to do with a page whose note was deleted, excluded by a pattern, or set to connie-publish: false. A note that is only outside "Folder to publish" keeps its page. The plugin does not check who created a page, so before choosing trash, make sure no note has the connie-page-id of a page you want to keep.',
+				'On "Publish All", what to do with a page whose note was deleted, excluded by a pattern, or set to connie-publish: false. A note that is only outside "Folder to publish" keeps its page. The plugin does not check who created a page, so before choosing trash, make sure no note has the connie-page-id of a page you want to keep. The page of a renamed or empty folder that has no README or index note is not tracked: remove it in Confluence.',
 			)
 			.addDropdown((dropdown) => {
 				dropdown
@@ -339,7 +339,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Publish the root landing note into the parent page")
 			.setDesc(
-				"When the publish folder itself has an index/README note, write it into the configured parent page instead of creating a child page. The parent page is only overwritten if it is empty, was last edited by this account, or was already claimed by a previous run; otherwise the note publishes as a child, as it does today.",
+				'When the publish folder itself has an index or README note, write it into the parent page instead of a page below it. This replaces the text of the parent page, and happens only if that page is empty or this account was the last to edit it. Needs "Preserve folder structure".',
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.publishRootLanding).onChange(async (value) => {
@@ -417,7 +417,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Asset link handling")
 			.setDesc(
-				"What to do with a relative link to a script, notebook, PDF or other non-markdown file. Plain text is the honest default, because the relative link would be dead in Confluence; Attach uploads the file to the linking page; Base URL rewrites the link to point at a repository or web host.",
+				'What to do with a relative link to a script, notebook, PDF or other non-markdown file. Plain text is the honest default, because the relative link would be dead in Confluence; Attach uploads the file to the linking page, and needs "Preserve folder structure"; Base URL rewrites the link to point at a repository or web host.',
 			)
 			.addDropdown((dropdown) => {
 				dropdown

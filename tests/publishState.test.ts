@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import {
 	detectOrphans,
 	exceedsRemovalCap,
-	planLabelChanges,
+	labelsToPreserve,
+	ownedLabels,
+	pageOwners,
 	withoutFolderRecords,
 	type PublishRecord,
 } from "../src/publishState";
@@ -15,6 +17,7 @@ const live = (paths: string[], pageIds: string[] = [], folderPages: Record<strin
 	paths: new Set(paths),
 	pageIds: new Set(pageIds),
 	parentPageId: "100",
+	server: "https://confluence.example.test",
 	folderPageId: (path: string) => folderPages[path],
 });
 
@@ -93,62 +96,51 @@ test("removal cap blocks a suspiciously large orphan set", () => {
 // applied itself. Anything a human added in Confluence survives a republish.
 // ---------------------------------------------------------------------------
 
-test("a first publish adds its labels and removes nothing", () => {
-	const plan = planLabelChanges(undefined, ["radar", "type-hub"], []);
-	assert.deepEqual(plan.toAdd, ["radar", "type-hub"]);
-	assert.deepEqual(plan.toRemove, []);
-	assert.deepEqual(plan.toPreserve, []);
+test("labels people added are preserved, and the plugin's own are not", () => {
+	const owned = new Set(["radar", "legacy"]);
+	assert.deepEqual(labelsToPreserve(owned, ["radar"], ["radar", "legacy", "added-by-hand"]), ["added-by-hand"]);
+	assert.deepEqual(labelsToPreserve(owned, ["added-by-hand"], ["added-by-hand"]), [], "sent anyway");
 });
 
-test("a label the plugin owned and no longer derives is removed", () => {
-	const plan = planLabelChanges(["radar", "legacy"], ["radar"], ["radar", "legacy"]);
-	assert.deepEqual(plan.toAdd, []);
-	assert.deepEqual(plan.toRemove, ["legacy"]);
+test("a page the plugin has no record of keeps every label", () => {
+	assert.deepEqual(labelsToPreserve(undefined, [], ["theirs-1", "theirs-2"]), ["theirs-1", "theirs-2"]);
 });
 
-test("a label a human added in Confluence is never removed, only preserved", () => {
-	const plan = planLabelChanges(["radar"], ["radar"], ["radar", "added-by-hand"]);
-	assert.deepEqual(plan.toRemove, []);
-	assert.deepEqual(plan.toPreserve, ["added-by-hand"]);
-	assert.deepEqual(plan.toAdd, []);
+test("the plugin's labels belong to the page, whatever path the note had", () => {
+	const owned = ownedLabels({
+		"old.md": { ...rec("1"), labels: ["draft"] },
+		"new.md": { ...rec("1"), labels: ["final"] },
+		"other.md": rec("2"),
+	});
+	assert.deepEqual([...(owned.get("1") ?? [])], ["draft", "final"]);
+	assert.deepEqual([...(owned.get("2") ?? [])], []);
 });
 
-test("a manual label the plugin now also derives is not listed for preservation", () => {
-	// It is in `current`, so the normal publish path applies it anyway.
-	const plan = planLabelChanges(["radar"], ["radar", "added-by-hand"], ["radar", "added-by-hand"]);
-	assert.deepEqual(plan.toPreserve, []);
-	assert.deepEqual(plan.toAdd, []);
-	assert.deepEqual(plan.toRemove, []);
+// ---------------------------------------------------------------------------
+// Page ownership
+// ---------------------------------------------------------------------------
+
+const SERVER = "https://confluence.example.test";
+const owners = (ids: Record<string, string | undefined>, records: Record<string, PublishRecord> = {}) =>
+	Object.fromEntries(pageOwners(Object.keys(ids), (path) => ids[path], records, SERVER));
+
+test("a page belongs to the note that carries its id, not to the path it was recorded under", () => {
+	const records = { "Plan.md": rec("1") };
+	assert.deepEqual(owners({ "Plan.md": undefined, "Plan 2025.md": "1" }, records), { "1": "Plan 2025.md" });
+	assert.deepEqual(owners({ "Plan.md": undefined }, records), { "1": "Plan.md" }, "no other note carries it");
+	assert.deepEqual(owners({ "Plan.md": "2" }, records), { "2": "Plan.md" }, "the author chose another page");
 });
 
-test("a label the plugin owned but that is already gone remotely is not re-removed", () => {
-	const plan = planLabelChanges(["radar", "legacy"], ["radar"], ["radar"]);
-	assert.deepEqual(plan.toRemove, []);
+test("a copied note does not take the original's page", () => {
+	const ids = { "Note 1.md": "1", "Note.md": "1" };
+	assert.deepEqual(owners(ids, { "Note.md": rec("1") }), { "1": "Note.md" });
+	assert.deepEqual(owners(ids, { "Note 1.md": rec("1") }), { "1": "Note 1.md" }, "the record knows better");
+	assert.deepEqual(owners(ids), { "1": "Note.md" }, "with no record, the shorter name is the original");
 });
 
-test("a derived label missing remotely is added", () => {
-	const plan = planLabelChanges(["radar"], ["radar", "new-one"], ["radar"]);
-	assert.deepEqual(plan.toAdd, ["new-one"]);
-});
-
-test("an unchanged republish issues no label operations at all", () => {
-	const labels = ["radar", "type-hub"];
-	const plan = planLabelChanges(labels, labels, labels);
-	assert.deepEqual(plan.toAdd, []);
-	assert.deepEqual(plan.toRemove, []);
-	assert.deepEqual(plan.toPreserve, []);
-});
-
-test("a page the plugin has never touched keeps every remote label", () => {
-	const plan = planLabelChanges(undefined, [], ["theirs-1", "theirs-2"]);
-	assert.deepEqual(plan.toRemove, []);
-	assert.deepEqual(plan.toPreserve, ["theirs-1", "theirs-2"]);
-});
-
-test("the publish record carries the labels the plugin applied", () => {
-	const record: PublishRecord = { pageId: "1", hash: "h", labels: ["radar"] };
-	assert.deepEqual(record.labels, ["radar"]);
-	// A record written before F8 has no labels, which reads as "owns nothing".
-	const legacy: PublishRecord = { pageId: "1", hash: "h" };
-	assert.deepEqual(planLabelChanges(legacy.labels, [], ["theirs"]).toRemove, []);
+test("a record from another server says nothing about pages on this one", () => {
+	const records = { "a.md": { ...rec("1"), server: "https://test.example" } };
+	assert.deepEqual(owners({ "a.md": undefined }, records), {});
+	assert.deepEqual(detectOrphans(records, live([])), { kept: {}, orphaned: {} });
+	assert.deepEqual(detectOrphans(records, live(["a.md"])).kept, records);
 });

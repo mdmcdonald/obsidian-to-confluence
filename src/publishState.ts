@@ -7,6 +7,12 @@
 export interface PublishRecord {
 	/** Confluence page id this note was last published to. */
 	pageId: string;
+	/**
+	 * Base URL of the Confluence the page is on. The same id is a different page on
+	 * another one. Absent on records from earlier versions, which are taken to be
+	 * for the current server.
+	 */
+	server?: string;
 	/** Hash of the rendered content at last publish (skip-unchanged). */
 	hash: string;
 	/**
@@ -32,6 +38,44 @@ export function withoutFolderRecords(records: Record<string, PublishRecord>): Re
 	return Object.fromEntries(Object.entries(records).filter(([path]) => /\.md$/i.test(path)));
 }
 
+/** Whether a record's page id means anything on this Confluence. */
+export function isOnServer(record: PublishRecord, server: string): boolean {
+	return record.server === undefined || record.server === server;
+}
+
+/**
+ * Page id → the note that page belongs to, so that no other note is published
+ * over it.
+ *
+ * The id in a note's frontmatter counts for more than a record, because it moves
+ * with the note: a new note can have the path a renamed one was recorded under.
+ * Copying a note copies the id too. The page then stays with the note it was
+ * recorded for, or else with the one whose path sorts first.
+ */
+export function pageOwners(
+	paths: readonly string[],
+	pageIdOf: (path: string) => string | undefined,
+	records: Readonly<Record<string, PublishRecord>>,
+	server: string,
+): Map<string, string> {
+	const recorded = (path: string) => {
+		const record = records[path];
+		return record && isOnServer(record, server) ? record.pageId : undefined;
+	};
+	const owners = new Map<string, string>();
+	// "Note.md" before "Note 1.md".
+	const stem = (path: string) => path.replace(/\.md$/i, "");
+	for (const path of [...paths].sort((a, b) => (stem(a) < stem(b) ? -1 : 1))) {
+		const id = pageIdOf(path);
+		if (id !== undefined && (!owners.has(id) || recorded(path) === id)) owners.set(id, path);
+	}
+	for (const path of paths) {
+		const id = recorded(path);
+		if (id && pageIdOf(path) === undefined && !owners.has(id)) owners.set(id, path);
+	}
+	return owners;
+}
+
 export interface LivePages {
 	/** Every currently-publishable note path. */
 	paths: ReadonlySet<string>;
@@ -39,6 +83,8 @@ export interface LivePages {
 	pageIds: ReadonlySet<string>;
 	/** The configured parent page. */
 	parentPageId: string;
+	/** Base URL of the configured Confluence. */
+	server: string;
 	/**
 	 * For a path that was the landing note of a folder which is still published
 	 * but has no landing note any more: the id of the folder's page, or null when
@@ -66,13 +112,18 @@ export interface OrphanResult {
 export function detectOrphans(records: Record<string, PublishRecord>, live: LivePages): OrphanResult {
 	const kept: Record<string, PublishRecord> = {};
 	const orphaned: Record<string, PublishRecord> = {};
-	const recordedIds = new Set(Object.entries(records).flatMap(([path, r]) => (live.paths.has(path) ? [r.pageId] : [])));
+	const recordedIds = new Set(
+		Object.entries(records)
+			.filter(([path, record]) => live.paths.has(path) && isOnServer(record, live.server))
+			.map(([, record]) => record.pageId),
+	);
 
 	for (const [path, record] of Object.entries(records)) {
 		if (live.paths.has(path)) {
 			kept[path] = record;
 			continue;
 		}
+		if (!isOnServer(record, live.server)) continue; // the id is some other page here
 		if (!record.pageId || record.isParentPage || record.pageId === live.parentPageId) continue;
 		if (recordedIds.has(record.pageId)) continue; // moved, and recorded under its new path
 		const folderPageId = live.folderPageId(path);
@@ -99,44 +150,30 @@ export function exceedsRemovalCap(orphanCount: number, cap: number): boolean {
 // Label ownership (F8)
 // ---------------------------------------------------------------------------
 
-export interface LabelChangePlan {
-	/** Labels the plugin must add to the remote page. */
-	toAdd: string[];
-	/**
-	 * Labels the plugin must remove: ones IT applied last time and no longer
-	 * derives. A label a human added in Confluence is never in `previousOwned`,
-	 * so it is never removed.
-	 */
-	toRemove: string[];
-	/**
-	 * Labels present remotely that the plugin does not own and must therefore
-	 * restore if the bundled library strips them during its own label pass.
-	 */
-	toPreserve: string[];
+/**
+ * Page id → the labels the plugin applied to that page. Keyed by page, not by
+ * note, so that they are still known after a note has moved. A moved note can
+ * leave a second record of the same page behind, so all of them count.
+ */
+export function ownedLabels(records: Readonly<Record<string, PublishRecord>>): Map<string, ReadonlySet<string>> {
+	const owned = new Map<string, Set<string>>();
+	for (const { pageId, labels = [] } of Object.values(records)) {
+		const known = owned.get(pageId) ?? new Set();
+		for (const label of labels) known.add(label);
+		owned.set(pageId, known);
+	}
+	return owned;
 }
 
 /**
- * Diff the label sets for one page.
- *
- * `previousOwned` is what the plugin applied at the last publish (from the
- * publish record), `current` is what it derives now, `remote` is what the page
- * actually carries. Ownership is what makes a republish non-destructive: the
- * plugin only ever removes labels it put there itself.
- *
- * Pure, so the (destructive) removal logic is unit-testable in isolation.
+ * Labels that people added in Confluence. A publish has to send them back, since
+ * the library removes every label it is not given. A label the plugin applied
+ * itself and no longer derives is left out, so it does go.
  */
-export function planLabelChanges(
-	previousOwned: readonly string[] | undefined,
+export function labelsToPreserve(
+	owned: ReadonlySet<string> | undefined,
 	current: readonly string[],
 	remote: readonly string[],
-): LabelChangePlan {
-	const owned = new Set(previousOwned ?? []);
-	const now = new Set(current);
-	const there = new Set(remote);
-
-	const toAdd = current.filter((l) => !there.has(l));
-	const toRemove = [...owned].filter((l) => !now.has(l) && there.has(l));
-	const toPreserve = remote.filter((l) => !owned.has(l) && !now.has(l));
-
-	return { toAdd, toRemove, toPreserve };
+): string[] {
+	return remote.filter((label) => !owned?.has(label) && !current.includes(label));
 }

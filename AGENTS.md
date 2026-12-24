@@ -14,15 +14,16 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 
 ## Structure
 
-- `src/main.ts`: the plugin entry point, with the commands and the publish run.
+- `src/main.ts`: the plugin entry point, with the commands and the dry run.
+- `src/publishRun.ts`: one publish, from the choice of notes to the clean-up after deleted ones. `src/publishState.ts` holds the rules for its records: which note owns a page, which pages have lost their note, and which labels are the plugin's.
 - `src/settings.ts`: `ObsidianPluginSettings`, its defaults and the migration of stored settings.
 - `src/adaptors/obsidian.ts`: `ObsidianAdaptor`, which reads notes and frontmatter from the vault, hands rendered Markdown to the library, and records diagnostics.
 - `src/publishIndex.ts`: the title of every note and folder page, worked out from the whole publish set. `src/linkResolver.ts` decides where each link goes, `src/metadataPanel.ts` renders frontmatter, and `src/publishHash.ts` decides whether a note has changed.
-- `src/StructuredPublisher.ts`: the library `Publisher` subclass that keeps the folder hierarchy; `src/folderTree.ts` builds that hierarchy.
+- `src/StructuredPublisher.ts`: publishes one batch and keeps the folder hierarchy, which `src/folderTree.ts` builds. `src/pagePreflight.ts` looks every page up first, so that one bad page cannot fail its batch.
 - `src/MyBaseClient.ts`: the Data Center HTTP client, with retries from `src/retry.ts`. `src/AdfToStorageFormat.ts` converts the library's ADF into storage format.
 - `src/obsidianPreprocess.ts`: rewrites Obsidian syntax (comments, wikilinks, relative links) before the library parses the Markdown.
 - `src/ConfluenceSettingTab.ts`, `src/CompletedModal.tsx` and `src/ConfluencePerPageForm.tsx`: the user interface.
-- Modules without an `obsidian` import, such as `titleResolution.ts`, `publishFilter.ts`, `publishState.ts` and `dryRun.ts`, hold the logic that `tests/` covers.
+- Modules without an `obsidian` import, such as `titleResolution.ts`, `publishFilter.ts` and `dryRun.ts`, hold the logic that `tests/` covers.
 
 ## Conventions
 

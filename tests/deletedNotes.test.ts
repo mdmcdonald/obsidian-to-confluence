@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { failure, PARENT_ID, publishedPaths, shown, startPlugin } from "./support/pluginHarness";
+import { failure, PARENT_ID, publishedPaths, startPlugin } from "./support/pluginHarness";
 
 const TRASH = { onDeletedNote: "trash" } as const;
 
@@ -237,10 +237,10 @@ test("nothing is trashed when the publish folder matches no notes", async () => 
 	for (const path of ["Docs/a.md", "Docs/b.md"]) h.setFrontmatter(path, (fm) => delete fm["connie-publish"]);
 	await h.configure({ folderToPublish: "Dosc" });
 
-	await h.publish();
+	const results = await h.publish();
 
 	assert.deepEqual(h.dc.trashedTitles(), []);
-	assert.ok(shown.notices.some((n) => /0 publishable notes/.test(n)));
+	assert.match(results.warning ?? "", /wrong "Folder to publish"/);
 });
 
 test("the publish set follows the exclusion list as it is now, not as it was last run", async () => {

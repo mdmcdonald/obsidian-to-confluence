@@ -1,438 +1,328 @@
 /**
- * A Publisher subclass that preserves the vault's folder hierarchy in Confluence.
+ * Publishes notes to pages that follow the vault's folder hierarchy.
  *
- * The stock `Publisher.publish()` builds its page tree from
- * `createFolderStructure(files)` — which collapses the folder hierarchy when it
- * sees a batched/filtered subset of files (see folderTree.ts for the why). This
- * override replaces that one step with `adaptor.buildLocalAdfTree(files)`,
- * which builds a tree against the GLOBAL structure (stable root, unique folder
- * titles), and adds three things the library has no concept of:
+ * The library's own Publisher builds its page tree from the files it is given, and
+ * flattens the hierarchy when those are one batch of many (see folderTree.ts).
+ * This class takes its place, and adds what the library has no notion of:
  *
- *   - promoting the publish root's landing file onto the configured parent page
- *     (F7), guarded so it can never overwrite someone else's page;
- *   - uploading non-image attachments the pages link to (F4c);
- *   - restoring labels a human added in Confluence that the library's
- *     replace-everything label pass would otherwise strip (F8).
+ *   - checking every page before the first write (pagePreflight.ts);
+ *   - writing the root landing note into the configured parent page (F7);
+ *   - attaching the files a page links to (F4c);
+ *   - keeping labels that people added in Confluence (F8);
+ *   - moving pages under their folder with the move endpoint (reparent.ts).
  *
- * Everything else (page existence, content upload) is the library's unchanged
- * machinery.
+ * Creating pages and writing their content is still the library's work.
  */
-import { Publisher } from "@markdown-confluence/lib";
-import SparkMD5 from "spark-md5";
+import {
+	Publisher,
+	type ConfluenceNode,
+	type LoaderAdaptor,
+	type SettingsLoader,
+	type UploadAdfFileResult,
+} from "@markdown-confluence/lib";
 import { ensureAllFilesExistInConfluence } from "@markdown-confluence/lib/dist/TreeConfluence.js";
+import SparkMD5 from "spark-md5";
 import type ObsidianAdaptor from "./adaptors/obsidian";
-import { planReparents } from "./reparent";
-import { planLabelChanges } from "./publishState";
+import type { AttachmentRequest } from "./attachments";
+import { isFolderPagePath, type FolderTreeNode } from "./folderTree";
 import { makeDiagnostic } from "./linkDiagnostics";
-import { pruneTitleCollisions, type TitleLookupResult } from "./titlePreflight";
+import type { ObsidianConfluenceClient } from "./MyBaseClient";
+import { isPageNotFound } from "./orphanPages";
+import { checkPages, type RefusedNote, type RemotePage } from "./pagePreflight";
+import { labelsToPreserve } from "./publishState";
+import { planReparents } from "./reparent";
+import { hasContent, type ParentPage } from "./rootLanding";
+import { errorText } from "./text";
 
 type Any = any;
 
-/** Content property marking a parent page whose body this plugin owns (F7). */
-export const ROOT_MANAGED_PROPERTY = "connie-managed-root";
-
-export interface RootLandingDecision {
-	allowed: boolean;
-	reason: string;
+/** What the library returns for each page it was asked to write. */
+export interface PageResult {
+	node: { file: { absoluteFilePath: string; pageId?: string } };
+	successfulUploadResult?: UploadAdfFileResult;
+	reason?: string;
+	/** See RefusedNote. */
+	waitsFor?: string;
 }
 
-/**
- * Whether the configured parent page may have its body replaced by the publish
- * root's landing file. Pure so the safety rule is testable without a server.
- *
- * Permitted when the page is effectively empty, when the publishing account was
- * the last editor (so we are only overwriting our own work), or when a previous
- * run already claimed the page with the managed-root content property.
- */
-export function mayWriteRootLanding(input: {
-	bodyText: string;
-	lastUpdatedBy: string | undefined;
-	createdBy: string | undefined;
-	myAccountId: string | undefined;
-	hasManagedProperty: boolean;
-}): RootLandingDecision {
-	if (input.hasManagedProperty) return { allowed: true, reason: "page already managed by a previous run" };
-	const stripped = input.bodyText
-		.replace(/<[^>]*>/g, "")
-		.replace(/&nbsp;/g, " ")
-		.trim();
-	if (stripped.length === 0) return { allowed: true, reason: "parent page body is empty" };
-	if (input.myAccountId && input.lastUpdatedBy && input.lastUpdatedBy === input.myAccountId) {
-		return { allowed: true, reason: "publishing account was the last editor" };
-	}
-	if (input.myAccountId && input.createdBy && input.createdBy === input.myAccountId && !input.lastUpdatedBy) {
-		return { allowed: true, reason: "publishing account created the page" };
-	}
+/** What is known about Confluence before the first batch of a publish. */
+export interface PublishTarget {
+	parentPage: ParentPage;
+	/** The account that publishes. */
+	accountId: string;
+	/** Page id → the note it belongs to. Kept up to date as pages are created. */
+	owners: Map<string, string>;
+	/** Page id → the labels the plugin applied to it. */
+	ownedLabels: ReadonlyMap<string, ReadonlySet<string>>;
+	/** Whether the note's page is up to date, or gets its turn later in this run. */
+	isTakenCareOf(path: string): boolean;
+}
+
+/** Private members of the library's Publisher that this relies on. It is pinned to 5.5.2. */
+interface PageWriter {
+	myAccountId: string;
+	publishFile(node: ConfluenceNode): Promise<PageResult>;
+}
+
+/** What the library asks for when it looks a page up. */
+const PAGE_FIELDS = ["version", "body.atlas_doc_format", "ancestors", "space"];
+
+function remotePage(content: Any): RemotePage {
 	return {
-		allowed: false,
-		reason: `parent page has content last edited by ${input.lastUpdatedBy ?? "another account"}`,
+		id: String(content.id),
+		title: String(content.title),
+		ancestorIds: (content.ancestors ?? []).map((ancestor: Any) => String(ancestor.id)),
 	};
 }
 
-export class StructuredPublisher extends Publisher {
-	private structuredAdaptor: ObsidianAdaptor;
+/** Publishes the batches of one run. */
+export class StructuredPublisher {
 	/**
-	 * Title → by-title lookup result (null = no such page), shared across the
-	 * batches of one publish so a folder title is searched once, not once per
-	 * batch. Cleared by `resetTitlePreflight()` at the start of each publish.
+	 * Notes whose page was written, but not all of what belongs to it. They have to
+	 * be published again although nothing in them has changed.
 	 */
-	private titleLookupCache = new Map<string, TitleLookupResult | null>();
-	/**
-	 * Confluence page id → the vault path it was last published from (from the
-	 * plugin's publish record). Lets the pre-flight tell "this note's own page"
-	 * from "another note's page that happens to carry the same title".
-	 */
-	pageOwners: Map<string, string> = new Map();
+	readonly incomplete = new Set<string>();
+	/** Made-up path of a folder page → its page id, once this run has found or made it. */
+	private readonly folderPages = new Map<string, string>();
+	/** Pages this run has written. Folder pages are part of many batches. */
+	private readonly written = new Set<string>();
+	/** The library's publisher, which writes one page at a time. */
+	private readonly writer: PageWriter;
 
-	constructor(adaptor: ObsidianAdaptor, settingsLoader: Any, confluenceClient: Any, adfProcessingPlugins: Any) {
-		super(adaptor, settingsLoader, confluenceClient, adfProcessingPlugins);
-		this.structuredAdaptor = adaptor;
+	constructor(
+		private readonly notes: ObsidianAdaptor & LoaderAdaptor,
+		private readonly loader: SettingsLoader,
+		private readonly client: ObsidianConfluenceClient,
+		plugins: ConstructorParameters<typeof Publisher>[3],
+		private readonly target: PublishTarget,
+	) {
+		this.writer = new Publisher(notes, loader, client, plugins) as unknown as PageWriter;
+		this.writer.myAccountId = target.accountId;
 	}
 
-	/** Forget cached title lookups — a page may have been moved or deleted since the last run. */
-	resetTitlePreflight(): void {
-		this.titleLookupCache.clear();
-	}
+	/** Publish the notes in the adaptor's `batchFilter`. */
+	async publish(): Promise<PageResult[]> {
+		const { parentPage, owners } = this.target;
+		const settings = this.loader.load();
+		const files = await this.notes.getMarkdownFilesToUpload();
+		const inBatch = new Set(files.map((file) => file.absoluteFilePath));
 
-	/**
-	 * The same by-title search the library performs in ensurePageExists, so the
-	 * pre-flight agrees with it exactly. A lookup failure returns undefined and
-	 * lets the library's own path run (and fail, if it must) as before.
-	 */
-	private async findPageByTitle(title: string, spaceKey: string, client: Any): Promise<TitleLookupResult | undefined> {
-		try {
-			const found = await client.content.getContent({
-				type: "page",
-				spaceKey,
-				title,
-				expand: ["ancestors"],
-			});
-			const page = found?.results?.[0];
-			if (!page?.id) return undefined;
-			return {
-				id: String(page.id),
-				ancestorIds: (page.ancestors ?? []).map((a: Any) => String(a?.id)),
-			};
-		} catch (e) {
-			console.warn(`[Confluence] Title pre-flight lookup failed for "${title}":`, e);
-			return undefined;
-		}
-	}
-
-	override async publish(publishFilter?: string): Promise<Any> {
-		// Mirror of Publisher.publish() (pinned @markdown-confluence/lib@5.5.2),
-		// swapping only the tree-building step. NOTE: this reaches the library's
-		// instance fields (myAccountId/adaptor/settingsLoader/confluenceClient)
-		// and publishFile() via a cast — if a future library version renames
-		// those, this breaks at runtime, so the dependency is pinned.
-		const self = this as Any;
-		const settings = self.settingsLoader.load();
-		if (!self.myAccountId) {
-			const currentUser = await self.confluenceClient.users.getCurrentUser();
-			self.myAccountId = currentUser.accountId;
-		}
-		const parentPage = await self.confluenceClient.content.getContentById({
-			id: settings.confluenceParentId,
-			expand: ["body.atlas_doc_format", "space", "version"],
-		});
-		if (!parentPage.space) {
-			throw new Error("Missing Space Key");
-		}
-		const spaceToPublishTo = parentPage.space;
-
-		const files = await self.adaptor.getMarkdownFilesToUpload();
-		// ── the only change vs. the stock publisher ──────────────────────────
-		const fullTree = await this.structuredAdaptor.buildLocalAdfTree(files, settings);
-		// ─────────────────────────────────────────────────────────────────────
-
-		// A title held by a page outside the parent's subtree makes the library
-		// throw from inside tree creation, failing the whole batch with one
-		// message per file. Find those first, drop them (and their subtrees) from
-		// this batch, and report each one with the page that holds the title.
-		const preflight = await pruneTitleCollisions(fullTree, {
-			lookup: (title) => this.findPageByTitle(title, spaceToPublishTo.key, self.confluenceClient),
-			topPageId: String(parentPage.id),
-			cache: this.titleLookupCache,
-			ownerOf: (pageId) => this.pageOwners.get(String(pageId)),
-		});
-		for (const c of preflight.collisions) {
-			const where =
-				c.kind === "outside-tree"
-					? `page ${c.pageId} outside the publish tree`
-					: `page ${c.pageId}, published from "${c.holderSource}"`;
-			console.error(`[Confluence] Title collision: "${c.title}" (${c.sourcePath}) is already used by ${where}.`);
-			this.structuredAdaptor.recordDiagnostic(
-				makeDiagnostic(
-					c.kind === "outside-tree" ? "title-collides-in-space" : "title-collides-with-note",
-					c.sourcePath,
-					c.title,
-					c.kind === "outside-tree"
-						? `Confluence page ${c.pageId}`
-						: `Confluence page ${c.pageId} from ${c.holderSource}`,
-				),
-			);
-		}
-		const folderTree = preflight.tree;
-		const preflightFailures = preflight.skipped.map((s) => ({
-			node: { file: { absoluteFilePath: s.sourcePath } },
-			reason: s.reason,
-		}));
-
-		const allPages = await ensureAllFilesExistInConfluence(
-			self.confluenceClient,
-			self.adaptor,
-			folderTree,
-			spaceToPublishTo.key,
+		const { tree, refused, fetched } = await this.checkPages(await this.notes.buildLocalAdfTree(files, settings));
+		const pages = await ensureAllFilesExistInConfluence(
+			this.clientWith(fetched),
+			this.notes,
+			tree,
+			parentPage.spaceKey,
 			parentPage.id,
 			parentPage.id,
 			settings,
 		);
-
-		// The library's flattenTree drops the root carrier (it has no ancestors),
-		// so the parent page is never written. When root promotion is on, add it
-		// back as a node that targets the parent page directly.
-		const rootNode = this.buildRootNode(folderTree, parentPage);
-		const pagesToConsider = rootNode ? [rootNode, ...allPages] : allPages;
-
-		let confluencePagesToPublish = pagesToConsider;
-		if (publishFilter) {
-			confluencePagesToPublish = pagesToConsider.filter((file: Any) => file.file.absoluteFilePath === publishFilter);
+		for (const { file } of pages) {
+			if (isFolderPagePath(file.absoluteFilePath)) this.folderPages.set(file.absoluteFilePath, file.pageId);
+			else owners.set(file.pageId, file.absoluteFilePath);
 		}
 
-		// Attachments must exist before the page body referencing them is written,
-		// otherwise the ri:attachment link renders as a broken placeholder.
-		await this.uploadAttachments(confluencePagesToPublish, self.confluenceClient);
+		const root = this.rootPage(tree);
+		const due = (root ? [root, ...pages] : pages).filter(({ file: { absoluteFilePath: path, pageId } }) => {
+			if (this.written.has(pageId)) return false;
+			// A landing note from outside this batch is only here to place its folder.
+			return inBatch.has(path) || isFolderPagePath(path) || !this.target.isTakenCareOf(path);
+		});
+		const results = await Promise.all(due.map((page) => this.writePage(page)));
 
-		const remoteLabels = await this.captureRemoteLabels(confluencePagesToPublish, self.confluenceClient);
+		// Over every page, not only the ones just written, so that a folder's page is
+		// in its place when a single note is published.
+		await this.moveMisplacedPages(pages);
+		return [
+			...results,
+			...refused.map(({ path, ...refusal }) => ({ node: { file: { absoluteFilePath: path } }, ...refusal })),
+		];
+	}
 
-		const adrFileTasks = confluencePagesToPublish.map((file: Any) => self.publishFile(file));
-		const results = await Promise.all(adrFileTasks);
+	private async checkPages(
+		tree: FolderTreeNode,
+	): Promise<{ tree: FolderTreeNode; refused: RefusedNote[]; fetched: Map<string, unknown> }> {
+		const fetched = new Map<string, unknown>();
+		const keep = (content: Any): RemotePage => {
+			fetched.set(String(content.id), content);
+			return remotePage(content);
+		};
+		const result = await checkPages(this.withKnownFolderPages(tree), {
+			parentPageId: this.target.parentPage.id,
+			ownerOf: (pageId) => this.target.owners.get(pageId),
+			titleOf: (path) => this.notes.titleOf(path),
+			pageById: async (id) => {
+				try {
+					return keep(await this.client.content.getContentById({ id, expand: PAGE_FIELDS }));
+				} catch (error) {
+					if (isPageNotFound(error)) return undefined;
+					throw error;
+				}
+			},
+			pageByTitle: async (title) => {
+				const { results } = await this.client.content.getContent({
+					type: "page",
+					spaceKey: this.target.parentPage.spaceKey,
+					title,
+					expand: PAGE_FIELDS,
+				});
+				return results[0] && keep(results[0]);
+			},
+		});
+		return { ...result, fetched };
+	}
 
-		// F8: the library replaces a page's labels with `adfFile.tags`, deleting
-		// anything a human added in Confluence. Put those back.
-		await this.restoreUnownedLabels(confluencePagesToPublish, remoteLabels, self.confluenceClient);
+	/** Folder pages recur in every batch, so look each one up by id after the first time. */
+	private withKnownFolderPages(node: FolderTreeNode): FolderTreeNode {
+		const pageId = node.file.pageId ?? this.folderPages.get(node.file.absoluteFilePath);
+		return {
+			...node,
+			file: { ...node.file, pageId },
+			children: node.children.map((child) => this.withKnownFolderPages(child)),
+		};
+	}
 
-		if (rootNode) await this.markRootManaged(parentPage.id, rootNode.file.absoluteFilePath, self.confluenceClient);
-
-		// Data Center fix for the folder-under-folder bug: this DC doesn't apply the
-		// `ancestors` field reliably (observed ignored on both create AND update), so
-		// child folders land flat under the parent page — even brand-new ones. Re-parent
-		// every mis-placed page explicitly via the move endpoint, comparing each page's
-		// actual current parent to its intended one. Runs over the FULL tree (not the
-		// publishFilter subset) so folder pages are fixed even on a single-file publish.
-		await this.enforceParentHierarchy(allPages, self.confluenceClient);
-
-		return [...results, ...preflightFailures];
+	/** The client for the library's own lookups, which answers with what the check just fetched. */
+	private clientWith(fetched: ReadonlyMap<string, unknown>): ObsidianConfluenceClient {
+		const { content } = this.client;
+		return {
+			content: {
+				getContentById: async (parameters: { id: string }) =>
+					fetched.get(String(parameters.id)) ?? content.getContentById(parameters),
+				getContent: (parameters: Any) => content.getContent(parameters),
+				createContent: (parameters: Any) => content.createContent(parameters),
+			},
+		} as unknown as ObsidianConfluenceClient;
 	}
 
 	/**
-	 * A ConfluenceNode for the configured parent page, so the library's own
-	 * publishFile writes the root landing's body into it. `ancestors` is empty
-	 * and `dontChangeParentPageId` is set, so no ancestor chain is ever sent for
-	 * the parent page and the re-parent pass leaves it alone.
+	 * The configured parent page as a page to write, when the root landing note is
+	 * in this batch. The library leaves the root of the tree out, and
+	 * `dontChangeParentPageId` keeps it from sending a parent for this page.
 	 */
-	private buildRootNode(folderTree: Any, parentPage: Any): Any | undefined {
-		if (!this.structuredAdaptor.rootLanding) return undefined;
-		const file = folderTree?.file;
-		// A root carrier with a synthetic "__folder__/…" path means no landing
-		// file was promoted into it — nothing to write.
-		if (!file || typeof file.absoluteFilePath !== "string" || file.absoluteFilePath.startsWith("__folder__/")) {
-			return undefined;
-		}
+	private rootPage(tree: FolderTreeNode): ConfluenceNode | undefined {
+		if (!this.notes.rootLanding || tree.file.absoluteFilePath !== this.notes.rootLanding) return undefined;
+		const { parentPage, accountId } = this.target;
 		return {
 			file: {
-				...file,
+				...tree.file,
 				pageId: parentPage.id,
-				spaceKey: parentPage.space?.key,
+				spaceKey: parentPage.spaceKey,
 				pageUrl: "",
 				pageTitle: parentPage.title,
 				dontChangeParentPageId: true,
 			},
-			version: parentPage?.version?.number ?? 1,
-			lastUpdatedBy: parentPage?.version?.by?.accountId ?? "",
+			version: parentPage.version,
+			// The library refuses a page that someone else edited last. An empty one,
+			// such as a parent page just made for this purpose, has nothing to lose.
+			lastUpdatedBy: hasContent(parentPage.body) ? (parentPage.lastEditor ?? "") : accountId,
 			existingPageData: {
-				adfContent: JSON.parse(parentPage?.body?.atlas_doc_format?.value ?? "{}"),
+				adfContent: {} as ConfluenceNode["existingPageData"]["adfContent"],
 				pageTitle: parentPage.title,
 				ancestors: [],
-				contentType: parentPage.type ?? "page",
+				contentType: "page",
 			},
 			ancestors: [],
 		};
 	}
 
-	/** Record that this plugin owns the parent page's body (F7). */
-	private async markRootManaged(pageId: string, sourcePath: string, client: Any): Promise<void> {
-		const body = { key: ROOT_MANAGED_PROPERTY, value: { source: sourcePath, schema: 1 } };
+	private async writePage(page: ConfluenceNode): Promise<PageResult> {
+		const { file } = page;
+		// First, because a link to an attachment that is not there yet shows as broken.
+		await this.uploadAttachments(file.absoluteFilePath, file.pageId);
 		try {
-			await client.sendRequest({
-				url: `/api/content/${pageId}/property/${ROOT_MANAGED_PROPERTY}`,
-				method: "PUT",
-				data: { ...body, version: { number: 2 } },
-			});
-		} catch {
-			try {
-				await client.sendRequest({
-					url: `/api/content/${pageId}/property`,
-					method: "POST",
-					data: body,
-				});
-			} catch (e) {
-				console.warn(`[Confluence] Could not set ${ROOT_MANAGED_PROPERTY} on page ${pageId}:`, e);
-			}
+			const { results } = await this.client.contentLabels.getLabelsForContent({ id: file.pageId });
+			const remote = results.map((label) => label.label ?? label.name);
+			file.tags = [...file.tags, ...labelsToPreserve(this.target.ownedLabels.get(file.pageId), file.tags, remote)];
+		} catch (error) {
+			const reason = `Could not read the labels of its page, and publishing would remove any that people added. ${errorText(error)}`;
+			return { node: page, reason };
 		}
+		const result = await this.writer.publishFile(page);
+		if (result.successfulUploadResult) this.written.add(file.pageId);
+		return result;
 	}
 
 	/**
-	 * Upload the non-image files each page links to (F4c). Deliberately NOT
-	 * routed through the library's image pipeline: that pipeline measures every
-	 * buffer with `image-size`, which throws on a script or a notebook and would
-	 * fail the whole page.
+	 * Attach the files a page links to. The library's image pipeline cannot do it:
+	 * it measures every file with `image-size`, which throws on a script or a
+	 * notebook.
 	 */
-	private async uploadAttachments(nodes: Any[], client: Any): Promise<void> {
-		if (this.structuredAdaptor.settings.assetLinkMode !== "attach") return;
-		for (const node of nodes) {
-			const sourcePath: string = node?.file?.absoluteFilePath ?? "";
-			const pageId: string = node?.file?.pageId ?? "";
-			if (!sourcePath || !pageId) continue;
-			const requests = this.structuredAdaptor.getAttachmentsFor(sourcePath);
-			if (requests.length === 0) continue;
+	private async uploadAttachments(path: string, pageId: string): Promise<void> {
+		const requests = this.notes.getAttachmentsFor(path);
+		if (requests.length === 0) return;
 
-			let existing: Record<string, string> = {};
+		// Attachment name → hash of its content, which is kept in the comment.
+		let attached = new Map<string, string | undefined>();
+		try {
+			const { results } = await this.client.contentAttachments.getAttachments({ id: pageId });
+			attached = new Map(results.map(({ title, metadata }: Any) => [title, metadata?.comment]));
+		} catch (error) {
+			console.warn(`[Confluence] Could not list the attachments of page ${pageId}, so all are sent again:`, error);
+		}
+		for (const request of requests) {
 			try {
-				const current = await client.contentAttachments.getAttachments({ id: pageId });
-				existing = Object.fromEntries(
-					(current?.results ?? []).map((r: Any) => [String(r.title), String(r?.metadata?.comment ?? "")]),
-				);
-			} catch (e) {
-				console.warn(`[Confluence] Could not list attachments for page ${pageId}:`, e);
-			}
-
-			for (const request of requests) {
-				try {
-					const binary = await this.structuredAdaptor.readAttachment(request.vaultPath);
-					if (!binary) {
-						console.warn(`[Confluence] Attachment not readable: ${request.vaultPath}`);
-						continue;
-					}
-					const buffer = Buffer.from(binary.contents);
-					const hash = new SparkMD5.ArrayBuffer().append(binary.contents).end();
-					if (existing[request.filename] === hash) continue; // unchanged
-					await client.contentAttachments.createOrUpdateAttachments({
-						id: pageId,
-						attachments: [
-							{
-								file: buffer,
-								filename: request.filename,
-								minorEdit: true,
-								comment: hash,
-								contentType: binary.mimeType,
-							},
-						],
-					});
-				} catch (e) {
-					console.warn(`[Confluence] Failed to attach ${request.vaultPath} to page ${pageId}:`, e);
-				}
+				await this.uploadAttachment(request, pageId, attached.get(request.filename));
+			} catch (error) {
+				this.incomplete.add(path);
+				this.notes.recordDiagnostic(makeDiagnostic("attachment-failed", path, request.vaultPath, errorText(error)));
 			}
 		}
 	}
 
-	/** Snapshot each page's remote labels BEFORE the library rewrites them. */
-	private async captureRemoteLabels(nodes: Any[], client: Any): Promise<Map<string, string[]>> {
-		const out = new Map<string, string[]>();
-		for (const node of nodes) {
-			const pageId: string = node?.file?.pageId ?? "";
-			if (!pageId) continue;
-			try {
-				const current = await client.contentLabels.getLabelsForContent({ id: pageId });
-				out.set(
-					pageId,
-					(current?.results ?? []).map((l: Any) => String(l.label ?? l.name)),
-				);
-			} catch {
-				// A page we cannot read labels for is left alone rather than guessed at.
-			}
-		}
-		return out;
+	private async uploadAttachment(
+		{ vaultPath, filename }: AttachmentRequest,
+		pageId: string,
+		attachedHash: string | undefined,
+	): Promise<void> {
+		const binary = await this.notes.readAttachment(vaultPath);
+		if (!binary) throw new Error("The file is not in the vault.");
+		const hash = new SparkMD5.ArrayBuffer().append(binary.contents).end();
+		if (attachedHash === hash) return;
+		await this.client.contentAttachments.createOrUpdateAttachments({
+			id: pageId,
+			attachments: [
+				{
+					file: Buffer.from(binary.contents),
+					filename,
+					minorEdit: true,
+					comment: hash,
+					contentType: binary.mimeType,
+				},
+			],
+		});
 	}
 
 	/**
-	 * Re-add every label that was on the page but is not plugin-owned. The
-	 * library's label pass removes anything outside `adfFile.tags`, which would
-	 * silently delete labels a human applied in Confluence.
+	 * Move every page that is not under its intended parent (see reparent.ts), and
+	 * check that it arrived: Data Center has been seen to accept a parent and
+	 * ignore it.
 	 */
-	private async restoreUnownedLabels(nodes: Any[], remote: Map<string, string[]>, client: Any): Promise<void> {
-		for (const node of nodes) {
-			const pageId: string = node?.file?.pageId ?? "";
-			const sourcePath: string = node?.file?.absoluteFilePath ?? "";
-			if (!pageId || !sourcePath) continue;
-			const before = remote.get(pageId);
-			if (!before || before.length === 0) continue;
-			const current: string[] = Array.isArray(node?.file?.tags) ? node.file.tags : [];
-			const previousOwned = this.ownedLabelsFor(sourcePath);
-			const plan = planLabelChanges(previousOwned, current, before);
-			if (plan.toPreserve.length === 0) continue;
+	private async moveMisplacedPages(pages: ConfluenceNode[]): Promise<void> {
+		for (const { pageId, targetId, title, path } of planReparents(pages)) {
+			const source = isFolderPagePath(path) ? `(folder "${title}")` : path;
 			try {
-				await client.contentLabels.addLabelsToContent({
-					id: pageId,
-					body: plan.toPreserve.map((name) => ({ prefix: "global", name })),
-				});
-				console.log(
-					`[Confluence] Restored ${plan.toPreserve.length} manually-added label(s) on page ${pageId}: ${plan.toPreserve.join(", ")}`,
-				);
-			} catch (e) {
-				console.warn(`[Confluence] Could not restore labels on page ${pageId}:`, e);
-			}
-		}
-	}
-
-	/** Labels the plugin applied at the LAST publish, from the publish record. */
-	previousOwnedLabels: Map<string, string[]> = new Map();
-
-	private ownedLabelsFor(sourcePath: string): string[] {
-		return this.previousOwnedLabels.get(sourcePath) ?? [];
-	}
-
-	/**
-	 * Move any page whose current parent differs from its intended parent under the
-	 * correct one, via `PUT /content/{id}/move/append/{targetId}`. The decision is
-	 * made by the pure, harness-tested `planReparents`. Each move is VERIFIED by
-	 * re-fetching the page's parent afterwards — because this DC has silently ignored
-	 * the `ancestors` field before, the move endpoint could be ignored the same way,
-	 * and a blindly-counted "moved" would be misleading. The summary distinguishes
-	 * applied / accepted-but-ignored / failed so the cause is unambiguous in the log.
-	 */
-	private async enforceParentHierarchy(nodes: Any[], client: Any): Promise<void> {
-		const moves = planReparents(nodes);
-		if (moves.length === 0) return;
-		let applied = 0;
-		let ignored = 0;
-		let failed = 0;
-		for (const m of moves) {
-			try {
-				await client.sendRequest({
-					url: `/api/content/${m.pageId}/move/append/${m.targetId}`,
-					method: "PUT",
-				});
-			} catch (e) {
-				failed++;
-				console.warn(`[Confluence] move endpoint rejected for "${m.title}" (${m.pageId}) → ${m.targetId}:`, e);
+				await this.client.sendRequest({ url: `/api/content/${pageId}/move/append/${targetId}`, method: "PUT" });
+			} catch (error) {
+				this.incomplete.add(path);
+				this.notes.recordDiagnostic(makeDiagnostic("page-not-moved", source, title, errorText(error)));
 				continue;
 			}
-			// Confirm the move actually took effect (DC may accept it but not apply it).
-			try {
-				const after = await client.content.getContentById({ id: m.pageId, expand: ["ancestors"] });
-				const anc: Any[] = after?.ancestors ?? [];
-				const actualParent = anc.length ? anc[anc.length - 1]?.id : undefined;
-				if (String(actualParent) === String(m.targetId)) applied++;
-				else ignored++;
-			} catch {
-				applied++; // couldn't verify — assume the accepted move worked
-			}
+			if (await this.isUnder(pageId, targetId)) continue;
+			// It would be the same for every page and every publish, so it is reported
+			// once and the notes do not count as incomplete.
+			this.notes.recordDiagnostic(
+				makeDiagnostic("page-not-moved", "(folder structure)", "Confluence accepts page moves but ignores them"),
+			);
 		}
-		let msg = `[Confluence] Folder hierarchy: ${applied}/${moves.length} page(s) re-parented (move endpoint)`;
-		if (failed) msg += `; ${failed} call(s) FAILED — move endpoint may be unavailable on this Confluence`;
-		if (ignored)
-			msg += `; ${ignored} accepted but NOT APPLIED — this Confluence is ignoring the move endpoint too (REST re-parenting unsupported here)`;
-		console.log(msg);
+	}
+
+	private async isUnder(pageId: string, parentId: string): Promise<boolean> {
+		try {
+			const { ancestors } = await this.client.content.getContentById({ id: pageId, expand: ["ancestors"] });
+			return String(ancestors?.at(-1)?.id) === parentId;
+		} catch {
+			return true; // The move was accepted, and nothing says otherwise.
+		}
 	}
 }

@@ -125,7 +125,7 @@ test("the enable and disable commands write only what is needed", async () => {
 	for (const path of ["Docs/_drafts/d.md", "Other/o.md"]) {
 		assert.equal(await h.command("enable-publishing", path), true);
 		assert.equal(choice(path), true, path);
-		assert.equal(h.plugin.adaptor.publishStatus(path), "published", path);
+		assert.equal(await h.command("enable-publishing", path), false, "published now");
 	}
 	assert.equal(await h.command("enable-publishing", "Docs/Sketch.excalidraw.md"), false);
 });

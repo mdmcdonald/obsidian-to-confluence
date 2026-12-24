@@ -37,8 +37,9 @@ export const DIAGNOSTICS = {
 	"title-truncated": { severity: "warning", label: "Title shortened to fit Confluence's 255-character limit" },
 	"title-not-unique": { severity: "error", label: "Title is the same as another published note's" },
 	"root-landing-refused": { severity: "warning", label: "Root landing not written into the parent page" },
-	"title-collides-in-space": { severity: "error", label: "Title already used by a page outside the publish tree" },
-	"title-collides-with-note": { severity: "error", label: "Title already used by a page published from another note" },
+	"properties-unreadable": { severity: "error", label: "Note not published, because its properties cannot be read" },
+	"attachment-failed": { severity: "error", label: "Linked file could not be attached to the page" },
+	"page-not-moved": { severity: "error", label: "Page is not under the page of its folder" },
 	"settings-file-unusable": { severity: "error", label: "File named in the settings could not be used" },
 } satisfies Record<string, DiagnosticRule>;
 

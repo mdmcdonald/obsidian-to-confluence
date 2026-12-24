@@ -58,7 +58,8 @@ const OrphanedPages: React.FC<{ summary: OrphanSummary }> = ({ summary }) => {
 };
 
 export const CompletedView: React.FC<UploadResultsProps> = ({ uploadResults }) => {
-	const { errorMessage, failedFiles, filesUploadResult, renamedFiles, skipped, orphansHandled } = uploadResults;
+	const { errorMessage, failedFiles, filesUploadResult, renamedFiles, skipped, orphansHandled, warning } =
+		uploadResults;
 	const [expanded, setExpanded] = useState(false);
 	const [renamesExpanded, setRenamesExpanded] = useState(false);
 	const [openPage, setOpenPage] = useState<string | null>(null);
@@ -66,7 +67,7 @@ export const CompletedView: React.FC<UploadResultsProps> = ({ uploadResults }) =
 	// F5 — link/title problems found while rendering. These never fail a publish;
 	// they are a to-do list, and the dry run is where they are meant to be fixed.
 	const diagnostics = uploadResults.diagnostics ?? [];
-	const diagnosticSummary = uploadResults.diagnosticSummary ?? summariseDiagnostics(diagnostics);
+	const diagnosticSummary = summariseDiagnostics(diagnostics);
 	const worstPages = rankPagesByDiagnostics(diagnostics).slice(0, 10);
 	const diagnosticErrors = diagnostics.filter((d) => d.severity === "error").length;
 
@@ -101,6 +102,7 @@ export const CompletedView: React.FC<UploadResultsProps> = ({ uploadResults }) =
 			<div>
 				<h1>Confluence Publish</h1>
 			</div>
+			{warning && <p style={{ color: "#e67e22" }}>{warning}</p>}
 			{errorMessage ? (
 				<div
 					className="error-message"
@@ -198,7 +200,7 @@ export const CompletedView: React.FC<UploadResultsProps> = ({ uploadResults }) =
 							</p>
 							<table className="result-table" style={{ fontSize: "12px", marginBottom: "8px" }}>
 								<tbody>
-									{DIAGNOSTIC_KINDS.filter((kind) => (diagnosticSummary[kind] ?? 0) > 0).map((kind) => (
+									{DIAGNOSTIC_KINDS.filter((kind) => diagnosticSummary[kind] > 0).map((kind) => (
 										<tr key={kind}>
 											<td>{DIAGNOSTICS[kind].label}</td>
 											<td style={{ textAlign: "right" }}>{diagnosticSummary[kind]}</td>

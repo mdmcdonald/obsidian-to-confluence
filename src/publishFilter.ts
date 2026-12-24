@@ -198,11 +198,19 @@ export function excludeFileFormat(path: string): "yaml" | "text" {
  *
  *   `not-a-note`   a drawing, or the generated dry-run report
  *   `not-indexed`  Obsidian has not read the note's frontmatter yet
+ *   `unreadable`   its frontmatter is not valid YAML, so its choices are unknown
  *   `opted-out`    `connie-publish: false`
  *   `excluded`     an exclusion pattern matches
  *   `out-of-scope` outside the publish folder, and not opted in
  */
-export type PublishStatus = "published" | "not-a-note" | "not-indexed" | "opted-out" | "excluded" | "out-of-scope";
+export type PublishStatus =
+	| "published"
+	| "not-a-note"
+	| "not-indexed"
+	| "unreadable"
+	| "opted-out"
+	| "excluded"
+	| "out-of-scope";
 
 export interface PublishScope {
 	/** The configured folder. Empty or "/" is the whole vault. */
@@ -211,6 +219,8 @@ export interface PublishScope {
 	excludes: ExcludePredicate;
 	/** Where the dry run writes its report, which must never be published. */
 	reportPath: string;
+	/** Notes whose frontmatter is not valid YAML. */
+	unreadable: ReadonlySet<string>;
 }
 
 type Frontmatter = Readonly<Record<string, unknown>>;
@@ -237,6 +247,7 @@ export function publishStatus(
 ): PublishStatus {
 	if (path === scope.reportPath || isDrawing(path, cache?.frontmatter)) return "not-a-note";
 	if (!cache) return "not-indexed";
+	if (scope.unreadable.has(path)) return "unreadable";
 	const choice = cache.frontmatter?.["connie-publish"];
 	if (choice === false) return "opted-out";
 	if (choice === true) return "published";
@@ -248,6 +259,7 @@ export function publishStatus(
 export const NOT_PUBLISHED_REASON: Record<Exclude<PublishStatus, "published">, string> = {
 	"not-a-note": "This file is a drawing or the generated check report, which are never published.",
 	"not-indexed": "Obsidian has not indexed this note yet. Try again in a moment.",
+	unreadable: "Obsidian cannot read the properties of this note. Correct the block at the top of the note.",
 	"opted-out": "Publishing is turned off for this note (connie-publish: false).",
 	excluded: "An exclusion pattern matches this note. Add connie-publish: true to publish it anyway.",
 	"out-of-scope": 'This note is outside "Folder to publish". Add connie-publish: true to publish it anyway.',

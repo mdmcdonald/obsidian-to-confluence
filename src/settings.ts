@@ -7,6 +7,7 @@ import type { PNGQuality } from "./MermaidElectronPNGRenderer";
 import type { DeletedNoteAction } from "./publishResults";
 import { withoutFolderRecords, type PublishRecord } from "./publishState";
 import type { LabelSources } from "./taxonomyLabels";
+import { vaultPath } from "./text";
 import type { ConsumeFirstHeading, TitleSource } from "./titleResolution";
 
 export interface ObsidianPluginSettings extends ConfluenceUploadSettings.ConfluenceSettings {
@@ -146,4 +147,24 @@ export function settingsFrom(stored: Readonly<Record<string, unknown>> | null | 
 	// Archiving a page is a Cloud API that Data Center does not document.
 	if ((settings.onDeletedNote as string) === "archive") settings.onDeletedNote = "report";
 	return settings;
+}
+
+/**
+ * The settings for one publish or check: a copy, so that nothing changes halfway,
+ * with typed addresses and paths tidied and dependent settings resolved.
+ */
+export function runSettings(settings: ObsidianPluginSettings): ObsidianPluginSettings {
+	const run = structuredClone(settings);
+	run.confluenceBaseUrl = run.confluenceBaseUrl.trim().replace(/\/+$/, "");
+	run.confluenceParentId = run.confluenceParentId.trim();
+	run.folderToPublish = vaultPath(run.folderToPublish);
+	run.excludeListFile = vaultPath(run.excludeListFile);
+	run.labelAllowlistFile = vaultPath(run.labelAllowlistFile);
+	run.dryRunReportPath = vaultPath(run.dryRunReportPath) || DEFAULT_SETTINGS.dryRunReportPath;
+	// Both are the work of StructuredPublisher, which only runs with folder pages.
+	if (!run.preserveFolderStructure) {
+		run.publishRootLanding = false;
+		if (run.assetLinkMode === "attach") run.assetLinkMode = "text";
+	}
+	return run;
 }
