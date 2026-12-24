@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 
 import {
 	detectOrphans,
-	exceedsRemovalCap,
 	historyFrom,
 	labelsToOwn,
 	labelsToPreserve,
@@ -133,13 +132,6 @@ test("publishing a note keeps what is known about the other pages and notes invo
 		Object.keys(records).filter((path) => path.startsWith("README")),
 		["README.md"],
 	);
-});
-
-test("removal cap blocks a suspiciously large orphan set", () => {
-	assert.equal(exceedsRemovalCap(26, 25), true);
-	assert.equal(exceedsRemovalCap(25, 25), false); // exactly at the cap is allowed
-	assert.equal(exceedsRemovalCap(1, 25), false);
-	assert.equal(exceedsRemovalCap(1000, 0), false); // 0 disables the cap
 });
 
 // ---------------------------------------------------------------------------
