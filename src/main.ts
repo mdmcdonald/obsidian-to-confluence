@@ -9,6 +9,7 @@ import { clearDiagramCache, MermaidPngRenderer } from "./MermaidPngRenderer";
 import { CHECK_REPORT_PATH } from "./publishFilter";
 import type { UploadResults } from "./publishResults";
 import { PublishRun } from "./publishRun";
+import { historyFrom, type PublishHistory } from "./publishState";
 import { runSettings, settingsFrom, type ObsidianPluginSettings } from "./settings";
 import { errorText } from "./text";
 
@@ -25,6 +26,7 @@ function humanizeMillis(ms: number): string {
 
 export default class ConfluencePlugin extends Plugin {
 	settings!: ObsidianPluginSettings;
+	history!: PublishHistory;
 	/** Answers the enable and disable commands. Each publish and check has its own. */
 	private adaptor!: ObsidianAdaptor;
 	/** A publish or a check is running. */
@@ -83,7 +85,8 @@ export default class ConfluencePlugin extends Plugin {
 			adaptor: this.createAdaptor(settings),
 			client: new DataCenterClient(settings),
 			diagrams: new MermaidPngRenderer(this),
-			store: this.publishStore(),
+			history: this.history,
+			saveHistory: () => this.saveHistory(),
 			onProgress: (message) => {
 				notice.setMessage(`Publishing to Confluence\n${message}`);
 				this.refreshStatusBar(`Confluence: ${message}`);
@@ -93,10 +96,10 @@ export default class ConfluencePlugin extends Plugin {
 		try {
 			const results = await run.publish(onlyPath, force);
 			const { published, failedFiles, orphansHandled, skipped } = results;
-			this.settings.lastPublishedAt = Date.now();
-			this.settings.lastPublishSucceeded = published.length;
-			this.settings.lastPublishFailed = failedFiles.length;
-			await this.publishStore().save();
+			this.history.lastPublishedAt = Date.now();
+			this.history.lastPublishSucceeded = published.length;
+			this.history.lastPublishFailed = failedFiles.length;
+			await this.saveHistory();
 			new Notice(
 				[
 					this.isUnloaded ? "Confluence publish stopped —" : "Confluence publish done —",
@@ -113,22 +116,6 @@ export default class ConfluencePlugin extends Plugin {
 			notice.hide();
 			this.refreshStatusBar();
 		}
-	}
-
-	private publishStore() {
-		const { settings } = this;
-		return {
-			get records() {
-				return settings.publishedPages;
-			},
-			set records(records) {
-				settings.publishedPages = records;
-			},
-			save: async () => {
-				// Once the plugin is off, a newer instance may own the settings file.
-				if (!this.isUnloaded) await this.saveData(settings);
-			},
-		};
 	}
 
 	/** Run one publish or check at a time. */
@@ -203,9 +190,8 @@ export default class ConfluencePlugin extends Plugin {
 
 	private forgetPublished(): Promise<void> {
 		return this.runAndTell("forget what has been published", async () => {
-			const store = this.publishStore();
-			store.records = {};
-			await store.save();
+			this.history.publishedPages = {};
+			await this.saveHistory();
 			return "The next publish sends every note again. Pages of notes that are gone already stay in Confluence, and so do old labels.";
 		});
 	}
@@ -227,14 +213,12 @@ export default class ConfluencePlugin extends Plugin {
 			this.statusBarEl.setText(override);
 			return;
 		}
-		const last = this.settings.lastPublishedAt;
+		const { lastPublishedAt: last, lastPublishFailed: failed = 0, lastPublishSucceeded: succeeded = 0 } = this.history;
 		if (!last) {
 			this.statusBarEl.setText("Confluence: never published");
 			return;
 		}
 		const ago = humanizeMillis(Date.now() - last);
-		const failed = this.settings.lastPublishFailed ?? 0;
-		const succeeded = this.settings.lastPublishSucceeded ?? 0;
 		const summary = failed > 0 ? `✗ ${failed} failed (${succeeded} ok)` : `✓ ${succeeded} ok`;
 		this.statusBarEl.setText(`Confluence: ${summary} · ${ago} ago`);
 	}
@@ -322,12 +306,23 @@ export default class ConfluencePlugin extends Plugin {
 	}
 
 	async loadSettings() {
-		this.settings = settingsFrom(await this.loadData());
+		const stored = await this.loadData();
+		this.settings = settingsFrom(stored);
+		this.history = historyFrom(stored, this.settings.confluenceParentId.trim());
 	}
 
 	async saveSettings() {
-		await this.saveData(this.settings);
+		await this.save();
 		this.applySettings();
+	}
+
+	private async saveHistory(): Promise<void> {
+		// Once the plugin is off, a newer instance may own the file.
+		if (!this.isUnloaded) await this.save();
+	}
+
+	private save(): Promise<void> {
+		return this.saveData({ ...this.settings, ...this.history });
 	}
 
 	/** A publish that is running stops after its current batch. */

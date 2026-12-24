@@ -5,6 +5,7 @@
 import { getFrontMatterInfo, parseYaml, TFile, TFolder } from "obsidian";
 import ConfluencePlugin from "../../src/main";
 import type { UploadResults } from "../../src/publishResults";
+import type { PublishHistory } from "../../src/publishState";
 import type { ObsidianPluginSettings } from "../../src/settings";
 import { MockDataCenter, PARENT_ID } from "./mockDataCenter";
 import { setTransport, shown, type Plugin as StubPlugin } from "./obsidianStub";
@@ -159,6 +160,11 @@ export class Harness {
 
 	async dryRun() {
 		return quietly(() => this.plugin.runDryRun());
+	}
+
+	/** What the plugin has stored: its settings and its publish history. */
+	get stored() {
+		return (this.plugin as unknown as StubPlugin).disk as ObsidianPluginSettings & PublishHistory;
 	}
 
 	/** Start the plugin from the given data.json, as an Obsidian restart does. */

@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import type { ObsidianPluginSettings } from "../src/settings";
 import { failedPaths, failure, publishedPaths, startPlugin, type Harness } from "./support/pluginHarness";
 
 const VAULT = {
@@ -23,6 +22,17 @@ test("a second publish without changes writes nothing", async () => {
 		h.dc.requests.filter((r) => r.method !== "GET"),
 		[],
 	);
+});
+
+test("after a restart, what was published is still known, and so are the settings", async () => {
+	const h = await startPlugin(VAULT);
+	await h.publish();
+	await h.configure({ batchSize: 7 });
+	const before = h.stored;
+	await h.boot(before);
+	await h.plugin.saveSettings();
+	assert.deepEqual(h.stored, before);
+	assert.equal((await h.publish()).skipped, 4);
 });
 
 test("only the changed note is published again", async () => {
@@ -67,7 +77,7 @@ test("after the command to forget what was published, every note is sent, and lo
 	await h.publish();
 	h.remove("Docs/lidar/Mirror.md");
 	await h.run("forget-published");
-	assert.deepEqual((h.plugin as unknown as { disk: ObsidianPluginSettings }).disk.publishedPages, {});
+	assert.deepEqual(h.stored.publishedPages, {});
 
 	const results = await h.publish();
 	assert.deepEqual([results.failedFiles, results.skipped], [[], 0]);

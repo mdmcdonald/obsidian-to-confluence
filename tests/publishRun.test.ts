@@ -212,7 +212,7 @@ test("settings changed during a publish apply to the next one", async () => {
 	const results = await h.publish();
 	assert.deepEqual(results.failedFiles, []);
 	assert.equal(h.plugin.settings.confluenceParentId, "555");
-	assert.ok(h.plugin.settings.publishedPages["Docs/b.md"].hash);
+	assert.ok(h.plugin.history.publishedPages["Docs/b.md"].hash);
 });
 
 test("typed paths may have stray slashes and backslashes", async () => {

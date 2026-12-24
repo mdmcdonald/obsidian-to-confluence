@@ -33,12 +33,37 @@ export interface PublishRecord {
 	isParentPage?: true;
 }
 
+/** What the plugin remembers of earlier publishes. It is kept in the same file as the settings. */
+export interface PublishHistory {
+	/** What was last published for each note, by vault path. */
+	publishedPages: Record<string, PublishRecord>;
+	/** Epoch ms of the end of the last publish. This and the two counts are for the status bar. */
+	lastPublishedAt?: number;
+	lastPublishSucceeded?: number;
+	lastPublishFailed?: number;
+}
+
+/**
+ * Take the history out of what Obsidian has stored.
+ *
+ * @param parentPageId the parent page in the stored settings.
+ */
+export function historyFrom(stored: Partial<PublishHistory> | null | undefined, parentPageId: string): PublishHistory {
+	const { publishedPages, lastPublishedAt, lastPublishSucceeded, lastPublishFailed } = stored ?? {};
+	return {
+		publishedPages: migrateRecords(publishedPages ?? {}, parentPageId),
+		lastPublishedAt,
+		lastPublishSucceeded,
+		lastPublishFailed,
+	};
+}
+
 /**
  * Bring the records of earlier versions up to date. Those versions also recorded
  * the folder pages the publisher creates, which no note backs, so deletion
  * detection saw every one of them as orphaned. They did not mark the parent page.
  */
-export function migrateRecords(
+function migrateRecords(
 	records: Readonly<Record<string, PublishRecord>>,
 	parentPageId: string,
 ): Record<string, PublishRecord> {

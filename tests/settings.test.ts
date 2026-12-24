@@ -9,7 +9,6 @@ test("a first start gets the defaults, and changing them does not change the def
 	settings.labelProperties.push("domain");
 	settings.panelProperties.pop();
 	settings.excludeGlobs.push("x");
-	settings.publishedPages["a.md"] = { pageId: "1", hash: "h" };
 	assert.deepEqual(settingsFrom(null), DEFAULT_SETTINGS);
 });
 
@@ -105,17 +104,8 @@ test("only known settings are kept, so the name and password of an earlier versi
 		usePersonalAccessToken: false,
 		contentRoot: "/",
 		accessToken: "pat",
-		lastPublishedAt: 1,
-		lastPublishSucceeded: 2,
-		lastPublishFailed: 3,
 	});
-	assert.deepEqual(settings, {
-		...DEFAULT_SETTINGS,
-		accessToken: "pat",
-		lastPublishedAt: 1,
-		lastPublishSucceeded: 2,
-		lastPublishFailed: 3,
-	});
+	assert.deepEqual(settings, { ...DEFAULT_SETTINGS, accessToken: "pat" });
 });
 
 test("a publish uses the typed settings without stray spaces and slashes", () => {

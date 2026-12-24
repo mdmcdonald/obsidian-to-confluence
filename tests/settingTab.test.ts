@@ -26,10 +26,8 @@ test("every setting can be changed in the settings tab", async () => {
 		},
 	});
 	for (const { control } of [...shown.settings]) await control.change(control.value);
-	// The plugin keeps this one itself.
-	const expected = Object.keys(DEFAULT_SETTINGS).filter((key) => key !== "publishedPages");
 	assert.deepEqual(
-		expected.filter((key) => !changed.has(key)),
+		Object.keys(DEFAULT_SETTINGS).filter((key) => !changed.has(key)),
 		[],
 	);
 });

@@ -46,7 +46,7 @@ test("pages of notes outside a changed publish folder are left alone and stay tr
 
 	assert.ok(!publishedPaths(results).includes("Docs/Two/b.md"));
 	assert.deepEqual(h.dc.trashedTitles(), []);
-	assert.ok(h.plugin.settings.publishedPages["Docs/Two/b.md"]);
+	assert.ok(h.plugin.history.publishedPages["Docs/Two/b.md"]);
 });
 
 test("a note moved out of the publish folder stops publishing, and its page is left alone", async () => {
@@ -64,7 +64,7 @@ test("a note Obsidian has not indexed yet keeps its page", async () => {
 	h.unindexed.add("Docs/b.md");
 	await h.publish();
 	assert.deepEqual(h.dc.trashedTitles(), []);
-	assert.ok(h.plugin.settings.publishedPages["Docs/b.md"]);
+	assert.ok(h.plugin.history.publishedPages["Docs/b.md"]);
 });
 
 test("the check names the notes that Obsidian has not indexed yet", async () => {
