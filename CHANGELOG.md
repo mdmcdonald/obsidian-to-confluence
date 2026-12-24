@@ -207,7 +207,9 @@
 * When the Confluence address changes, find or make the pages there. Page ids from the old
   server are ignored, also in notes that have moved, so unrelated pages are not overwritten or
   trashed. When only the address is new and the pages are the same, pages that someone has moved
-  are found again by their number and title.
+  are found again by their number and title. What was published at one address does not count at
+  another: a landing note is written there along with the first note of its folder, and a note that
+  fails there is still up to date at the old one.
 * Rename notes freely between two publishes: when a note takes over the title that another one
   has given up, the other is published first. The same applies to a README that gets another
   name while its folder keeps the title. Notes that swap titles are reported.
