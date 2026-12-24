@@ -1,10 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { startPlugin } from "./support/pluginHarness";
-
-const kinds = (results: { diagnostics?: { kind: string; sourcePath: string }[] }) =>
-	(results.diagnostics ?? []).map((d) => `${d.kind}: ${d.sourcePath}`);
+import { problemsOf, startPlugin } from "./support/pluginHarness";
 
 test("two notes with the same connie-title are both published", async () => {
 	const h = await startPlugin({
@@ -23,7 +20,7 @@ test("two notes with the same connie-title are both published", async () => {
 
 test("a folder with two landing notes is reported after a publish", async () => {
 	const h = await startPlugin({ "Docs/A/index.md": "I", "Docs/A/README.md": "R", "Docs/b.md": "B" });
-	assert.deepEqual(kinds(await h.publish()), ["landing-conflict: Docs/A/index.md"]);
+	assert.deepEqual(problemsOf(await h.publish()), ["landing-conflict: Docs/A/index.md"]);
 });
 
 test("a note saved on Windows gets its title from its heading, and loses the heading once", async () => {
@@ -72,9 +69,9 @@ test("text between two horizontal rules at the top of a note is published", asyn
 test("links in frontmatter are only checked when the panel shows them", async () => {
 	const notes = { "Docs/a.md": { frontmatter: { parent: "[[Ghost]]", note: "[x](gone.md)" } }, "Docs/b.md": "B" };
 	const shown = await startPlugin(notes);
-	assert.deepEqual(kinds(await shown.publish()), ["target-not-in-vault: Docs/a.md"]);
+	assert.deepEqual(problemsOf(await shown.publish()), ["target-not-in-vault: Docs/a.md"]);
 	const hidden = await startPlugin(notes, { panelProperties: [] });
-	assert.deepEqual(kinds(await hidden.publish()), []);
+	assert.deepEqual(problemsOf(await hidden.publish()), []);
 });
 
 test("a publish of one note from an empty folder says what is wrong", async () => {
@@ -115,7 +112,7 @@ test("an image in a callout is uploaded and shown there, whatever its name", asy
 		"Docs/img/my plan (1).svg": `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"></svg>`,
 	});
 	const results = await h.publish();
-	assert.deepEqual([results.failedFiles, kinds(results)], [[], []]);
+	assert.deepEqual([results.failedFiles, problemsOf(results)], [[], []]);
 	const { body } = h.dc.page("a");
 	const image = (width: number) =>
 		`<ac:image ac:width="${width}"><ri:attachment ri:filename="hash-my plan (1).svg" /></ac:image>`;
@@ -144,13 +141,10 @@ test("a dry run names the note that would replace the parent page, and the notes
 		{ publishRootLanding: true, titleSource: "filename" },
 	);
 	h.unreadable.add("Docs/a.md");
-	const { report, diagnostics } = await h.dryRun();
-	assert.match(report, /`Docs\/README\.md` replaces the text of the parent page/);
-	assert.deepEqual(
-		diagnostics.map(({ kind, sourcePath }) => [kind, sourcePath]),
-		[["not-converted", "Docs/a.md"]],
-	);
-	assert.match(diagnostics[0].subject, /^EACCES/);
+	const check = await h.dryRun();
+	assert.match(check.report, /`Docs\/README\.md` replaces the text of the parent page/);
+	assert.deepEqual(problemsOf(check), ["not-converted: Docs/a.md"]);
+	assert.match(check.diagnostics[0].subject, /^EACCES/);
 });
 
 test("the two property lists are enough for a vault with names of its own", async () => {

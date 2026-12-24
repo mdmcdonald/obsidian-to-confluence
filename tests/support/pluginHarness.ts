@@ -8,8 +8,9 @@ import type { UploadResults } from "../../src/publishResults";
 import type { ObsidianPluginSettings } from "../../src/settings";
 import { MockDataCenter, PARENT_ID } from "./mockDataCenter";
 import { setTransport, shown, type Plugin as StubPlugin } from "./obsidianStub";
+import { quietly } from "./quietly";
 
-export { MockDataCenter, PARENT_ID, SERVICE_ACCOUNT, failure } from "./mockDataCenter";
+export { MockDataCenter, PARENT_ID, failure } from "./mockDataCenter";
 export { shown } from "./obsidianStub";
 
 type Frontmatter = Record<string, unknown>;
@@ -43,8 +44,6 @@ function serialiseNote(frontmatter: Frontmatter | undefined, body: string): stri
 
 export class Harness {
 	plugin!: ConfluencePlugin;
-	/** Console output of the plugin calls so far. */
-	readonly log: string[] = [];
 	/** Notes Obsidian has not indexed yet, so their metadata is unknown. */
 	readonly unindexed = new Set<string>();
 	/** Files that the system does not let Obsidian read, or write. */
@@ -134,7 +133,7 @@ export class Harness {
 
 	/** Run a command that needs no open note, and wait for it. */
 	async run(id: string): Promise<void> {
-		await this.quietly(async () => (this.plugin as unknown as StubPlugin).commands.get(id)?.callback?.());
+		await quietly(async () => (this.plugin as unknown as StubPlugin).commands.get(id)?.callback?.());
 	}
 
 	/** The Confluence page id the publisher wrote into a note. */
@@ -144,7 +143,7 @@ export class Harness {
 
 	/** Change settings the way the settings tab does. */
 	async configure(settings: Partial<ObsidianPluginSettings>): Promise<void> {
-		await this.quietly(async () => {
+		await quietly(async () => {
 			Object.assign(this.plugin.settings, settings);
 			await this.plugin.saveSettings();
 		});
@@ -152,31 +151,19 @@ export class Harness {
 
 	async publish(path?: string, force = false): Promise<UploadResults> {
 		this.dc.requests = [];
-		return this.quietly(() => this.plugin.doPublish(path, force));
+		return quietly(() => this.plugin.doPublish(path, force));
 	}
 
 	async dryRun() {
-		return this.quietly(() => this.plugin.runDryRun());
+		return quietly(() => this.plugin.runDryRun());
 	}
 
 	/** Start the plugin from the given data.json, as an Obsidian restart does. */
 	async boot(data: object): Promise<void> {
 		const plugin = new (ConfluencePlugin as unknown as new (app: unknown) => ConfluencePlugin)(this.app());
 		(plugin as unknown as { disk: unknown }).disk = data;
-		await this.quietly(async () => plugin.onload());
+		await quietly(async () => plugin.onload());
 		this.plugin = plugin;
-	}
-
-	/** Run something with the plugin's console output kept in `log`. */
-	async quietly<T>(run: () => Promise<T>): Promise<T> {
-		const { log, warn, error } = console;
-		const record = (...args: unknown[]) => void this.log.push(args.map(String).join(" "));
-		Object.assign(console, { log: record, warn: record, error: record });
-		try {
-			return await run();
-		} finally {
-			Object.assign(console, { log, warn, error });
-		}
 	}
 
 	private app() {
@@ -236,13 +223,17 @@ export class Harness {
 	}
 }
 
-/** Start the plugin on a vault whose publish folder is `Docs`. */
+/**
+ * Start the plugin on a vault whose publish folder is `Docs`. The page tree starts at the
+ * folder that all published notes share, so a test that needs a page for `Docs/Sub` also
+ * needs a note next to that folder. Most tests call it `Docs/z.md`.
+ */
 export async function startPlugin(
 	notes: Record<string, Note>,
 	settings: Partial<ObsidianPluginSettings> = {},
 	dc = new MockDataCenter(),
 ): Promise<Harness> {
-	shown.notices.length = shown.status.length = shown.modals.length = 0;
+	shown.notices.length = shown.modals.length = 0;
 	setTransport(dc.transport);
 	const harness = new Harness(dc);
 	for (const [path, note] of Object.entries(notes)) harness.write(path, note);
@@ -259,4 +250,14 @@ export async function startPlugin(
 /** The vault paths a publish reported as written, in order. */
 export function publishedPaths(results: UploadResults): string[] {
 	return results.filesUploadResult.map((r) => r.adfFile.absoluteFilePath);
+}
+
+/** Those it could not publish. */
+export function failedPaths(results: UploadResults): string[] {
+	return results.failedFiles.map(({ fileName }) => fileName);
+}
+
+/** `kind: note` of every problem that a publish or a check reported, in order. */
+export function problemsOf({ diagnostics = [] }: Pick<UploadResults, "diagnostics">): string[] {
+	return diagnostics.map(({ kind, sourcePath }) => `${kind}: ${sourcePath}`);
 }

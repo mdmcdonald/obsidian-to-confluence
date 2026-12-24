@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { publishedPaths, shown, startPlugin } from "./support/pluginHarness";
+import { failedPaths, problemsOf, publishedPaths, shown, startPlugin } from "./support/pluginHarness";
 
 test("publishing a note does not turn it into an opt-in", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Other/b.md": { frontmatter: { "connie-publish": true } } });
@@ -17,6 +17,15 @@ test("an exclusion pattern added later applies to a note that was already publis
 	await h.configure({ excludeGlobs: ["_drafts/"] });
 	await h.publish();
 	assert.deepEqual(h.dc.trashedTitles(), ["d"]);
+});
+
+test("the patterns in the settings and those in the list file are used together", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "A", "Docs/_drafts/d.md": "D", "Docs/old/o.md": "O", "exclude.txt": "old/" },
+		{ excludeGlobs: ["_drafts/"], excludeListFile: "exclude.txt" },
+	);
+	await h.publish();
+	assert.deepEqual(h.dc.titles(), ["Home", "a"]);
 });
 
 test("pages of notes outside a changed publish folder are left alone and stay tracked", async () => {
@@ -56,11 +65,7 @@ test("nothing is published when the exclusion list file cannot be used", async (
 		await assert.rejects(h.publish(), /Exclusion list file exclude\.yaml: .*Nothing was published/);
 		assert.deepEqual(h.dc.titles(), ["Home"]);
 
-		const report = await h.dryRun();
-		assert.deepEqual(
-			report.diagnostics.map((d) => d.kind),
-			["setting-unusable"],
-		);
+		assert.deepEqual(problemsOf(await h.dryRun()), ["setting-unusable: (settings)"]);
 	}
 });
 
@@ -86,10 +91,7 @@ test("a note that cannot be read is held back, and the others are published", as
 		h.unreadable.add("Docs/Sub/README.md");
 		const results = await h.publish();
 		assert.deepEqual(publishedPaths(results).sort(), ["Docs/Sub/c.md", "Docs/a.md"]);
-		const reported = [
-			...results.failedFiles.map(({ fileName }) => fileName),
-			...(results.diagnostics ?? []).map(({ sourcePath }) => sourcePath),
-		];
+		const reported = [...failedPaths(results), ...(results.diagnostics ?? []).map(({ sourcePath }) => sourcePath)];
 		assert.deepEqual(reported.sort(), ["Docs/Sub/README.md", "Docs/b.md"]);
 		assert.deepEqual(h.dc.breadcrumb("c"), ["Home", "Sub", "c"]);
 	}
@@ -100,10 +102,7 @@ test("a page id that cannot be written into its note is reported, and written ne
 	h.readOnly.add("Docs/b.md");
 	const results = await h.publish();
 	assert.equal(results.filesUploadResult.length, 2);
-	assert.deepEqual(
-		results.diagnostics?.map(({ kind, sourcePath }) => [kind, sourcePath]),
-		[["page-id-not-saved", "Docs/b.md"]],
-	);
+	assert.deepEqual(problemsOf(results), ["page-id-not-saved: Docs/b.md"]);
 	h.readOnly.clear();
 	assert.deepEqual(publishedPaths(await h.publish()), ["Docs/b.md"]);
 	assert.equal(h.pageId("Docs/b.md"), h.dc.page("b").id);
@@ -117,28 +116,6 @@ test("a check that breaks off is not shown as a failed publish", async () => {
 	await h.run("check-links");
 	assert.deepEqual(shown.modals, []);
 	assert.equal(shown.notices.at(-1), "Could not check the links and titles: No room");
-});
-
-test("only the terms in the label vocabulary become labels", async () => {
-	const h = await startPlugin(
-		{ "Docs/a.md": { frontmatter: { tags: ["radar", "ad hoc"] } }, "vocabulary.yaml": 'allowed: ["Radar", "lidar"]' },
-		{ labelAllowlistFile: "vocabulary.yaml" },
-	);
-	await h.publish();
-	assert.deepEqual([...h.dc.page("a").labels], ["radar"]);
-});
-
-test("a missing label vocabulary is reported and labels are left unfiltered", async () => {
-	const h = await startPlugin(
-		{ "Docs/a.md": { frontmatter: { tags: ["radar"] } } },
-		{ labelAllowlistFile: "vocabulary.yaml" },
-	);
-	const results = await h.publish();
-	assert.deepEqual([...h.dc.page("a").labels], ["radar"]);
-	assert.deepEqual(
-		results.diagnostics?.map((d) => `${d.kind} ${d.sourcePath}`),
-		["setting-unusable (settings)"],
-	);
 });
 
 test("publishing one note that is held back says why", async () => {
@@ -157,19 +134,6 @@ test("publishing one note that is held back says why", async () => {
 	assert.match(await reasonFor("Other/o.md"), /outside "Folder to publish"/);
 	assert.match(await reasonFor("Docs/Sketch.excalidraw.md"), /drawing/);
 	assert.deepEqual(h.dc.titles(), ["Home"]);
-});
-
-test("a page deleted in Confluence is recreated, and the note stays published", async () => {
-	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
-	await h.publish();
-	h.dc.pages.delete(h.pageId("Docs/b.md"));
-	h.edit("Docs/b.md", "B again");
-
-	await h.publish(); // finds the page gone, and forgets its id
-	assert.equal(h.frontmatter("Docs/b.md")?.["connie-publish"], undefined);
-	await h.publish();
-
-	assert.match(h.dc.page("b").body, /B again/);
 });
 
 test("the enable and disable commands write only what is needed", async () => {

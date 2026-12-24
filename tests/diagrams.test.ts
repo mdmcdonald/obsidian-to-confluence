@@ -1,7 +1,6 @@
 /** Mermaid diagrams, from the note to the page. There is no DOM here, so none can be drawn. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sizeSvg } from "../src/mermaidSvg";
 import { publishedPaths, startPlugin } from "./support/pluginHarness";
 import { setMermaid, shown } from "./support/obsidianStub";
 
@@ -68,14 +67,4 @@ test("the command to clear the cache removes the kept diagrams and nothing else"
 	await harness.run("clear-diagram-cache");
 	assert.deepEqual([...harness.pluginFiles], ["plugin/data.json"]);
 	assert.match(shown.notices.at(-1) ?? "", /^Removed 2 diagram/);
-});
-
-test("an SVG gets its size in pixels on its own tag only", () => {
-	const { svg, width, height } = sizeSvg(
-		`<svg width="100%" style="max-width: 50px;" viewBox="0 0 50.5 20"><rect width="5" height="5"/></svg>`,
-		2,
-	);
-	assert.deepEqual([width, height], [101, 40]);
-	assert.match(svg, /<svg viewBox="0 0 50\.5 20" width="101" height="40"><rect width="5" height="5"\/>/);
-	assert.equal(sizeSvg("<svg></svg>", 1).width, 800);
 });

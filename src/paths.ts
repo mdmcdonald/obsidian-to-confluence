@@ -9,6 +9,11 @@ export function baseName(path: string): string {
 	return splitPath(path).at(-1) ?? "";
 }
 
+/** The name of a note without its extension, as Obsidian shows it. */
+export function noteName(path: string): string {
+	return baseName(path).replace(/\.md$/i, "");
+}
+
 /** The folder that holds a file or folder. */
 export function parentOf(path: string): string {
 	return splitPath(path).slice(0, -1).join("/");

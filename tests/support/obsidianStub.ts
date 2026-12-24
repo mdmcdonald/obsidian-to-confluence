@@ -8,7 +8,6 @@
 /** Everything the plugin showed the user, for assertions. */
 export const shown = {
 	notices: [] as string[],
-	status: [] as string[],
 	modals: [] as unknown[],
 	/** What the settings tab shows. */
 	settings: [] as Setting[],
@@ -116,7 +115,6 @@ export class Setting {
 export interface StubCommand {
 	id: string;
 	callback?: () => unknown;
-	checkCallback?: (checking: boolean) => boolean | void;
 	editorCheckCallback?: (checking: boolean, editor: unknown, view: unknown) => boolean | void;
 }
 
@@ -142,7 +140,7 @@ export class Plugin {
 			addClass() {},
 			setAttribute() {},
 			addEventListener() {},
-			setText: (text: string) => void shown.status.push(text),
+			setText() {},
 		};
 	}
 	registerInterval(id: number): void {

@@ -1,21 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { PublishIndex, type NoteSource } from "../src/publishIndex";
+import { PublishIndex } from "../src/publishIndex";
 import { DEFAULT_SETTINGS, type ObsidianPluginSettings } from "../src/settings";
 
 type Note = { frontmatter?: Record<string, unknown>; body?: string };
 
 /** Index notes given as path → content. `parent` is set when the root landing may be promoted. */
 function indexOf(notes: Record<string, Note>, settings: Partial<ObsidianPluginSettings> = {}, parent?: string) {
-	const sources = Object.entries(notes).map(
-		([path, { frontmatter, body = "" }]): NoteSource => ({
-			path,
-			basename: (path.split("/").pop() ?? "").replace(/\.md$/, ""),
-			frontmatter,
-			body,
-		}),
-	);
+	const sources = Object.entries(notes).map(([path, { frontmatter, body = "" }]) => ({ path, frontmatter, body }));
 	return new PublishIndex(sources, { ...DEFAULT_SETTINGS, ...settings }, parent);
 }
 const folderTitles = (index: PublishIndex) => index.folderTitles().map((f) => `${f.relPath}: ${f.title} [${f.origin}]`);
@@ -158,4 +151,58 @@ test("a folder that lost its landing note is recognised", () => {
 	assert.equal(index.titleOfFolderWithoutLanding("r/B/README.md"), undefined, "it still has one");
 	assert.equal(index.titleOfFolderWithoutLanding("r/Gone/README.md"), undefined);
 	assert.equal(index.titleOfFolderWithoutLanding("other/A/README.md"), undefined, "the landing note of another folder");
+});
+
+test("folders that share a title get their parent's title in front, all of them", () => {
+	const named = (title: string) => ({ frontmatter: { "connie-title": title } });
+	const bare = indexOf({ "r/radar/layer/x.md": {}, "r/lidar/layer/y.md": {}, "r/alone.md": {} });
+	assert.deepEqual(folderTitles(bare), [
+		"lidar: lidar [segment]",
+		"lidar/layer: lidar / layer [qualified]",
+		"radar: radar [segment]",
+		"radar/layer: radar / layer [qualified]",
+	]);
+	const landings = indexOf({
+		"r/radar/index.md": named("Radar basics"),
+		"r/radar/layer/index.md": named("Getting started"),
+		"r/lidar/layer/index.md": named("Getting started"),
+		"r/other.md": {},
+	});
+	assert.deepEqual(folderTitles(landings), [
+		"lidar: lidar [segment]",
+		"lidar/layer: lidar / Getting started [qualified]",
+		"radar: Radar basics [landing]",
+		"radar/layer: Radar basics / Getting started [qualified]",
+	]);
+	const deep = indexOf({ "r/a/x/dup/1.md": {}, "r/b/x/dup/2.md": {}, "r/other.md": {} });
+	assert.equal(deep.titleOfFolder("r/a/x/dup"), "x / dup");
+	assert.equal(deep.titleOfFolder("r/b/x/dup"), "b / x / dup", "one more folder, as the first has taken the short one");
+});
+
+test("a folder whose title is taken, with its parents' titles as well, gets a short code", () => {
+	const named = (title: string) => ({ frontmatter: { "connie-title": title } });
+	const index = indexOf({ "r/a/dup/f.md": named("a / dup"), "r/b/dup/g.md": {}, "r/n.md": named("B") });
+	const titles = folderTitles(index);
+	assert.match(titles[1], /^a\/dup: dup \([0-9a-f]{6}\) \[hash\]$/);
+	assert.match(titles[2], /^b: b \([0-9a-f]{6}\) \[hash\]$/, "a note has it, and there is no folder above");
+	assert.equal(titles[3], "b/dup: b / dup [qualified]", "the parent's own title, without its code");
+});
+
+test("a folder title fits Confluence's limit, whatever is added to it", () => {
+	const shared = (title: string) => {
+		const landing = { frontmatter: { "connie-title": title } };
+		return indexOf({ "r/a/x/index.md": landing, "r/b/x/index.md": landing, "r/other.md": {} });
+	};
+	const long = "L".repeat(250);
+	assert.equal(shared(long).titleOfFolder("r/a/x"), `a / ${long}`);
+	const longest = shared("L".repeat(255));
+	const [a, b] = [longest.titleOfFolder("r/a/x"), longest.titleOfFolder("r/b/x")];
+	assert.match(a ?? "", /^L{243}\.\.\. \([0-9a-f]{6}\)$/);
+	assert.notEqual(a, b);
+});
+
+test("a root landing note does not take a title from a folder once it is the parent page", () => {
+	const notes = { "r/index.md": { frontmatter: { "connie-title": "Radar" } }, "r/Radar/x.md": {}, "r/b.md": {} };
+	assert.match(folderTitles(indexOf(notes))[0], /\[hash\]$/);
+	assert.deepEqual(folderTitles(indexOf(notes, { publishRootLanding: true }, "Home")), ["Radar: Radar [segment]"]);
 });

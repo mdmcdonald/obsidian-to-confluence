@@ -5,6 +5,7 @@ import { DataCenterClient, testConnection } from "../src/DataCenterClient";
 import { DEFAULT_SETTINGS, type ObsidianPluginSettings } from "../src/settings";
 import { failure, MockDataCenter, PARENT_ID, type MockRequest } from "./support/mockDataCenter";
 import { setTransport } from "./support/obsidianStub";
+import { quietly } from "./support/quietly";
 
 const SETTINGS: ObsidianPluginSettings = {
 	...DEFAULT_SETTINGS,
@@ -21,14 +22,7 @@ async function withServer(
 	const dc = new MockDataCenter();
 	setTransport(dc.transport);
 	const log: string[] = [];
-	const { log: consoleLog, warn } = console;
-	const record = (...args: unknown[]) => void log.push(args.map(String).join(" "));
-	Object.assign(console, { log: record, warn: record });
-	try {
-		await run(new DataCenterClient({ ...SETTINGS, ...settings }, retries), dc, log);
-	} finally {
-		Object.assign(console, { log: consoleLog, warn });
-	}
+	await quietly(() => run(new DataCenterClient({ ...SETTINGS, ...settings }, retries), dc, log), log);
 }
 
 const text = (value: string) => ({

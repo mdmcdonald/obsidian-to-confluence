@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { failure, PARENT_ID, publishedPaths, startPlugin } from "./support/pluginHarness";
+import { failedPaths, failure, PARENT_ID, publishedPaths, startPlugin, type Harness } from "./support/pluginHarness";
 
 const TRASH = { onDeletedNote: "trash" } as const;
 
@@ -62,7 +62,7 @@ test("publishing one child does not make its folder's landing note look changed"
 	assert.deepEqual(h.plugin.settings.publishedPages["Docs/Sub/README.md"], before);
 });
 
-const ROOT_LANDING_CHANGES: Record<string, (h: Awaited<ReturnType<typeof startPlugin>>) => unknown> = {
+const ROOT_LANDING_CHANGES: Record<string, (h: Harness) => unknown> = {
 	"is deleted": (h) => h.remove("Docs/README.md"),
 	"is renamed": (h) => h.move("Docs/README.md", "Docs/intro.md"),
 	"opts out of publishing": (h) => h.setFrontmatter("Docs/README.md", (fm) => (fm["connie-publish"] = false)),
@@ -149,10 +149,7 @@ test("a moved note keeps its page when publishing it fails", async () => {
 
 	const results = await h.publish();
 
-	assert.deepEqual(
-		results.failedFiles.map((f) => f.fileName),
-		["Docs/b2.md"],
-	);
+	assert.deepEqual(failedPaths(results), ["Docs/b2.md"]);
 	assert.equal(page.trashed, false);
 });
 
@@ -160,7 +157,7 @@ test("a page someone already removed in Confluence is forgotten, not reported as
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
 	await h.publish();
 	const id = h.pageId("Docs/b.md");
-	h.dc.pages.delete(id);
+	h.dc.trash(h.dc.page("b"));
 	h.remove("Docs/b.md");
 
 	const first = await h.publish();
@@ -195,7 +192,7 @@ test("report mode stops reporting a page once it is gone from Confluence", async
 	assert.deepEqual((await h.publish()).orphansHandled?.ids, [id], "still there, so still reported");
 	assert.deepEqual(h.dc.trashedTitles(), []);
 
-	h.dc.pages.delete(id);
+	h.dc.trash(h.dc.page("b"));
 	assert.deepEqual((await h.publish()).orphansHandled?.alreadyGone, [id]);
 	assert.equal((await h.publish()).orphansHandled ?? null, null);
 });
@@ -275,7 +272,7 @@ test("a failed trash is reported and retried", async () => {
 	assert.deepEqual((await h.publish()).orphansHandled?.removed, [id]);
 });
 
-for (const [change, apply] of Object.entries<(h: Awaited<ReturnType<typeof startPlugin>>) => unknown>({
+for (const [change, apply] of Object.entries<(h: Harness) => unknown>({
 	"in the same publish": () => undefined,
 	"when one note is published": (h) => h.publish("Docs/Radar/part.md"),
 	"while pages are only reported": async (h) => {
@@ -339,14 +336,14 @@ test("the page of a note that was replaced by a new one with another title is tr
 });
 
 test("when another note is given the name of a deleted one, the old page goes and the new one stays", async () => {
-	for (const titles of [
-		{},
-		{ old: { "connie-title": "Guide 2025" }, new: { "connie-title": "Guide 2026" } },
-	] as const) {
+	for (const { old, next, title, isTitleFree } of [
+		{ old: {}, next: {}, title: "guide", isTitleFree: false },
+		{ old: { "connie-title": "2025" }, next: { "connie-title": "2026" }, title: "2026", isTitleFree: true },
+	]) {
 		const h = await startPlugin(
 			{
-				"Docs/guide.md": { frontmatter: "old" in titles ? titles.old : {}, body: "Old" },
-				"Docs/guide-v2.md": { frontmatter: "new" in titles ? titles.new : {}, body: "New" },
+				"Docs/guide.md": { frontmatter: old, body: "Old" },
+				"Docs/guide-v2.md": { frontmatter: next, body: "New" },
 			},
 			TRASH,
 		);
@@ -355,14 +352,23 @@ test("when another note is given the name of a deleted one, the old page goes an
 		h.remove("Docs/guide.md");
 		h.move("Docs/guide-v2.md", "Docs/guide.md");
 
-		const { failedFiles } = await h.publish("Docs/guide.md");
-		if (failedFiles.length > 0)
-			assert.match(failedFiles[0].reason, new RegExp(`already used by Confluence page ${oldId}`));
-		const { orphansHandled } = await h.publish();
-		assert.deepEqual(orphansHandled?.removed, [oldId]);
+		// Only a full publish removes the old page, so until then it keeps its title.
+		const reasons = (await h.publish("Docs/guide.md")).failedFiles.map(({ reason }) => reason).join();
+		assert.match(reasons, isTitleFree ? /^$/ : new RegExp(`already used by Confluence page ${oldId}`), title);
+		assert.deepEqual((await h.publish()).orphansHandled?.removed, [oldId], title);
 
-		assert.deepEqual((await h.publish()).failedFiles, []);
-		assert.equal(h.dc.page("old" in titles ? "Guide 2026" : "guide").id, newId);
-		assert.deepEqual(Object.keys(h.plugin.settings.publishedPages), ["Docs/guide.md"]);
+		assert.deepEqual((await h.publish()).failedFiles, [], title);
+		assert.equal(h.dc.page(title).id, newId);
+		assert.deepEqual(Object.keys(h.plugin.settings.publishedPages), ["Docs/guide.md"], title);
 	}
+});
+
+test("a record whose page id is not a number trashes nothing, and is reported", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
+	await h.publish();
+	const id = `${h.pageId("Docs/b.md")}?x=1`;
+	h.plugin.settings.publishedPages["Docs/b.md"].pageId = id;
+	h.remove("Docs/b.md");
+	assert.deepEqual((await h.publish()).orphansHandled?.failed, [id]);
+	assert.deepEqual(h.dc.trashedTitles(), []);
 });

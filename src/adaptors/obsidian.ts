@@ -303,7 +303,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 			// Titles from file names need no reading, which matters in a large vault.
 			const text = this.settings.titleSource === "filename" ? "" : await this.readNote(file);
 			if (text === undefined) continue;
-			notes.push({ path, basename: file.basename, frontmatter: this.frontmatterOf(path), body: noteBody(text) });
+			notes.push({ path, frontmatter: this.frontmatterOf(path), body: noteBody(text) });
 		}
 		const paths = notes.map(({ path }) => path);
 		this.index = new PublishIndex(notes, this.settings, parentPageTitle);

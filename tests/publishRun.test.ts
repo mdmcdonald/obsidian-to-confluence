@@ -2,10 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { MockRequest } from "./support/mockDataCenter";
-import { failure, publishedPaths, shown, startPlugin } from "./support/pluginHarness";
-
-const kinds = (results: { diagnostics?: { kind: string; sourcePath: string }[] }) =>
-	(results.diagnostics ?? []).map(({ kind, sourcePath }) => `${kind}: ${sourcePath}`);
+import { failedPaths, failure, problemsOf, publishedPaths, shown, startPlugin } from "./support/pluginHarness";
+import { quietly } from "./support/quietly";
 
 // The landing note comes last, so earlier batches need its page before its own batch.
 const FOLDER = { "Docs/Sub/a.md": "A", "Docs/Sub/b.md": "B", "Docs/x/c.md": "C", "Docs/Sub/index.md": "Landing" };
@@ -43,7 +41,7 @@ test("a move that Confluence rejects is reported and tried again", async () => {
 	h.dc.intercept = (r) => (r.path.includes("/move/") ? failure(403, "Not permitted") : undefined);
 	const results = await h.publish();
 	assert.deepEqual(results.failedFiles, []);
-	assert.ok(kinds(results).includes("page-not-moved: Docs/Sub/a.md"));
+	assert.ok(problemsOf(results).includes("page-not-moved: Docs/Sub/a.md"));
 
 	h.dc.intercept = undefined;
 	await h.publish();
@@ -53,7 +51,7 @@ test("a move that Confluence rejects is reported and tried again", async () => {
 test("a Confluence that ignores moves is reported once, and unchanged notes are still skipped", async () => {
 	const h = await startPlugin(FOLDER);
 	h.dc.intercept = (r) => (r.path.includes("/move/") ? { status: 200, json: {} } : undefined);
-	assert.deepEqual(kinds(await h.publish()), ["page-not-moved: (folder structure)"]);
+	assert.deepEqual(problemsOf(await h.publish()), ["page-not-moved: (folder structure)"]);
 	assert.equal((await h.publish()).skipped, 4);
 });
 
@@ -96,7 +94,7 @@ test("a file that could not be attached is reported and tried again", async () =
 	h.dc.intercept = (r) =>
 		r.method !== "GET" && r.path.endsWith("/child/attachment") ? failure(413, "Too large") : undefined;
 	const results = await h.publish();
-	assert.deepEqual(kinds(results), ["attachment-failed: Docs/a.md"]);
+	assert.deepEqual(problemsOf(results), ["attachment-failed: Docs/a.md"]);
 
 	h.dc.intercept = undefined;
 	assert.deepEqual(publishedPaths(await h.publish()), ["Docs/a.md"]);
@@ -121,7 +119,7 @@ test("a note that cannot be converted does not hold up the others", async () => 
 		for (const path of ["Docs/Sub/README.md", "Docs/b.md"]) h.unreadable.add(path);
 		const results = await h.publish();
 		assert.deepEqual(publishedPaths(results).sort(), ["Docs/Sub/a.md", "Docs/Sub/z.md", "Docs/c.md"]);
-		assert.deepEqual(results.failedFiles.map(({ fileName }) => fileName).sort(), ["Docs/Sub/README.md", "Docs/b.md"]);
+		assert.deepEqual(failedPaths(results).sort(), ["Docs/Sub/README.md", "Docs/b.md"]);
 		for (const { reason } of results.failedFiles) assert.match(reason, /^Could not be converted\. EACCES/);
 
 		h.unreadable.delete("Docs/Sub/README.md");
@@ -187,11 +185,12 @@ test("disabling the plugin stops a publish before the next batch, and before any
 	await h.publish();
 	h.remove("Docs/gone.md");
 	for (const note of ["a", "b", "c"]) h.edit(`Docs/${note}.md`, "Changed");
-	h.dc.intercept = () => void h.plugin.onunload();
+	h.dc.intercept = (r) => (r.method === "PUT" ? void h.plugin.onunload() : undefined);
 
 	const results = await h.publish();
 
-	assert.equal(results.filesUploadResult.length, 0, "it stopped while choosing the notes");
+	assert.deepEqual(publishedPaths(results), ["Docs/a.md"], "the batch that was being written is finished");
+	assert.doesNotMatch(h.dc.page("b").body, /Changed/);
 	assert.deepEqual(h.dc.trashedTitles(), []);
 	assert.ok(shown.notices.some((notice) => notice.startsWith("Confluence publish stopped")));
 });
@@ -216,25 +215,16 @@ test("typed paths may have stray slashes and backslashes", async () => {
 	assert.deepEqual(publishedPaths(await h.publish()), ["Docs/Sub/b.md"]);
 });
 
-test("a label vocabulary without terms is reported, and labels are not filtered", async () => {
-	const h = await startPlugin(
-		{ "Docs/a.md": { frontmatter: { tags: ["radar"] } }, "Docs/b.md": "B", "terms.txt": "radar\new\n" },
-		{ labelAllowlistFile: "terms.txt" },
-	);
-	assert.deepEqual(kinds(await h.publish()), ["setting-unusable: (settings)"]);
-	assert.deepEqual([...h.dc.page("a").labels], ["radar"]);
-});
-
 test("only one publish runs at a time, and an error that ends it is shown", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
 	const { ribbonAction } = h.plugin as unknown as { ribbonAction: () => Promise<void> };
-	await h.quietly(() => Promise.all([ribbonAction(), ribbonAction()]));
+	await quietly(() => Promise.all([ribbonAction(), ribbonAction()]));
 	assert.equal(h.dc.bodyWrites(h.dc.page("a").id), 1);
 	assert.equal(shown.modals.length, 1);
 	assert.ok(shown.notices.some((notice) => /already running/.test(notice)));
 
 	await h.configure({ confluenceParentId: "999" });
-	await h.quietly(() => ribbonAction());
+	await quietly(() => ribbonAction());
 	assert.equal(shown.modals.length, 2);
 });
 
@@ -320,12 +310,9 @@ test("a full publish reports the notes that Obsidian has not indexed", async () 
 		{ excludeGlobs: ["drafts/"] },
 	);
 	for (const path of ["Docs/b.md", "Docs/drafts/c.md"]) h.unindexed.add(path);
-	const { failedFiles } = await h.publish();
-	assert.deepEqual(
-		failedFiles.map(({ fileName }) => fileName),
-		["Docs/b.md"],
-	);
-	assert.match(failedFiles[0].reason, /not indexed this note yet/);
+	const results = await h.publish();
+	assert.deepEqual(failedPaths(results), ["Docs/b.md"]);
+	assert.match(results.failedFiles[0].reason, /not indexed this note yet/);
 });
 
 test("a pinned landing page stays where it is when its note cannot be converted", async () => {

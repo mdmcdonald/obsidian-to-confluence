@@ -69,12 +69,6 @@ test("each page is found by id, else by title, else it is new", async () => {
 	assert.deepEqual(lookups.sort(), ["#1", "B", "C"], "nothing is looked up twice, and the root not at all");
 });
 
-test("a page that has gone from Confluence is made again", async () => {
-	const { context } = space([]);
-	const { tree } = await checkPages(root(page("a.md", "A", [], { pageId: "1" })), context);
-	assert.deepEqual(outcome(tree), { A: "new" });
-});
-
 test("a folder's landing note is refused by name, with the notes below it", async () => {
 	const { context } = space([outside("9", "Radar")]);
 	const { refused } = await checkPages(root(page("radar/index.md", "Radar", [page("radar/x.md", "X")])), context);

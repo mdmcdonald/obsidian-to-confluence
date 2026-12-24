@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { LinkResolver, type VaultLinks } from "../src/linkResolver";
 import { MetadataPanels, readableValue } from "../src/metadataPanel";
+import { noteName } from "../src/paths";
 import { DEFAULT_PANEL_PROPERTIES, parsePropertyLines } from "../src/propertyLists";
 import { PublishIndex } from "../src/publishIndex";
 import { DEFAULT_SETTINGS } from "../src/settings";
@@ -16,13 +17,10 @@ type Frontmatter = Record<string, unknown>;
 function panelOf(notes: Record<string, Frontmatter>, properties = DEFAULT_PANEL_PROPERTIES) {
 	const all = Object.keys(notes);
 	const paths = all.filter((path) => !path.startsWith("drafts/"));
-	const basename = (path: string) => (path.split("/").pop() ?? "").replace(/\.md$/, "");
-	const index = new PublishIndex(
-		paths.map((path) => ({ path, basename: basename(path), frontmatter: notes[path], body: "" })),
-		DEFAULT_SETTINGS,
-	);
+	const sources = paths.map((path) => ({ path, frontmatter: notes[path], body: "" }));
+	const index = new PublishIndex(sources, DEFAULT_SETTINGS);
 	const vault: VaultLinks = {
-		targetOf: (link) => all.find((path) => basename(path) === link || path === link || path === `${link}.md`),
+		targetOf: (link) => all.find((path) => noteName(path) === link || path === link || path === `${link}.md`),
 		kindOf: () => undefined,
 		isExcluded: () => false,
 		headingsOf: () => undefined,

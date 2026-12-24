@@ -63,7 +63,7 @@ export function render(markdown: string, options?: StorageFormatOptions): Render
 }
 
 /** Confluence refuses a page that is not well-formed XML. */
-export function assertWellFormed(xml: string): void {
+function assertWellFormed(xml: string): void {
 	const open: string[] = [];
 	const token = /<!\[CDATA\[[\s\S]*?\]\]>|<(\/?)([\w:-]+)((?:\s+[\w:-]+="[^"<]*")*)\s*(\/?)>|[^<]+|</g;
 	for (const [whole, slash, name, , selfClosing] of xml.matchAll(token)) {

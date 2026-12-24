@@ -99,7 +99,7 @@ test("unchanged notes follow when their folder gets another page", async () => {
 		h.remove("Docs/Sub/README.md");
 		h.move("Docs/Sub/overview.md", "Docs/Sub/README.md");
 		await h.publish();
-		if (onDeletedNote === "report") old.trashed = true; // as the message tells the author to
+		if (onDeletedNote === "report") h.dc.trash(old); // as the message tells the author to
 		await h.publish();
 		assert.match(h.dc.page("Sub").body, /New/);
 		assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"]);

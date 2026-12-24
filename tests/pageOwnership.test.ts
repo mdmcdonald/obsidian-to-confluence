@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { failure, MockDataCenter, publishedPaths, startPlugin } from "./support/pluginHarness";
+import { failedPaths, failure, MockDataCenter, problemsOf, publishedPaths, startPlugin } from "./support/pluginHarness";
 import { setTransport } from "./support/obsidianStub";
 
 test("a new note under a renamed note's old name gets a page of its own", async () => {
@@ -26,10 +26,7 @@ test("a copied note does not overwrite the original's page", async () => {
 	h.write("Docs/Note 1.md", { frontmatter: { "connie-page-id": h.pageId("Docs/Note.md") }, body: "Copy" });
 
 	const results = await h.publish();
-	assert.deepEqual(
-		results.failedFiles.map(({ fileName }) => fileName),
-		["Docs/Note 1.md"],
-	);
+	assert.deepEqual(failedPaths(results), ["Docs/Note 1.md"]);
 	assert.match(results.failedFiles[0].reason, /belongs to "Docs\/Note\.md"/);
 	assert.match(h.dc.page("Note").body, /Original/);
 
@@ -52,7 +49,7 @@ test("two notes that swap names are told how to get out of it", async () => {
 test("a page deleted in Confluence is made again, without failing the rest of the batch", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/c.md": "C" });
 	await h.publish();
-	h.dc.page("b").trashed = true;
+	h.dc.trash(h.dc.page("b"));
 	const results = await h.publish(undefined, true);
 	assert.deepEqual(results.failedFiles, []);
 	assert.match(h.dc.page("b").body, /B/);
@@ -89,10 +86,7 @@ test("a note with unreadable properties is reported, and neither published nor a
 
 	assert.deepEqual(publishedPaths(results), ["Docs/a.md"]);
 	assert.deepEqual(results.failedFiles, []);
-	assert.deepEqual(
-		results.diagnostics?.map(({ kind, sourcePath }) => [kind, sourcePath]),
-		[["note-unreadable", "Docs/b.md"]],
-	);
+	assert.deepEqual(problemsOf(results), ["note-unreadable: Docs/b.md"]);
 	assert.doesNotMatch(h.dc.page("b").body, /Private/, "its page is left as it was");
 });
 
@@ -376,18 +370,18 @@ test("a blog post as landing note does not hold up its folder, and links to it a
 	);
 	const post = h.dc.addPage({ id: "77", type: "blogpost", title: "README", body: "January", parent: null });
 
-	const { failedFiles, diagnostics } = await h.publish();
+	const results = await h.publish();
 
-	assert.deepEqual(failedFiles, []);
+	assert.deepEqual(results.failedFiles, []);
 	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "G", "a"]);
 	assert.match(h.dc.page("G").body, /ac:name="pagetree"/);
 	assert.deepEqual([post.body, post.version, post.trashed, h.pageId("Docs/G/README.md")], ["January", 1, false, "77"]);
 	assert.ok(h.dc.titles().includes("news"), "the title is free for the note that is published");
-	assert.deepEqual(diagnostics?.map(({ kind, sourcePath }) => `${kind} ${sourcePath}`).sort(), [
-		"ambiguous-stem-resolved Docs/G/a.md",
-		"note-not-a-page Docs/G/README.md",
-		"note-not-a-page Docs/news.md",
-		"target-not-published Docs/G/a.md",
+	assert.deepEqual(problemsOf(results).sort(), [
+		"ambiguous-stem-resolved: Docs/G/a.md",
+		"note-not-a-page: Docs/G/README.md",
+		"note-not-a-page: Docs/news.md",
+		"target-not-published: Docs/G/a.md",
 	]);
 	assert.match((await h.dryRun()).report, /blogpost/);
 });
@@ -447,4 +441,32 @@ test("notes and folders whose titles differ only in case get different titles", 
 	assert.deepEqual((await h.publish()).failedFiles, []);
 	assert.match(h.dc.page("radar").body, /The note/);
 	assert.equal(new Set(h.dc.titles().map((title) => title.toLowerCase())).size, 6);
+});
+
+test("a note whose page cannot be looked up does not get a second page", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
+	await h.publish();
+	const id = h.pageId("Docs/b.md");
+	h.setFrontmatter("Docs/b.md", (fm) => (fm["connie-title"] = "Better"));
+	h.dc.intercept = (r) => (r.method === "GET" && r.path === `/api/content/${id}` ? failure(500, "down") : undefined);
+	const { failedFiles } = await h.publish();
+	assert.match(failedFiles[0].reason, /Could not look up its page in Confluence\. HTTP 500/);
+	assert.deepEqual(h.dc.titles(), ["Home", "a", "b"]);
+	assert.equal(h.pageId("Docs/b.md"), id);
+});
+
+test("a linked file that has not changed is not sent again", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "[script](run.py)", "Docs/run.py": "print(1)", "Docs/b.md": "B" },
+		{ attachLinkedFiles: true },
+	);
+	const uploads = () => h.dc.requests.filter((r) => r.method !== "GET" && r.path.includes("/child/attachment")).length;
+	await h.publish();
+	assert.equal(uploads(), 1);
+	h.edit("Docs/a.md", "Again: [script](run.py)");
+	await h.publish();
+	assert.equal(uploads(), 0);
+	h.write("Docs/run.py", "print(2)");
+	await h.publish(undefined, true);
+	assert.ok(uploads() > 0);
 });

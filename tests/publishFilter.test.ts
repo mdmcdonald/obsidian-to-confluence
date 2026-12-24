@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import {
 	compileExcludes,
 	excludeFileFormat,
-	globToRegExpSource,
 	matchesExclusion,
 	parseExcludeFile,
 	publishStatus,
@@ -84,9 +83,8 @@ test("regex metacharacters in a pattern are literal", () => {
 	const p = compileExcludes(["notes (old)/**"]).excludes;
 	assert.equal(p("notes (old)/x.md"), true);
 	assert.equal(p("notes old/x.md"), false);
-	// The source is anchored, so a pattern never matches a longer sibling name.
-	assert.match(globToRegExpSource("a"), /^\^/);
-	assert.match(globToRegExpSource("a"), /\$$/);
+	const { excludes } = compileExcludes(["a"]);
+	assert.deepEqual(["a", "ab", "ba"].map(excludes), [true, false, false], "nor does it match a longer name");
 });
 
 test("patterns are relative to the publish folder, not the vault root", () => {
@@ -229,12 +227,4 @@ test("the parse format is chosen from the file extension", () => {
 	assert.equal(excludeFileFormat("a/b/exclusions.YML"), "yaml");
 	assert.equal(excludeFileFormat("a/b/exclusions.txt"), "text");
 	assert.equal(excludeFileFormat("a/b/exclusions"), "text");
-});
-
-test("inline globs and file globs compose into one predicate", () => {
-	const patterns = ["_drafts/**", ...parseExcludeFile("exclude:\n  - '**/*.canvas'", "yaml")];
-	const p = compileExcludes(patterns).excludes;
-	assert.equal(p("_drafts/x.md"), true);
-	assert.equal(p("a/b/board.canvas"), true);
-	assert.equal(p("a/b/note.md"), false);
 });

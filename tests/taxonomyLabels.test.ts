@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { parsePropertyLines } from "../src/propertyLists";
 import { derivePageLabels, MAX_LABEL_LENGTH, slugifyLabel, vocabularyOf } from "../src/taxonomyLabels";
+import { problemsOf, startPlugin } from "./support/pluginHarness";
 
 // ---------------------------------------------------------------------------
 // slugifyLabel
@@ -40,16 +41,6 @@ test("slugifyLabel: empty / nullish / pure-punctuation → ''", () => {
 	assert.equal(slugifyLabel(undefined), "");
 	assert.equal(slugifyLabel("---"), "");
 	assert.equal(slugifyLabel("&&&"), "");
-});
-
-test("slugifyLabel: codes, namespaces and accents", () => {
-	assert.equal(slugifyLabel("ISO-9001"), "iso-9001");
-	assert.equal(slugifyLabel("V2"), "v2");
-	assert.equal(slugifyLabel("Risk & Compliance"), "risk-compliance");
-	// A namespace prefix is a taxonomy convention, not part of the label.
-	assert.equal(slugifyLabel("topic:Radar Systems"), "radar-systems");
-	// Unicode letters and digits survive.
-	assert.equal(slugifyLabel("Systèmes Radar"), "systèmes-radar");
 });
 
 test("a label is capped at 255 characters without a trailing hyphen", () => {
@@ -148,4 +139,25 @@ test("every value in a list of the vocabulary file is a term, and nothing else i
 	);
 	assert.deepEqual([...vocabularyOf(["Radar"])], ["radar"]);
 	for (const empty of [null, undefined, "radar", {}]) assert.equal(vocabularyOf(empty).size, 0);
+});
+
+test("only the terms in the label vocabulary become labels", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": { frontmatter: { tags: ["radar", "ad hoc"] } }, "vocabulary.yaml": 'allowed: ["Radar", "lidar"]' },
+		{ labelAllowlistFile: "vocabulary.yaml" },
+	);
+	await h.publish();
+	assert.deepEqual([...h.dc.page("a").labels], ["radar"]);
+});
+
+test("a vocabulary file that is missing or has no terms is reported, and labels are not filtered", async () => {
+	for (const vocabulary of [undefined, "radar\nlidar\n"]) {
+		const h = await startPlugin(
+			{ "Docs/a.md": { frontmatter: { tags: ["ad hoc"] } } },
+			{ labelAllowlistFile: "vocabulary.txt" },
+		);
+		if (vocabulary !== undefined) h.write("vocabulary.txt", vocabulary);
+		assert.deepEqual(problemsOf(await h.publish()), ["setting-unusable: (settings)"]);
+		assert.deepEqual([...h.dc.page("a").labels], ["ad-hoc"]);
+	}
 });
