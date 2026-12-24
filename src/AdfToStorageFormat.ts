@@ -141,7 +141,10 @@ function convertText(node: AdfNode, context: PageContext): string {
 	const text: string = node.text ?? "";
 	const marks: AdfNode[] = (node.marks ?? []).filter((mark: AdfNode) => mark && !isFileNameLink(mark, text));
 	const mark = isCode(node) ? undefined : decodeMark(text);
-	if (!mark || mark.code !== undefined) return applyMarks(marks, convertPlainText(text));
+	if (!mark || mark.code !== undefined) {
+		const html = convertPlainText(text);
+		return html && applyMarks(marks, html);
+	}
 	// Neither a page link nor a macro can be in another link.
 	return applyMarks(
 		marks.filter(({ type }) => type !== "link"),

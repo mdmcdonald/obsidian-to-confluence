@@ -4,7 +4,7 @@
  */
 import { parseMarkdownToADF } from "@markdown-confluence/lib/dist/MdToADF.js";
 import { missingText } from "./missingText";
-import { decodeBlock, decodeMark, NESTED_BLOCK_LANGUAGE, splitAtMarks, type PageImage } from "./sentinels";
+import { decodeBlock, decodeMark, NESTED_BLOCK_LANGUAGE, readable, splitAtMarks, type PageImage } from "./sentinels";
 import { errorText } from "./text";
 
 /** A note that cannot be read, or that the library cannot make a page of. */
@@ -26,33 +26,55 @@ export interface AdfNode {
 	type?: string;
 	text?: string;
 	attrs?: object;
+	marks?: AdfMark[];
 	content?: (AdfNode | undefined)[];
+}
+
+interface AdfMark {
+	type?: string;
+	attrs?: { href?: unknown };
 }
 
 /**
  * Complete a page in place.
  *
  * @param markdown what the page was parsed from.
- * @returns the pieces of text that are missing from the page.
+ * @param report is called for each piece of text that is missing from the page, and
+ *   for the text of each link that leads nowhere.
  */
-export function completePage(page: AdfNode, markdown: string, confluenceBaseUrl: string): string[] {
-	const missing = missingText(markdown, page);
+export function completePage(
+	page: AdfNode,
+	markdown: string,
+	confluenceBaseUrl: string,
+	report: (kind: "content-dropped" | "address-not-supported", text: string) => void,
+): void {
+	for (const text of missingText(markdown, page)) report("content-dropped", text);
 	const complete = (node: AdfNode): void => {
 		node.content = node.content?.flatMap((child): AdfNode[] => {
 			if (!child) return [];
-			if (child.text !== undefined) return withImages(child, child.text);
+			if (child.text !== undefined) {
+				if (child.marks?.some(isDeadLink)) {
+					report("address-not-supported", readable(child.text));
+					child.marks = child.marks.filter((mark) => !isDeadLink(mark));
+				}
+				return withImages(child, child.text);
+			}
 			const nested = nestedMarkdown(child);
 			if (nested === undefined) {
 				complete(child);
 				return [child];
 			}
 			const blocks: AdfNode = parseMarkdownToADF(nested, confluenceBaseUrl);
-			missing.push(...completePage(blocks, nested, confluenceBaseUrl));
+			completePage(blocks, nested, confluenceBaseUrl, report);
 			return (blocks.content ?? []).filter((block) => block !== undefined);
 		});
 	};
 	complete(page);
-	return missing;
+}
+
+/** The library writes "#" for an address that Confluence Cloud does not allow, such as `obsidian://`. */
+function isDeadLink({ type, attrs }: AdfMark): boolean {
+	return type === "link" && attrs?.href === "#";
 }
 
 /** The text of every code block on a page. */

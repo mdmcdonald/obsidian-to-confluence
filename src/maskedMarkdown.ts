@@ -88,13 +88,25 @@ function codeRanges(markdown: string): CodeRange[] {
 
 /** Leave out the lines that are only indented because they belong to a formula. */
 function outsideMaths(indented: TextRange[], markdown: string, code: readonly TextRange[]): TextRange[] {
-	if (indented.length === 0 || !markdown.includes("$$")) return indented;
+	if (indented.length === 0) return indented;
+	const maths = mathsBetween(code, markdown);
+	return indented.filter((block) => !maths.some(({ start, end }) => start < block.start && block.start < end));
+}
+
+/** Where the maths on lines of its own is. It cannot contain code. */
+function mathsBetween(code: readonly TextRange[], markdown: string): TextRange[] {
+	if (!markdown.includes("$$")) return [];
 	let text = markdown;
 	for (const { start, end } of code) {
 		text = text.slice(0, start) + "\uE000".repeat(end - start) + text.slice(end);
 	}
-	const maths = blockMathsRanges(text);
-	return indented.filter((block) => !maths.some(({ start, end }) => start < block.start && block.start < end));
+	return blockMathsRanges(text);
+}
+
+/** Where the code is, and the maths on lines of its own, in order. */
+export function literalRanges(markdown: string): TextRange[] {
+	const code = codeRanges(markdown);
+	return [...code, ...mathsBetween(code, markdown)].sort((a, b) => a.start - b.start);
 }
 
 /** Code spans in one paragraph, by CommonMark's rules: a backslash only escapes the opening backtick. */

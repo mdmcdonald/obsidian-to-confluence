@@ -4,7 +4,7 @@
  * macro and the label pages.
  */
 import type { ObsidianPluginSettings } from "./settings";
-import { stringList, stripQuotes } from "./text";
+import { stringList, stripQuotes, withoutNamespace } from "./text";
 
 /** The frontmatter fields that can become labels, in the order their labels come. */
 export const LABEL_FIELDS = ["tags", "subject", "type", "domain", "status", "lifecycle_phase"] as const;
@@ -32,8 +32,7 @@ export const MAX_LABEL_LENGTH = 255;
  * usable remains (caller drops empties).
  */
 export function slugifyLabel(value: unknown): string {
-	return stripQuotes(String(value ?? ""))
-		.replace(/^[a-z][a-z0-9]*:/i, "") // strip leading namespace prefix
+	return withoutNamespace(stripQuotes(String(value ?? "")))
 		.toLowerCase()
 		.replace(/[^\p{L}\p{N}]+/gu, "-") // any run of non-alnum → single hyphen
 		.replace(/^-+|-+$/g, "") // trim leading/trailing hyphens

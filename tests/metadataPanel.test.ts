@@ -55,6 +55,12 @@ test("terms are shown as readable text, in a fixed order", () => {
 		"Subject: signal processing; risk reward",
 	]);
 	assert.equal(humaniseTerm("https://example.com/a-b_c"), "https://example.com/a-b_c");
+	assert.equal(humaniseTerm("Radar: an overview"), "Radar: an overview");
+});
+
+test("a term that is a link is shown by its text", () => {
+	const { rows } = panelOf({ "r/a.md": { domain: ["[[signal-processing]]", "[[x|Radar]]"] } });
+	assert.deepEqual(rows, ["Domain: signal processing; Radar"]);
 });
 
 test("a relationship links by file name, then by graph id", () => {

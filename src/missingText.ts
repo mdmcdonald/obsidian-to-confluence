@@ -3,7 +3,7 @@
  * list item, and all that is in it, when the item holds something Confluence Cloud
  * does not allow there, such as a table or a heading, and does not say so.
  */
-import { visibleText } from "./markdownBlocks";
+import { visibleText, withoutAddresses } from "./markdownBlocks";
 import { decodeBlock, NESTED_BLOCK_LANGUAGE, readable } from "./sentinels";
 import { decodeAddress } from "./text";
 
@@ -11,10 +11,11 @@ interface AdfNode {
 	type?: string;
 	text?: string;
 	attrs?: { url?: string };
+	marks?: { attrs?: { href?: unknown } }[];
 	content?: (AdfNode | undefined)[];
 }
 
-/** The text of each paragraph, heading, table cell and code block of the page. */
+/** The text of each paragraph, heading, table cell and code block of the page, without addresses. */
 function textBlocks(node: AdfNode | undefined): string[] {
 	const children = node?.content ?? [];
 	const isTextBlock = children.some((child) => child?.text !== undefined);
@@ -22,18 +23,17 @@ function textBlocks(node: AdfNode | undefined): string[] {
 }
 
 function textOf(node: AdfNode | undefined): string {
-	if (node?.text !== undefined) return node.text;
-	// The library shows an address as a card. That, or a line break, separates two words.
-	return node?.type === "inlineCard" ? ` ${node.attrs?.url} ` : " ";
+	if (node?.text === undefined) return node?.type === "inlineCard" ? withoutAddresses(node.attrs?.url ?? "") : "";
+	const { text, marks = [] } = node;
+	const rest = withoutAddresses(text);
+	// The library shows "%20" in an address as the space that it stands for.
+	const isWholeAddress = rest !== text && marks.some(({ attrs }) => decodeAddress(String(attrs?.href)).endsWith(text));
+	return isWholeAddress ? "" : rest;
 }
 
-/** Letters and digits only: spacing, punctuation and task boxes change on the way, and so do addresses. */
+/** Letters and digits only: spacing, punctuation and task boxes change on the way. */
 function essence(text: string): string {
-	return text
-		.replace(/(?:%[\dA-F]{2})+/gi, decodeAddress)
-		.replace(/\[[ xX*]\]/g, "")
-		.replace(/https?:\/\/[^\s|<]+/g, "")
-		.replace(/[^\p{L}\p{N}]+/gu, "");
+	return text.replace(/\[[ xX*]\]/g, "").replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
 /** How many blocks, from `from` on, make up a text. A table row is several, and so is a paragraph with an image. */
@@ -62,7 +62,7 @@ export function missingText(markdown: string, page: AdfNode): string[] {
 		.map(essence)
 		.filter((text) => text !== "");
 	const pieces = visibleText(markdown)
-		.map((text) => ({ text, wanted: essence(text) }))
+		.map((text) => ({ text, wanted: essence(withoutAddresses(text)) }))
 		// `[[mention:...]]` is shown as a name.
 		.filter(({ text, wanted }) => wanted !== "" && !text.includes("[[mention:"));
 

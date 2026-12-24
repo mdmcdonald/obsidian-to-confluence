@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { firstHeading, outermostQuotes, visibleText } from "../src/markdownBlocks";
 import { MaskedMarkdown } from "../src/maskedMarkdown";
+import { ADDRESS_END } from "../src/sentinels";
 
 test("the first heading is the first one a reader sees as such", () => {
 	const first = (...lines: string[]) => firstHeading(lines.join("\n"));
@@ -18,8 +19,8 @@ test("the first heading is the first one a reader sees as such", () => {
 
 test("only the outermost quotes are found, and none in code or a table", () => {
 	assert.deepEqual(outermostQuotes("a\n\n> b\n> > c\n\n- > d\n"), [
-		{ start: 2, end: 4, listIndent: 0 },
-		{ start: 5, end: 6, listIndent: 2 },
+		{ start: 2, end: 4, listIndent: 0, isBelowMarker: false },
+		{ start: 5, end: 6, listIndent: 2, isBelowMarker: false },
 	]);
 	assert.deepEqual(outermostQuotes("```\n> a\n```\n\n| b |\n|---|\n| > 3 |"), []);
 });
@@ -39,8 +40,14 @@ test("code is hidden, and comes back unchanged", () => {
 });
 
 test("the text of a note is what a reader sees, block by block", () => {
-	assert.deepEqual(
-		visibleText("# T\n\na **b** `c`\nd\n\n- [e](x.md)\n\n```\nf\n```\n\n| g | h |\n|---|---|\n| i | |"),
-		["T", "a b c d", "e", "f\n", "| g | h |", "|---|---|", "| i | |"],
-	);
+	const textOf = (markdown: string) => visibleText(markdown).map((text) => text.split(ADDRESS_END).join(""));
+	assert.deepEqual(textOf("# T\n\na **b** `c`\nd\n\n- [e](x.md)\n\n```\nf\n```\n\n| g | h |\n|---|---|\n| i | |"), [
+		"T",
+		"a b c d",
+		"e",
+		"f\n",
+		"| g | h |",
+		"|---|---|",
+		"| i | |",
+	]);
 });

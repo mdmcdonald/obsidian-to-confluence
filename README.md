@@ -153,6 +153,7 @@ The plugin never overwrites these pages. It reports the note instead:
 |---|---|
 | Headings, lists, tables, quotes, code, rules, bold, italic, strike-through | The same. A numbered list always starts at 1. |
 | `[[Note]]`, `[[Note#Heading]]`, `[text](note.md)`, `[text][name]` | A link to the page or its heading. A link to a note that is not published becomes plain text, and is reported. |
+| `[text](https://example.com)` | The same. A link that only works on your computer, such as `obsidian://` or `file://`, becomes plain text, and is reported. |
 | `![[image.png\|300]]` | An attached image, 300 pixels wide. |
 | `![[Note]]` | A link to the page. The text is not embedded. |
 | Callouts | An info, note, tip or warning macro. A callout that folds becomes an Expand macro. |
@@ -160,7 +161,7 @@ The plugin never overwrites these pages. It reports the note instead:
 | `$x^2$` and `$$x^2$$` | A LaTeX macro, or code. |
 | `==highlight==`, and simple tags such as `<br>`, `<sub>` and `<b>` | The same. Other HTML is shown as text. |
 | Task lists | A list with 🔲 and ✅. The boxes cannot be ticked. |
-| `%% comments %%` and `<!-- comments -->` | Not published. |
+| `%% comments %%` and `<!-- comments -->` | Not published. A comment that never ends hides the rest of the note, list item or quote, as in Obsidian, and is reported. |
 | Footnotes | Not supported. The marks and the notes appear as text. |
 | Frontmatter | A Page Properties table, if **Metadata panel** is on. |
 

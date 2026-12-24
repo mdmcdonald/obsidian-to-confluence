@@ -409,9 +409,9 @@ export default class ObsidianAdaptor implements NoteLoader {
 			if (invalid) throw invalid;
 			// StructuredPublisher moves pages itself, so an update need not name a parent.
 			page.dontChangeParentPageId = true;
-			for (const text of completePage(page.contents, file.contents, this.settings.confluenceBaseUrl)) {
-				this.recordDiagnostic(makeDiagnostic("content-dropped", path, excerpt(text)));
-			}
+			completePage(page.contents, file.contents, this.settings.confluenceBaseUrl, (kind, text) =>
+				this.recordDiagnostic(makeDiagnostic(kind, path, excerpt(text))),
+			);
 			return page;
 		} catch (error) {
 			throw new NoteNotConverted(path, error);

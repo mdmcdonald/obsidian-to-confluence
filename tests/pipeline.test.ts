@@ -134,7 +134,50 @@ test("a link in a comment is not reported", () => {
 	assert.equal(pageOf("keep %%[[Secret]] <!-- ![[gone.png]] -->%% end"), "<p>keep  end</p>");
 });
 
-test("a percent sign in code does not start or end a comment", () => {
+test("a comment ends at its end, whatever code starts in it", () => {
+	assert.equal(pageOf("%%\nAsk about the `config\n%%\nThe `x` option"), "<p>The <code>x</code> option</p>");
+	assert.equal(pageOf("a %%use ` here%% b `code` c"), "<p>a  b <code>code</code> c</p>");
+	assert.equal(pageOf("<!--\n```\nsecret\n-->\nafter"), "<p>after</p>");
+	assert.equal(pageOf("%%\n```\nsecret\n``` %%\nafter `x`"), "<p>after <code>x</code></p>");
+	assert.equal(pageOf("%%\nprice $$\n%%\na\n\n$$\nx\n$$"), `<p>a</p>${mathsBlock("x")}`);
+});
+
+test("a comment without an end hides the rest of what it is in, as in Obsidian, and is reported", () => {
+	const open = (markdown: string, page: string, comment: string) =>
+		assert.deepEqual(render(markdown), { page, problems: [`comment-not-closed: ${comment}`], lost: [] });
+	open("a\n\n%%\nsecret\n\n# more", "<p>a</p>", "%% secret # more");
+	open("a\n\n<!-- secret\n\nmore", "<p>a</p>", "<!-- secret more");
+	open("> a\n> %%\n> secret\n\nafter", "<blockquote><p>a</p></blockquote><p>after</p>", "%% > secret");
+	open("- %%todo\n- b\n\n%%\nx\n%%\nend", "<ul><li></li><li><p>b</p></li></ul><p>end</p>", "%%todo");
+});
+
+test("one percent sign too many does not turn the other comments inside out", () => {
+	assert.equal(pageOf("At 100%% now\n\nPublic\n\n%%\nsecret\n%%\n\nend"), "<p>At 100%% now</p><p>Public</p><p>end</p>");
+});
+
+test("what only the editor shows as a comment is not published either", () => {
+	assert.equal(pageOf("Text %%todo\n\nabout the price%% end"), "<p>Text  end</p>");
+	assert.equal(pageOf("- item\n  %%\n- secret\n  %%\n- next"), "<ul><li><p>item</p></li><li><p>next</p></li></ul>");
+	assert.equal(pageOf("- item <!-- a\n- secret\n--> b"), "<ul><li><p>item  b</p></li></ul>");
+});
+
+test("what follows a comment is read as if the comment was not there", () => {
+	assert.equal(pageOf("%%\n`x\n%%\n`%%a%%` b %%c%%"), "<p><code>%%a%%</code> b</p>");
+	assert.match(pageOf("%%\n- x\n%%\n\n    %%a%%"), /CDATA\[%%a%%\]/);
+	assert.equal(pageOf("- %%\n  - x\n\n  %%\n\n    %%y\n    %%\n- b"), "<ul><li></li><li><p>b</p></li></ul>");
+	const nested = ["- a", "\t1. b", "", "\t\t%%x", "", "\t\t- y", "\t\t%%", "", "\t2. c", "", "\t\t%%z", "\t\t%%"];
+	const page = "<ul><li><p>a</p><ol><li><p>b</p></li><li><p>c</p></li></ol></li></ul>";
+	assert.equal(pageOf(nested.join("\n")), page);
+	assert.equal(pageOf(nested.map((line) => `> ${line}`).join("\n")), `<blockquote>${page}</blockquote>`);
+});
+
+test("bold text stays bold when a comment ends it", () => {
+	assert.equal(pageOf("**Decision %%pending%%** x"), "<p><strong>Decision</strong> x</p>");
+	assert.equal(pageOf("x %%a%%**bold** y"), "<p>x <strong>bold</strong> y</p>");
+});
+
+test("a percent sign in code or maths does not start or end a comment", () => {
+	assert.equal(pageOf("$$\n%% tex\ny\n$$\n\nend"), `${mathsBlock("%% tex\ny")}<p>end</p>`);
 	assert.equal(
 		pageOf("100%% sure\n\n```mermaid\n%% theme\n```\n\nend"),
 		`<p>100%% sure</p>${code("%% theme")}<p>end</p>`,
@@ -165,6 +208,18 @@ test("a quote can be indented, in a list and outside one", () => {
 	assert.equal(pageOf("- x\n\n     > a\n     >   > b"), `<ul><li><p>x</p>${quotes}</li></ul>`);
 	assert.equal(pageOf("  > a\n  >\n  >   - b"), "<blockquote><p>a</p><ul><li><p>b</p></li></ul></blockquote>");
 	assert.equal(pageOf(">  >  >  >  > x"), `${"<blockquote>".repeat(5)}<p>x</p>${"</blockquote>".repeat(5)}`);
+});
+
+test("a quote can start on the line below its list marker", () => {
+	assert.equal(
+		pageOf("- \n\t> [!note] T\n\t> body\n- b"),
+		`<ul><li>${macro("note", "T", "<p>body</p>")}</li><li><p>b</p></li></ul>`,
+	);
+	assert.equal(
+		pageOf("1.\n\t> quote\n\n\tmore\n2. b"),
+		"<ol><li><blockquote><p>quote</p></blockquote><p>more</p></li><li><p>b</p></li></ol>",
+	);
+	assert.equal(pageOf("- \n> quote"), "<ul><li></li></ul><blockquote><p>quote</p></blockquote>");
 });
 
 test("a callout becomes the closest macro, with its title", () => {
@@ -273,11 +328,64 @@ test("a link can have its address on another line", () => {
 	});
 });
 
+test("a link in a table or a heading of a list can have its address on another line", () => {
+	assert.equal(
+		pageOf("| a |\n|---|\n| [docs][d], [d] |\n\n[d]: https://example.com/d"),
+		table(["a"], ['<a href="https://example.com/d">docs</a>, <a href="https://example.com/d">d</a>']),
+	);
+	assert.equal(
+		pageOf("- # [RFC 1]\n\n[RFC 1]: https://example.com/1 'title'"),
+		'<ul><li><h1><a href="https://example.com/1">RFC 1</a></h1></li></ul>',
+	);
+	assert.equal(
+		pageOf("[`npm`] [x][`y`]\n\n[`npm`]: https://example.com/n\n[`y`]: https://example.com/y"),
+		'<p><a href="https://example.com/n"><code>npm</code></a> <a href="https://example.com/y">x</a></p>',
+	);
+});
+
+test("an address ends before the code, link or image that touches it", () => {
+	const to = (address: string, href = address) => `<a href="${href}">${address}</a>`;
+	assert.equal(
+		pageOf("github.com/org/`repo` www.example.com/`a` ftp://example.com/`b` HTTPS://example.com/`c`"),
+		`<p>${to("github.com/org/", "http://github.com/org/")}<code>repo</code> ` +
+			`${to("www.example.com/", "http://www.example.com/")}<code>a</code> ` +
+			`${to("ftp://example.com/")}<code>b</code> ${to("HTTPS://example.com/")}<code>c</code></p>`,
+	);
+	assert.equal(
+		pageOf("**https://example.com/a**`x` https://example.com/[[Page]] v1.2`x`"),
+		`<p>${to("https://example.com/a")}<code>x</code> ` +
+			`${to("https://example.com/")}${link("Page")} v1.2<code>x</code></p>`,
+	);
+	assert.equal(
+		pageOf("~~https://example.com/a[[Page]]~~ **https://example.com.**`x`"),
+		`<p>${to("https://example.com/a")}<span style="text-decoration: line-through;">${link("Page")}</span> ` +
+			`${to("https://example.com")}<strong>.</strong><code>x</code></p>`,
+	);
+	assert.match(pageOf("|a|\n|---|\n|https://example.com/a`x`|"), /example\.com\/a<\/a><code>x<\/code><\/p><\/td>/);
+	assert.equal(pageOf("[a](https://example.com/`x`)"), '<p><a href="https://example.com/x">a</a></p>');
+});
+
+test("a link whose address does not work in Confluence becomes text, and is reported", () => {
+	const dead = (markdown: string, page: string, address: string) =>
+		assert.deepEqual(render(markdown), { page, problems: [`address-not-supported: ${address}`], lost: [] });
+	dead("see [a](obsidian://open?vault=x)", "<p>see a</p>", "a");
+	dead("| <zotero://x> |\n|---|", table(["zotero://x"]), "zotero://x");
+	dead("[w](file:///C:/x.txt)", "<p>w</p>", "file:///C:/x.txt");
+	assert.equal(pageOf("see //files.example.com/share now"), "<p>see //files.example.com/share now</p>");
+	assert.equal(
+		pageOf("[a](tel:123) [b](//example.com/x)"),
+		'<p><a href="tel:123">a</a> <a href="//example.com/x">b</a></p>',
+	);
+});
+
 test("a link to a heading uses the heading's text, however the link writes it", () => {
 	assert.equal(pageOf("[[Page#Intro]]"), `<p>${link("Page", "Page > Intro", "Intro")}</p>`);
 	assert.equal(pageOf("[[Page#Chapter#Intro|i]]"), `<p>${link("Page", "i", "Intro")}</p>`);
 	assert.equal(pageOf("[r](Page.md#degraded-mode-rules)"), `<p>${link("Page", "r", "Degraded-moderules")}</p>`);
 	assert.equal(pageOf("[u](Page.md#Use%20of%20code)"), `<p>${link("Page", "u", "Useofcode")}</p>`);
+	assert.equal(pageOf("`x` [[Page#Use of `code`|u]]"), `<p><code>x</code> ${link("Page", "u", "Useofcode")}</p>`);
+	assert.deepEqual(render("`x` [[Page#Intro `y`|i]]").problems, ["heading-not-found: Intro `y`"]);
+	assert.equal(pageOf("[[#Local `Heading`|l]]"), pageOf("[[#Local Heading|l]]"));
 	assert.equal(
 		pageOf("[[Other#C++|c]] [c](Other.md#c)"),
 		`<p>${link("Other", "c", "C++")} ${link("Other", "c", "C")}</p>`,
@@ -301,6 +409,13 @@ test("a link that cannot be kept is reported, and its text is published", () => 
 	}
 });
 
+test("a Markdown link can have a title in brackets, or one with quotes in it", () => {
+	assert.equal(
+		pageOf('[a](Page.md (title)) [b](Page.md "say \\"hi\\"")'),
+		`<p>${link("Page", "a")} ${link("Page", "b")}</p>`,
+	);
+});
+
 test("a report shows a link as its author wrote it", () => {
 	const { problems } = render("[[Gone|the $x$]] and [[`Gone`]]");
 	assert.deepEqual(problems, ["target-not-in-vault: Gone|the x", "target-not-in-vault: `Gone`"]);
@@ -310,6 +425,13 @@ test("a file name is not an address in Moldova", () => {
 	assert.equal(
 		pageOf("See README.md, run.sh and example.com"),
 		`<p>See README.md, run.sh and <a href="http://example.com">example.com</a></p>`,
+	);
+});
+
+test("a footnote keeps its code", () => {
+	assert.equal(
+		pageOf("[^1]: `[[Page]]`\n\n[^2]: `%%time%%`"),
+		"<p>[^1]: <code>[[Page]]</code></p><p>[^2]: <code>%%time%%</code></p>",
 	);
 });
 
@@ -366,6 +488,25 @@ test("an image in a link is published without the link", () => {
 	assert.equal(pageOf("[![b](img.png)](https://example.com)"), `<p>${image("img.png")}</p>`);
 	assert.equal(pageOf("[![[img.png]]](https://example.com)"), `<p>${image("img.png")}</p>`);
 	assert.equal(pageOf("> [![b](img.png)](https://example.com)"), `<blockquote><p>${image("img.png")}</p></blockquote>`);
+});
+
+test("an image without an address is reported, and the note is published", () => {
+	assert.deepEqual(render("a\n\n![]()\n\nb ![alt]( ) c"), {
+		page: "<p>a</p><p>b alt c</p>",
+		problems: ["image-not-found: ![]()", "image-not-found: ![alt]()"],
+		lost: [],
+	});
+	const address = "\n\n[img]: https://example.com/b.png\n[ci]: https://example.com/ci";
+	assert.equal(
+		pageOf(`[![Build][img]][ci]${address}`),
+		'<p><ac:image><ri:url ri:value="https://example.com/b.png" /></ac:image></p>',
+	);
+	assert.equal(pageOf(`![img]: text${address}`), "<p>![img]: text</p>");
+	assert.equal(pageOf(`\\\\![img]${address}`), "<p>\\![img]</p>");
+	assert.equal(
+		pageOf("![a [b [c]] d](https://example.com/x.png)"),
+		'<p>![a [b [c]] d](<a href="https://example.com/x.png">https://example.com/x.png</a>)</p>',
+	);
 });
 
 test("an image in code is code", () => {
@@ -428,6 +569,22 @@ test("block maths works in the text, a list, a quote and a table", () => {
 	assert.equal(pageOf("    kill $$\n\n    echo $$"), code("kill $$\n\necho $$"));
 	assert.equal(pageOf("$$\n$$"), mathsBlock(""));
 	assert.equal(pageOf("Then $$ one.\n\nAnd $$ two."), "<p>Then $$ one.</p><p>And $$ two.</p>");
+});
+
+test("block maths in a quote does not reach out of it", () => {
+	const after = `${mathsBlock("a")}<p>between</p>${mathsBlock("b\n> c")}`;
+	const rest = "\n\n$$\na\n$$\n\nbetween\n\n$$\nb\n> c\n$$";
+	assert.equal(pageOf(`> $$\n> x\n>\n> y\n> $$${rest}`), `<blockquote>${mathsBlock("x\n\ny")}</blockquote>${after}`);
+	assert.equal(pageOf(`> [!note] T\n> $$x$$${rest}`), `${macro("note", "T", mathsBlock("x"))}${after}`);
+	assert.equal(pageOf(`> Rated $$${rest}`), `<blockquote><p>Rated $$</p></blockquote>${after}`);
+	assert.equal(pageOf(`Rated $$${rest}`), `<p>Rated $$</p>${after}`);
+});
+
+test("two dollar signs as a price do not take in the next list item", () => {
+	assert.equal(
+		pageOf("- Sushi: $$\n- Pizza: $$\n\n- $$a\n  - b$$"),
+		`<ul><li><p>Sushi: $$</p></li><li><p>Pizza: $$</p></li><li>${mathsBlock("a\n- b")}</li></ul>`,
+	);
 });
 
 test("without the maths app, maths is shown as code", () => {

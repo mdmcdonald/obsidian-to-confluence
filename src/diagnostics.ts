@@ -33,6 +33,11 @@ export const DIAGNOSTICS = {
 		severity: "error",
 		label: "Text missing from the page, because Confluence cannot nest it there",
 	},
+	"address-not-supported": {
+		severity: "warning",
+		label: "Link shown as text, because its address does not work in Confluence",
+	},
+	"comment-not-closed": { severity: "warning", label: "Comment without an end, which hides all the text after it" },
 	"block-ref-dropped": { severity: "warning", label: "Block reference dropped (no Confluence equivalent)" },
 	"landing-conflict": { severity: "error", label: "Folder has more than one landing note" },
 	"title-truncated": { severity: "warning", label: "Title shortened to fit Confluence's 255-character limit" },
