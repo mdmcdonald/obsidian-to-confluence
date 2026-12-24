@@ -298,6 +298,9 @@ Known limitations:
 * Results: show every page that has a problem. List the published pages, instead of a table that
   counted every page as updated. Do not say that there was nothing to publish when all notes
   were unchanged. Give a folder page that failed the name of its folder.
+* "Check Confluence links and titles": treat the root landing note as the text of the parent page
+  when the setting for that is on, as a publish does. Before, the check reported links to it and
+  gave it a code in its title.
 * "Check Confluence links and titles": report notes that cannot be converted, name the note
   that would replace the text of the parent page, and use the words of the settings.
 

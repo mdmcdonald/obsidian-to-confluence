@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { hasContent, rootLandingRefusal } from "../src/rootLanding";
-import { startPlugin } from "./support/pluginHarness";
+import { problemsOf, startPlugin } from "./support/pluginHarness";
 
 test("macros and images count as content, and blank markup does not", () => {
 	for (const body of ["", "<p />", "<p>&nbsp;</p><p><br /></p>"]) assert.equal(hasContent(body), false, body);
@@ -74,6 +74,23 @@ test("a root landing note that is not where the page tree starts is reported", a
 	assert.deepEqual(await reasons({ "Docs/Sub/b.md": "B" }), [
 		`root-landing-refused: there is no README or index note in "Docs/Sub", ${shared}`,
 	]);
+});
+
+test("the check gives the root landing note the place that a publish gives it", async () => {
+	const h = await startPlugin(
+		{
+			"Docs/README.md": "# Handbook\n\n[start](#nowhere)",
+			"Docs/radar/index.md": "# Handbook\n\n[home](../) [nowhere](../README.md#nowhere)",
+			"Docs/lidar/index.md": "# Handbook",
+		},
+		{ publishRootLanding: true },
+	);
+	h.dc.page("Home").title = "the parent page"; // as the check calls it
+	const check = await h.dryRun();
+	const publish = await h.publish();
+	assert.deepEqual([check.diagnostics, check.renames], [publish.diagnostics, publish.renamedFiles]);
+	assert.deepEqual(problemsOf(check), ["heading-not-found: Docs/README.md", "heading-not-found: Docs/radar/index.md"]);
+	assert.match(check.report, /`Docs\/README\.md` replaces the text of the parent page/);
 });
 
 test("the root landing note is written again after another note was in the parent page", async () => {

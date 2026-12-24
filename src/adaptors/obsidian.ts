@@ -283,7 +283,8 @@ export default class ObsidianAdaptor implements NoteLoader {
 	 * any other. Must run before a publish or a dry run.
 	 *
 	 * @param parentPageTitle the configured parent page's title, given only when
-	 *   the root landing note may be written into that page (F7).
+	 *   the root landing note may be written into that page (F7). The check does not know
+	 *   it, and gives a description instead.
 	 * @returns the vault path of every note in the publish set.
 	 */
 	async computePublishContext(parentPageTitle?: string): Promise<string[]> {
