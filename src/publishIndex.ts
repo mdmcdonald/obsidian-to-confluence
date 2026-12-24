@@ -38,13 +38,7 @@ export interface NoteSource {
 
 type TitleSettings = Pick<
 	ObsidianPluginSettings,
-	| "titleSource"
-	| "deduplicateTitles"
-	| "preserveFolderStructure"
-	| "folderTitleSource"
-	| "folderDisplayNames"
-	| "folderToPublish"
-	| "publishRootLanding"
+	"titleSource" | "deduplicateTitles" | "preserveFolderStructure" | "folderTitleSource" | "publishRootLanding"
 >;
 
 export interface TitleRename {
@@ -165,10 +159,7 @@ export class PublishIndex {
 		diagnostics: Diagnostic[],
 	): void {
 		const preferred = (folder: string) =>
-			this.preferredFolderTitle(
-				relativeTo(this.settings.folderToPublish, `${structure.commonPath}/${folder}`),
-				resolved.get(structure.indexFileByFolder.get(folder) ?? ""),
-			);
+			this.titleForFolder(resolved.get(structure.indexFileByFolder.get(folder) ?? ""));
 		// A landing note is not a page of its own, so its title does not compete.
 		const taken = titlesExcludingLandings(this.titles, structure, this.rootLanding ? [this.rootLanding] : []);
 		const { titles, origins } = computeFolderTitles(structure.folders, taken, { preferredTitle: preferred });
@@ -177,7 +168,7 @@ export class PublishIndex {
 			this.folders.set(relPath, { relPath, title, origin: origins.get(relPath) ?? "segment" });
 			// The landing note IS the folder page, so links to it use the folder's title.
 			const landing = structure.indexFileByFolder.get(relPath);
-			if (landing) this.setTitle(landing, title, preferred(relPath)?.title ?? baseName(relPath));
+			if (landing) this.setTitle(landing, title, preferred(relPath) ?? baseName(relPath));
 		}
 
 		for (const { folderRelPath, candidates } of this.landingConflicts()) {
@@ -188,26 +179,12 @@ export class PublishIndex {
 	}
 
 	/**
-	 * The title a folder page asks for when folders are titled from their landing
-	 * notes: that note's title, else a display-name override (by path, then by
-	 * name), else nothing, which leaves the folder's own name.
-	 *
-	 * @param folderPath in the publish folder.
+	 * The title that a landing note gives its folder. One that only comes from the file
+	 * name says nothing about the folder, as the note is called index, README or like it.
 	 */
-	private preferredFolderTitle(
-		folderPath: string,
-		landing: ResolvedTitle | undefined,
-	): { title: string; origin: FolderTitleOrigin } | undefined {
-		const { folderTitleSource, folderDisplayNames } = this.settings;
-		if (folderTitleSource !== "landing") return undefined;
-		// A landing note is called index, README or like its folder, so a title that
-		// only comes from its file name says nothing about the folder.
-		if (landing && landing.source !== "filename") return { title: landing.title, origin: "landing" };
-		for (const key of [folderPath, baseName(folderPath)]) {
-			const name = folderDisplayNames[key];
-			if (typeof name === "string" && name.trim()) return { title: name.trim(), origin: "display-map" };
-		}
-		return undefined;
+	private titleForFolder(landing: ResolvedTitle | undefined): string | undefined {
+		if (this.settings.folderTitleSource !== "landing" || landing?.source === "filename") return undefined;
+		return landing?.title;
 	}
 
 	private indexForLinks(notes: readonly NoteSource[]): void {

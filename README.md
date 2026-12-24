@@ -137,7 +137,7 @@ The plugin never overwrites these pages. It reports the note instead:
   parent page in the same space, move the old pages below it.
 - Titles come from the file name, the first heading or the `title` property (**Page title
   source**). Folder pages can take the title of their landing note (**Folder page title
-  source**) or a name you give (**Folder display names**).
+  source**).
 - Titles are unique in a Confluence space. Notes that share one get a short code, and folders
   that share one get the name of their parent folder in front.
 - **Publish the root landing note into the parent page** writes the landing note of the folder

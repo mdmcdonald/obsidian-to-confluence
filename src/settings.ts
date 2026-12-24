@@ -49,8 +49,6 @@ export interface ObsidianPluginSettings {
 	consumeFirstHeading: ConsumeFirstHeading;
 	/** Folder pages titled by their landing file, or by the folder name. */
 	folderTitleSource: "segment" | "landing";
-	/** Folder path (or basename) → the title its page should carry. */
-	folderDisplayNames: Record<string, string>;
 	/** Glob patterns excluded from the publish set, one per line in settings. */
 	excludeGlobs: string[];
 	/** Vault-relative YAML/text file holding more exclusion patterns. */
@@ -108,7 +106,6 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	titleSource: "filename",
 	consumeFirstHeading: "never",
 	folderTitleSource: "segment",
-	folderDisplayNames: {},
 	excludeGlobs: [],
 	excludeListFile: "",
 	assetLinkMode: "text",

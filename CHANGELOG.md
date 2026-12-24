@@ -14,6 +14,8 @@
   stays in Confluence, also in "trash" mode. `connie-blog-post-date` has no effect any more.
 * Remove the setting for a list of child pages on folder pages. A folder without a landing note
   has a page tree, as before. A landing note can say itself what its folder holds.
+* Remove the setting that gave folders another title. Put a README or index note in the folder,
+  with the title you want.
 * Show an `adf` code block, which put Confluence Cloud's page format into a page, as code.
 * Leave Atlassian's client for feature flags out of the plugin. It was never set up and never
   connected to anything, but the file held the addresses of Atlassian's services.
@@ -107,8 +109,6 @@ themselves change. After that, unchanged notes really are skipped.
 * Treat titles that differ only in case, such as "Radar" and "radar", as the same. So does
   Confluence, which refused the second page.
 * Shorten a folder title that would exceed 255 characters once it is made unique.
-* Folder display names: a path starts at "Folder to publish", as the setting says. It started
-  at the deepest folder that holds every published note.
 * Take titles from headings in notes with Windows line endings, and ignore `#` lines inside
   code blocks and comments. A title taken from a heading no longer shows its formatting, links
   and comments as they are written, such as `` `npm` install ``. It keeps a sign that is part of
