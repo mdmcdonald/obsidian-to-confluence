@@ -20,6 +20,7 @@ import {
 } from "./dataCenterRequest";
 import { addCloudFields, attachmentNames } from "./dataCenterResponse";
 import { HTTPError } from "./httpError";
+import type { AdfNode } from "./parsedPage";
 import { DEFAULT_RETRY_POLICY, parseRetryAfter, runWithRetry, type RetryPolicy } from "./retry";
 import { runSettings, type ObsidianPluginSettings } from "./settings";
 import { errorText } from "./text";
@@ -78,10 +79,10 @@ export class DataCenterClient implements Client, RequiredConfluenceClient {
 		}
 	}
 
-	private toStorage(adf: unknown): string {
+	private toStorage(adf: AdfNode): string {
 		const { latexRendering } = this.settings;
 		try {
-			return convertAdfToStorageFormat(adf as never, { latexRendering, fileNames: this.attachmentFileNames });
+			return convertAdfToStorageFormat(adf, { latexRendering, fileNames: this.attachmentFileNames });
 		} catch (error) {
 			throw new Error(`The page could not be converted to Confluence's storage format. ${errorText(error)}`);
 		}

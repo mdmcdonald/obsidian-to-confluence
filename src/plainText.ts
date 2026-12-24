@@ -25,6 +25,14 @@ export const INLINE_TAGS: ReadonlySet<string> = new Set([
 	"samp",
 ]);
 
+/** `&amp;`, `&#38;` or `&#x26;`. */
+const ENTITY = /&#?\w+;/g;
+
+/** Put the character in place of each HTML entity. */
+export function decodeEntities(text: string): string {
+	return text.replace(ENTITY, (entity) => unescapeAll(entity));
+}
+
 /**
  * What a reader sees of a short piece of Markdown, for the places in Confluence
  * that take plain text only: page titles, link texts, macro titles and anchors.
@@ -39,7 +47,7 @@ export function plainText(markdown: string): string {
 				/\\([!-/:-@[-`{-~])|(?<!`)(`+)(?!`)([\s\S]*?[^`])\2(?!`)/g,
 				(_match, escaped: string | undefined, _ticks, code: string) => keep(escaped ?? code.trim()),
 			)
-			.replace(/&#?\w+;/g, (entity) => keep(unescapeAll(entity)))
+			.replace(ENTITY, (entity) => keep(unescapeAll(entity)))
 			.replace(/<\/?([a-z][a-z0-9]*)\s*\/?>/gi, (tag, name: string) => {
 				if (!INLINE_TAGS.has(name.toLowerCase())) return tag;
 				return name.toLowerCase() === "br" ? " " : "";

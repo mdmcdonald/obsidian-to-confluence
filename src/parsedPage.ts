@@ -25,14 +25,29 @@ export class NoteNotConverted extends Error {
 export interface AdfNode {
 	type?: string;
 	text?: string;
-	attrs?: object;
-	marks?: AdfMark[];
+	/** Those that the plugin reads or writes. */
+	attrs?: {
+		language?: string;
+		layout?: string;
+		level?: number;
+		/** Of a media node: "file" or "external". */
+		type?: string;
+		url?: string;
+		id?: string;
+		collection?: string;
+		width?: number;
+		__displayWidth?: number;
+		extensionKey?: string;
+		parameters?: { macroParams?: Record<string, { value?: unknown }> };
+	};
+	/** One that the library has deleted is null in the JSON that it sends. */
+	marks?: (AdfMark | null)[];
 	content?: (AdfNode | undefined)[];
 }
 
-interface AdfMark {
+export interface AdfMark {
 	type?: string;
-	attrs?: { href?: unknown };
+	attrs?: { href?: string };
 }
 
 /**
@@ -73,8 +88,8 @@ export function completePage(
 }
 
 /** The library writes "#" for an address that Confluence Cloud does not allow, such as `obsidian://`. */
-function isDeadLink({ type, attrs }: AdfMark): boolean {
-	return type === "link" && attrs?.href === "#";
+function isDeadLink(mark: AdfMark | null): boolean {
+	return mark?.type === "link" && mark.attrs?.href === "#";
 }
 
 /** The text of every code block on a page. */
@@ -84,8 +99,7 @@ export function codeBlocks({ type, content = [] }: AdfNode): string[] {
 }
 
 function nestedMarkdown({ type, attrs, content }: AdfNode): string | undefined {
-	const { language }: { language?: string } = attrs ?? {};
-	if (type !== "codeBlock" || language !== NESTED_BLOCK_LANGUAGE) return undefined;
+	if (type !== "codeBlock" || attrs?.language !== NESTED_BLOCK_LANGUAGE) return undefined;
 	return decodeBlock(NESTED_BLOCK_LANGUAGE, content?.[0]?.text ?? "");
 }
 

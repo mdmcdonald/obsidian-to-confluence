@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { escapeMarkdown, plainText } from "../src/plainText";
+import { decodeEntities, escapeMarkdown, plainText } from "../src/plainText";
 
 test("formatting goes and its text stays", () => {
 	assert.equal(plainText("a **b** *c* _d_ ~~e~~ ==f=="), "a b c d e f");
@@ -20,4 +20,11 @@ test("escaped text reads the same as before", () => {
 	for (const text of ["a*b*c", "[x](y)", "`code`", "a_b_", "<b>", "$x$", "a|b", "~~s~~ ==h==", "\\", "&amp;"]) {
 		assert.equal(plainText(escapeMarkdown(text)), text);
 	}
+});
+
+test("an entity is decoded once, so that a text about entities stays one", () => {
+	assert.equal(decodeEntities("R &amp; D"), "R & D");
+	assert.equal(decodeEntities("&amp;lt;"), "&lt;");
+	assert.equal(decodeEntities("a &lt;b&gt; c \\*"), "a <b> c \\*");
+	assert.equal(decodeEntities("&#39;q&#39; &#x27;r&#x27;"), "'q' 'r'");
 });

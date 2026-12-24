@@ -1,43 +1,23 @@
 /**
  * Pure string transforms for sanitising mermaid SVG before rasterisation.
- * Kept dependency-free (no mermaid/obsidian imports) so they can be unit-tested.
+ * Kept free of mermaid and obsidian, so that they can be unit-tested.
  */
+import { decodeEntities } from "./plainText";
 
 function escapeXmlText(text: string): string {
 	return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 /**
- * Decode the HTML entities mermaid puts in its foreignObject labels (it
- * HTML-encodes label text, so `A & B` arrives as `A &amp; B`). Decoding here,
- * before escapeXmlText re-encodes for XML, makes `&amp;` render as `&` rather
- * than as the literal text "&amp;". `&amp;` is decoded last so a sequence like
- * `&amp;lt;` resolves to `&lt;`, not `<`.
- */
-function decodeHtmlEntities(text: string): string {
-	return text
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/&quot;/g, '"')
-		.replace(/&apos;|&#0*39;/g, "'")
-		.replace(/&nbsp;/g, " ")
-		.replace(/&#x([0-9a-fA-F]+);/g, (_m, h) => String.fromCodePoint(parseInt(h, 16)))
-		.replace(/&#(\d+);/g, (_m, d) => String.fromCodePoint(parseInt(d, 10)))
-		.replace(/&amp;/g, "&");
-}
-
-/**
- * Extract the visible text lines from a mermaid foreignObject's inner HTML.
- * Honours `<br>` and block boundaries (`</div>`, `</p>`) as line breaks, strips
- * remaining tags, and decodes HTML entities so e.g. `Line1<br/>R &amp; D`
- * becomes ["Line1", "R & D"].
+ * The lines of text in the HTML of a label: `Line1<br/>R &amp; D` gives ["Line1", "R & D"].
+ * The entities are decoded, because escapeXmlText writes them again for XML.
  */
 function extractLabelLines(inner: string): string[] {
 	const withBreaks = inner
 		.replace(/<br\s*\/?>/gi, "\n")
 		.replace(/<\/(?:div|p)>/gi, "\n")
 		.replace(/<[^>]+>/g, "");
-	const decoded = decodeHtmlEntities(withBreaks);
+	const decoded = decodeEntities(withBreaks);
 	const lines = decoded
 		.split("\n")
 		.map((l) => l.replace(/\s+/g, " ").trim())
@@ -57,8 +37,8 @@ function getAttr(attrs: string, name: string): string | undefined {
  * state, ER, gantt, ...).
  *
  * This works on the text, because the attempt to pass the SVG through the DOM and
- * XMLSerializer (b1f8021) was reverted the same day (50775b6). HTML styling inside labels is lost; textual content (incl. <br> line breaks
- * and HTML entities like &amp;) survives.
+ * XMLSerializer (b1f8021) was reverted the same day (50775b6). The styling inside a label is
+ * lost. Its text stays, with the line breaks and with entities such as &amp;.
  */
 export function replaceForeignObjects(svg: string): string {
 	return svg.replace(

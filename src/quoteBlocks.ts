@@ -32,7 +32,7 @@ const LINK = /\]\(|\[\[/;
 export function unwrapQuotes(markdown: string): string {
 	if (!markdown.includes(">")) return markdown;
 	// A line of maths can start with ">".
-	const text = outsideCode(markdown, markBlockMaths);
+	const text = markdown.includes("$$") ? outsideCode(markdown, markBlockMaths) : markdown;
 	const lines = text.split("\n");
 	const out: string[] = [];
 	let next = 0;

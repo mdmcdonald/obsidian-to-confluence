@@ -4,16 +4,9 @@
  * does not allow there, such as a table or a heading, and does not say so.
  */
 import { visibleText, withoutAddresses } from "./markdownBlocks";
+import type { AdfNode } from "./parsedPage";
 import { decodeBlock, NESTED_BLOCK_LANGUAGE, readable } from "./sentinels";
 import { decodeAddress } from "./text";
-
-interface AdfNode {
-	type?: string;
-	text?: string;
-	attrs?: { url?: string };
-	marks?: { attrs?: { href?: unknown } }[];
-	content?: (AdfNode | undefined)[];
-}
 
 /** The text of each paragraph, heading, table cell and code block of the page, without addresses. */
 function textBlocks(node: AdfNode | undefined): string[] {
@@ -27,7 +20,7 @@ function textOf(node: AdfNode | undefined): string {
 	const { text, marks = [] } = node;
 	const rest = withoutAddresses(text);
 	// The library shows "%20" in an address as the space that it stands for.
-	const isWholeAddress = rest !== text && marks.some(({ attrs }) => decodeAddress(String(attrs?.href)).endsWith(text));
+	const isWholeAddress = rest !== text && marks.some((mark) => decodeAddress(String(mark?.attrs?.href)).endsWith(text));
 	return isWholeAddress ? "" : rest;
 }
 
