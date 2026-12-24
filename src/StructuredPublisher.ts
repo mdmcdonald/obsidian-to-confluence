@@ -23,7 +23,6 @@ import {
 import { prepareAdfToUpload } from "@markdown-confluence/lib/dist/AdfProcessing.js";
 import { Api, type Models } from "confluence.js";
 import SparkMD5 from "spark-md5";
-import type ObsidianAdaptor from "./adaptors/obsidian";
 import { BLANK_PAGE_TEXT, isFolderPagePath, isFolderPageText, readablePath, type FolderTreeNode } from "./folderTree";
 import { makeDiagnostic } from "./diagnostics";
 import type { DataCenterClient } from "./DataCenterClient";
@@ -31,6 +30,7 @@ import { isPageNotFound } from "./httpError";
 import { librarySettings } from "./librarySettings";
 import type { AttachmentRequest } from "./linkResolver";
 import { checkPages, createMissingPages, type CheckedPages, type RefusedNote, type RemotePage } from "./pagePreflight";
+import type { PublishSet } from "./publishSet";
 import { labelsToOwn, labelsToPreserve, type OwnedLabels } from "./publishState";
 import { planReparents, type ReparentMove } from "./reparent";
 import type { ParentPage } from "./rootLanding";
@@ -136,20 +136,20 @@ export class StructuredPublisher {
 	private readonly writer: PageWriter;
 
 	constructor(
-		private readonly notes: ObsidianAdaptor,
+		readonly notes: PublishSet,
 		private readonly client: DataCenterClient,
 		plugins: ConstructorParameters<typeof Publisher>[3],
 		private readonly target: PublishTarget,
 	) {
 		// The library asks for the settings and the whole publish set only in the method that this class replaces.
-		const noLoader = undefined as unknown as SettingsLoader;
-		const pages = notes as unknown as LoaderAdaptor;
+		const noSettings = undefined as unknown as SettingsLoader;
+		const loader = notes.vault as unknown as LoaderAdaptor;
 		// It asks for the labels of a page after it has written the page, and removes each one that it was
 		// not given. It must not see one that a person has added in between.
 		const contentLabels = Object.assign(new Api.ContentLabels(client), {
 			getLabelsForContent: async ({ id }: { id: string }) => this.labels.get(id),
 		});
-		this.writer = new Publisher(pages, noLoader, { ...client, contentLabels }, plugins) as unknown as PageWriter;
+		this.writer = new Publisher(loader, noSettings, { ...client, contentLabels }, plugins) as unknown as PageWriter;
 		this.writer.myAccountId = target.accountId;
 		const { index } = notes;
 		this.heldBackLandings = new Map(
@@ -179,7 +179,7 @@ export class StructuredPublisher {
 
 		const root = this.rootPage(tree);
 		const all = root ? [root, ...pages] : pages;
-		prepareAdfToUpload(all, librarySettings(this.notes.settings));
+		prepareAdfToUpload(all, librarySettings(this.notes.vault.settings));
 		const due = all.filter(({ file: { absoluteFilePath: path, pageId } }) => {
 			if (this.written.has(pageId) || notConverted.has(path)) return false;
 			// The page of a landing note that cannot be read just now keeps its text.
@@ -238,7 +238,7 @@ export class StructuredPublisher {
 			ownerOf: (pageId) => owners.get(pageId),
 			isRecorded: (pageId) => ownedLabels.has(pageId),
 			titleOf: (path) => this.notes.index.titleOf(path),
-			foreignIdOf: (path) => this.notes.foreignIdOf(path),
+			foreignIdOf: (path) => this.notes.vault.foreignIdOf(path),
 			pageOfHeldBackLanding: (path) => this.heldBackLandings.get(path),
 			knownFolderPage: (path) => this.folderPages.get(path),
 			pageById: async (id) => {
@@ -280,7 +280,7 @@ export class StructuredPublisher {
 		const { absoluteFilePath: path, pageId } = file;
 		if (lastUpdatedBy !== this.target.accountId) return;
 		try {
-			await this.notes.savePageId(path, pageId);
+			await this.notes.vault.savePageId(path, pageId);
 		} catch (error) {
 			// The record knows the page as well, as long as the note keeps its path.
 			this.incomplete.add(path);
@@ -401,7 +401,7 @@ export class StructuredPublisher {
 		pageId: string,
 		attachedHash: string | undefined,
 	): Promise<void> {
-		const binary = await this.notes.readAttachment(vaultPath);
+		const binary = await this.notes.vault.readAttachment(vaultPath);
 		if (!binary) throw new Error("The file is not in the vault.");
 		const hash = SparkMD5.ArrayBuffer.hash(binary.contents);
 		if (attachedHash === hash) return;

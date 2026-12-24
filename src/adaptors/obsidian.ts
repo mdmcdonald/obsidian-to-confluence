@@ -1,57 +1,28 @@
+/** What the vault says about its notes: which are published, their text and properties, and the files they use. */
 import { Vault, MetadataCache, App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
-import { BinaryFile, LoaderAdaptor, MarkdownFile, convertMDtoADF } from "@markdown-confluence/lib";
-import { folderFile } from "@markdown-confluence/lib/dist/FolderFile.js";
-import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
+import type { BinaryFile, LoaderAdaptor } from "@markdown-confluence/lib";
 import { lookup } from "mime-types";
-import SparkMD5 from "spark-md5";
-import { convertAdfToStorageFormat } from "../AdfToStorageFormat";
-import { buildTree, type FolderTreeNode } from "../folderTree";
 import { makeDiagnostic, type Diagnostic } from "../diagnostics";
-import { librarySettings } from "../librarySettings";
-import { LinkResolver, type AttachmentRequest, type VaultLinks } from "../linkResolver";
-import { isImage, type ReportLink } from "../linkSyntax";
-import { MetadataPanels } from "../metadataPanel";
-import { preprocessMarkdown } from "../obsidianPreprocess";
-import { completePage } from "../parsedPage";
-import { baseName, isPathInFolder, parentOf } from "../paths";
+import type { VaultLinks } from "../linkResolver";
+import { isImage } from "../linkSyntax";
+import { isPathInFolder } from "../paths";
 import {
 	compileExcludes,
 	isExcluded,
 	isHeldBack,
 	matchesExclusion,
-	NOT_PUBLISHED_REASON,
 	parseExcludeFile,
 	publishStatus,
 	type ExcludePredicate,
 	type PublishScope,
 	type PublishStatus,
 } from "../publishFilter";
-import { parsePropertyLines } from "../propertyLists";
-import { publishHash } from "../publishHash";
-import { PublishIndex, type NoteSource } from "../publishIndex";
-import { encodeBlock, METADATA_LANGUAGE } from "../sentinels";
-import { DEFAULT_SETTINGS, type ObsidianPluginSettings } from "../settings";
-import { derivePageLabels, vocabularyOf } from "../taxonomyLabels";
-import { errorText, excerpt, noteBody } from "../text";
-import { removeRepeatedHeading } from "../titleResolution";
+import type { ObsidianPluginSettings } from "../settings";
+import { errorText } from "../text";
 
-type Frontmatter = Readonly<Record<string, unknown>>;
+export type Frontmatter = Readonly<Record<string, unknown>>;
 
-/** One note turned into what the library publishes, and what was learnt on the way. */
-interface RenderedPage {
-	file: MarkdownFile;
-	diagnostics: Diagnostic[];
-	/** Files that must be attached to the page before its content is published. */
-	attachments: AttachmentRequest[];
-	/** Vault paths. The library uploads these. */
-	images: string[];
-	/** The labels the plugin derived for the page, which make up its owned label set. */
-	labels: string[];
-	/** Labels the vocabulary rejected. */
-	droppedLabels: string[];
-	/** The fingerprint of this rendering (see publishHash.ts), unless it is only to be checked. */
-	hash?: string;
-}
+export type ReportDiagnostic = (diagnostic: Diagnostic) => void;
 
 /** As `parseYaml`, but with an error of one line. Obsidian's goes on with the text around the mistake. */
 function readYaml(text: string): unknown {
@@ -60,15 +31,6 @@ function readYaml(text: string): unknown {
 	} catch (error) {
 		throw new Error(errorText(error).split("\n")[0].replace(/:$/, ""));
 	}
-}
-
-/** The notes of a batch as a page tree (see folderTree.ts). */
-export interface BatchTree {
-	tree: FolderTreeNode;
-	/** The notes of the batch that are still to be published. The author may have changed some meanwhile. */
-	inBatch: ReadonlySet<string>;
-	/** Note → why it cannot be read or converted. The landing note of a folder is in the tree all the same, without its text. */
-	notConverted: ReadonlyMap<string, string>;
 }
 
 /** The part of the library's interface that its page writer uses. */
@@ -80,24 +42,16 @@ export default class ObsidianAdaptor implements NoteLoader {
 	/** Compiled exclusion predicate, rebuilt by loadExclusionRules(). */
 	private excludes: ExcludePredicate = () => false;
 	/** Notes that cannot be read, or whose frontmatter is not valid YAML (see checkUnparsedNotes). */
-	private unreadable: Set<string> = new Set();
+	private readonly unreadable: Set<string> = new Set();
 	/** The page ids of notes whose frontmatter Obsidian does not give (see checkUnparsedNotes). */
-	private unparsedPageIds: Map<string, string> = new Map();
+	private readonly unparsedPageIds: Map<string, string> = new Map();
 	/**
 	 * Notes whose `connie-page-id` is a page on another Confluence. The id is
 	 * ignored until this publish has found or made the page on this one.
 	 */
 	readonly foreignPageIds: Set<string> = new Set();
-	/** The tags that may become labels. Empty when the settings name no vocabulary file. */
-	private vocabulary: Set<string> = new Set();
-	/** Titles, folders and link targets of the whole publish set, once computePublishContext has run. */
-	index = new PublishIndex([], DEFAULT_SETTINGS);
-	private panels = new MetadataPanels(this.index, []);
-	/** Problems with the run as a whole, or that the publisher found, by all they say. */
-	private readonly runDiagnostics = new Map<string, Diagnostic>();
-	/** The latest rendering of each page in this run. */
-	private pages: Map<string, RenderedPage> = new Map();
-	private readonly vaultLinks: VaultLinks = {
+	/** What the links in a note need to know of the vault. */
+	readonly links: VaultLinks = {
 		targetOf: (linkpath, sourcePath) => this.metadataCache.getFirstLinkpathDest(linkpath, sourcePath)?.path,
 		kindOf: (path) => {
 			if (path === "") return "folder"; // the vault itself
@@ -119,8 +73,6 @@ export default class ObsidianAdaptor implements NoteLoader {
 		readonly settings: ObsidianPluginSettings,
 		private readonly app: App,
 	) {}
-
-	// -- publish set ---------------------------------------------------------
 
 	private get scope(): PublishScope {
 		return {
@@ -165,16 +117,12 @@ export default class ObsidianAdaptor implements NoteLoader {
 		return this.notesWithStatus("not-indexed").filter((path) => !this.needsOptIn(path));
 	}
 
-	getAllPublishableFilePaths(): string[] {
-		return this.notesWithStatus("published");
-	}
-
 	/** Whether the vault still has this file. */
 	exists(path: string): boolean {
 		return this.vault.getAbstractFileByPath(path) instanceof TFile;
 	}
 
-	private frontmatterOf(path: string): Frontmatter | undefined {
+	frontmatterOf(path: string): Frontmatter | undefined {
 		return this.metadataCache.getCache(path)?.frontmatter;
 	}
 
@@ -205,7 +153,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 		this.exclusionProblem = undefined;
 		if (listPath) {
 			try {
-				patterns.push(...parseExcludeFile(await this.readSettingsFile(listPath), listPath));
+				patterns.push(...parseExcludeFile(await this.read(listPath), listPath));
 			} catch (e) {
 				this.exclusionProblem = { setting: `Exclusion list file ${listPath}`, reason: errorText(e) };
 			}
@@ -217,27 +165,16 @@ export default class ObsidianAdaptor implements NoteLoader {
 		}
 	}
 
-	/**
-	 * Read the vocabulary file, if there is one. When it cannot be read,
-	 * labels are published unfiltered: an empty vocabulary would strip every label
-	 * the plugin has applied so far.
-	 */
-	private async loadVocabulary(): Promise<void> {
-		this.vocabulary = new Set();
-		const path = this.settings.labelAllowlistFile;
-		if (!path) return;
-		try {
-			this.vocabulary = vocabularyOf(readYaml(await this.readSettingsFile(path)));
-			if (this.vocabulary.size === 0) throw new Error("it lists no terms. Write them as a YAML list");
-		} catch (e) {
-			this.recordDiagnostic(makeDiagnostic("setting-unusable", "(settings)", `Tag vocabulary ${path}`, errorText(e)));
-		}
-	}
-
-	private async readSettingsFile(path: string): Promise<string> {
+	/** The text of a file. */
+	async read(path: string): Promise<string> {
 		const file = this.vault.getAbstractFileByPath(path);
 		if (!(file instanceof TFile)) throw new Error("it does not exist in the vault");
 		return this.vault.cachedRead(file);
+	}
+
+	/** What is in a YAML file. */
+	async readYaml(path: string): Promise<unknown> {
+		return readYaml(await this.read(path));
 	}
 
 	/**
@@ -246,13 +183,11 @@ export default class ObsidianAdaptor implements NoteLoader {
 	 * `connie-publish: false` would go unseen, and writing the page id into the note
 	 * fails. Both kinds can have a page, which must not look as if its note were gone.
 	 */
-	private async checkUnparsedNotes(): Promise<void> {
-		this.unreadable = new Set();
-		this.unparsedPageIds = new Map();
+	async checkUnparsedNotes(report: ReportDiagnostic): Promise<void> {
 		for (const file of this.vault.getMarkdownFiles()) {
 			const cache = this.metadataCache.getCache(file.path);
 			if (cache && (cache.frontmatter || cache.sections?.[0]?.type !== "yaml")) continue;
-			const text = await this.readNote(file);
+			const text = await this.readOrHoldBack(file.path, report);
 			if (text === undefined) continue;
 			const { frontmatter } = getFrontMatterInfo(text);
 			const pageId = /^connie-page-id:\s*["']?(\d+)/m.exec(frontmatter)?.[1];
@@ -261,74 +196,26 @@ export default class ObsidianAdaptor implements NoteLoader {
 			try {
 				readYaml(frontmatter);
 			} catch (error) {
-				this.holdBack(file.path, error);
+				this.holdBack(file.path, error, report);
 			}
 		}
 	}
 
 	/** The text of a note, or undefined when it cannot be read, which holds the note back. */
-	private async readNote(file: TFile): Promise<string | undefined> {
+	async readOrHoldBack(path: string, report: ReportDiagnostic): Promise<string | undefined> {
 		try {
-			return await this.vault.cachedRead(file);
+			return await this.read(path);
 		} catch (error) {
-			this.holdBack(file.path, error);
+			this.holdBack(path, error, report);
 			return undefined;
 		}
 	}
 
 	/** Leave a note out, and report it when it would have been published, as far as anyone can tell. */
-	private holdBack(path: string, error: unknown): void {
+	private holdBack(path: string, error: unknown, report: ReportDiagnostic): void {
 		const wouldBePublished = this.publishStatus(path) === "published";
 		this.unreadable.add(path); // which changes its status
-		if (wouldBePublished) this.recordDiagnostic(makeDiagnostic("note-unreadable", path, errorText(error)));
-	}
-
-	// -- publish context -----------------------------------------------------
-
-	/**
-	 * Work out the title of every page, the folder pages and where links lead, over
-	 * every publishable note. A single note needs this too, because it can link to
-	 * any other. Must run before a publish or a dry run.
-	 *
-	 * @param parentPageTitle the configured parent page's title, given only when
-	 *   the root landing note may be written into that page (F7). The check does not know
-	 *   it, and gives a description instead.
-	 * @returns the vault path of every note in the publish set.
-	 */
-	async computePublishContext(parentPageTitle?: string): Promise<string[]> {
-		this.runDiagnostics.clear();
-		this.pages.clear();
-		await this.loadExclusionRules();
-		if (this.exclusionProblem) {
-			const { setting, reason } = this.exclusionProblem;
-			this.recordDiagnostic(makeDiagnostic("setting-unusable", "(settings)", setting, reason));
-		}
-		await this.loadVocabulary();
-		await this.checkUnparsedNotes();
-		for (const path of this.notesWithStatus("not-a-page")) {
-			const type = String(this.frontmatterOf(path)?.["connie-content-type"]);
-			this.recordDiagnostic(makeDiagnostic("note-not-a-page", path, type, NOT_PUBLISHED_REASON["not-a-page"]));
-		}
-
-		const notes: NoteSource[] = [];
-		for (const path of this.getAllPublishableFilePaths()) {
-			const file = this.vault.getAbstractFileByPath(path);
-			if (!(file instanceof TFile)) continue;
-			// Titles from file names need no reading, which matters in a large vault.
-			const text = this.settings.titleSource === "filename" ? "" : await this.readNote(file);
-			if (text === undefined) continue;
-			notes.push({ path, frontmatter: this.frontmatterOf(path), body: noteBody(text) });
-		}
-		const paths = notes.map(({ path }) => path);
-		this.index = new PublishIndex(notes, this.settings, parentPageTitle);
-		for (const diagnostic of this.index.diagnostics) this.recordDiagnostic(diagnostic);
-		this.panels = new MetadataPanels(this.index, parsePropertyLines(this.settings.panelProperties));
-		for (const { path, frontmatter } of notes) this.panels.addNote(path, frontmatter, this.linksOn(path));
-		return paths;
-	}
-
-	private linksOn(path: string): LinkResolver {
-		return new LinkResolver(path, this.index, this.vaultLinks, this.settings);
+		if (wouldBePublished) report(makeDiagnostic("note-unreadable", path, errorText(error)));
 	}
 
 	/** What the exclusion rules held back or were overruled on, for the dry run. */
@@ -337,186 +224,8 @@ export default class ObsidianAdaptor implements NoteLoader {
 		return {
 			excluded: this.notesWithStatus("excluded").length,
 			optedOut: this.notesWithStatus("opted-out").filter(inFolder).length,
-			overruled: this.getAllPublishableFilePaths().filter((path) => matchesExclusion(path, this.scope)),
+			overruled: this.notesWithStatus("published").filter((path) => matchesExclusion(path, this.scope)),
 		};
-	}
-
-	getDiagnostics(): Diagnostic[] {
-		return [...this.runDiagnostics.values(), ...[...this.pages.values()].flatMap((page) => page.diagnostics)];
-	}
-
-	/** Attachments the given page must upload before its content is published. */
-	getAttachmentsFor(sourcePath: string): AttachmentRequest[] {
-		return this.pages.get(sourcePath)?.attachments ?? [];
-	}
-
-	/** The labels this run derived for a page — the plugin's owned label set. */
-	getLabelsFor(sourcePath: string): string[] {
-		return this.pages.get(sourcePath)?.labels ?? [];
-	}
-
-	/** The labels that the vocabulary kept off a page. */
-	getDroppedLabelsFor(sourcePath: string): string[] {
-		return this.pages.get(sourcePath)?.droppedLabels ?? [];
-	}
-
-	/**
-	 * Record a problem that does not come from rendering a page. The publisher can
-	 * meet the same one in every batch, and once is enough.
-	 */
-	recordDiagnostic(diagnostic: Diagnostic): void {
-		this.runDiagnostics.set(JSON.stringify(diagnostic), diagnostic);
-	}
-
-	/** Convert a batch of notes, and the landing notes that give the folders around them their page. */
-	async buildPageTree(paths: readonly string[]): Promise<BatchTree> {
-		const inBatch = new Set<string>();
-		const notConverted = new Map<string, string>();
-		const files = new Map<string, LocalAdfFile>();
-		const load = async (path: string) => {
-			try {
-				files.set(path, this.convert((await this.renderWithHash(path)).file));
-			} catch (error) {
-				notConverted.set(path, errorText(error));
-			}
-		};
-		for (const path of paths) {
-			if (this.publishStatus(path) !== "published") continue;
-			inBatch.add(path);
-			await load(path);
-		}
-		// The page of a folder is that of its landing note. Load the landing notes
-		// this batch leaves out as well, or their folders would look as if they had
-		// none. The publisher decides whether their content is written.
-		for (const path of new Set([...files.keys()].flatMap((path) => this.index.landingNotesAbove(path)))) {
-			if (!inBatch.has(path) && this.exists(path)) await load(path);
-			if (notConverted.has(path)) files.set(path, this.convert(this.withoutContent(path)));
-		}
-		const tree = buildTree([...files.values()], { folderFileAdf: folderFile, index: this.index });
-		return { tree, inBatch, notConverted };
-	}
-
-	/** Parse a rendered note, and report text that the library lost on the way. */
-	private convert(file: MarkdownFile): LocalAdfFile {
-		const page = convertMDtoADF(file, librarySettings(this.settings));
-		// StructuredPublisher moves pages itself, so an update need not name a parent.
-		page.dontChangeParentPageId = true;
-		completePage(page.contents, file.contents, this.settings.confluenceBaseUrl, (kind, text) =>
-			this.recordDiagnostic(makeDiagnostic(kind, file.absoluteFilePath, excerpt(text))),
-		);
-		return page;
-	}
-
-	/** Do everything to a note that comes before its upload, to find what is wrong with it. */
-	async checkNote(path: string): Promise<void> {
-		convertAdfToStorageFormat(this.convert((await this.renderPage(path)).file).contents);
-	}
-
-	// -- hashing / loading ---------------------------------------------------
-
-	/** The fingerprint skip-unchanged compares (see publishHash.ts). */
-	async computePublishHash(path: string): Promise<string> {
-		return (await this.renderWithHash(path)).hash;
-	}
-
-	/** The fingerprint of what was last loaded for publishing, or nothing, which never matches. */
-	getHashFor(path: string): string {
-		return this.pages.get(path)?.hash ?? "";
-	}
-
-	/** The hash is taken at once, because the library cuts a leading `---` block out of the file that it converts. */
-	private async renderWithHash(path: string): Promise<RenderedPage & { hash: string }> {
-		const page = await this.renderPage(path);
-		const { file, attachments, images } = page;
-		const hash = publishHash(
-			{
-				title: file.pageTitle,
-				contents: file.contents,
-				frontmatter: file.frontmatter,
-				parents: this.index.parentChainOf(path),
-				files: await this.hashFiles([...attachments.map(({ vaultPath }) => vaultPath), ...images]),
-			},
-			this.settings,
-		);
-		return Object.assign(page, { hash });
-	}
-
-	/** Path and content hash of each file, in stable order. */
-	private async hashFiles(paths: string[]): Promise<string[]> {
-		const hashes = paths.map(async (path) => {
-			try {
-				const binary = await this.readAttachment(path);
-				if (binary) return `${path}:${SparkMD5.ArrayBuffer.hash(binary.contents)}`;
-			} catch {
-				// Reported when the publisher tries to upload it.
-			}
-			return `${path}:unreadable`;
-		});
-		return (await Promise.all(hashes)).sort();
-	}
-
-	/** A note with nothing in it but what identifies its page and where that page belongs. */
-	private withoutContent(path: string): MarkdownFile {
-		const pinned = "connie-dont-change-parent-page";
-		return this.markdownFile(path, "", { [pinned]: this.frontmatterOf(path)?.[pinned] });
-	}
-
-	/** A note as the library wants it. */
-	private markdownFile(path: string, contents: string, frontmatter: Frontmatter): MarkdownFile {
-		const pageTitle = this.index.titleOf(path) ?? "";
-		return {
-			pageTitle,
-			folderName: baseName(parentOf(path)),
-			absoluteFilePath: path,
-			fileName: baseName(path),
-			contents,
-			// The library reads the title from connie-title before anything else.
-			frontmatter: { ...frontmatter, "connie-title": pageTitle, "connie-page-id": this.pageIdOf(path) },
-		};
-	}
-
-	/** Turn a note into the Markdown the library can parse. The note itself is not changed. */
-	private async renderPage(path: string): Promise<RenderedPage> {
-		const file = this.vault.getAbstractFileByPath(path);
-		const plainTitle = this.index.plainTitleOf(path);
-		if (!(file instanceof TFile) || plainTitle === undefined) {
-			throw new Error(`${path} is not in the publish set.`);
-		}
-		const frontmatter = { ...this.frontmatterOf(path) };
-		// With either of these, the library can make a blog post or refuse the note.
-		delete frontmatter["connie-content-type"];
-		delete frontmatter["connie-blog-post-date"];
-		const links = this.linksOn(path);
-		const diagnostics: Diagnostic[] = [];
-		const report: ReportLink = (kind, target, detail) =>
-			void diagnostics.push(makeDiagnostic(kind, path, target, detail));
-
-		const body = noteBody(await this.vault.cachedRead(file));
-		let contents = this.settings.removeRepeatedHeading ? removeRepeatedHeading(body, plainTitle) : body;
-		contents = preprocessMarkdown(contents, links, report);
-
-		const fields = this.panels.panelFor(path, frontmatter, links, report);
-		if (fields.length > 0) contents = `${encodeBlock(METADATA_LANGUAGE, fields)}\n\n${contents}`;
-		// The library removes a frontmatter block, and would take a horizontal rule
-		// at the start of the text for one. Give it an empty block to remove.
-		if (/^\s*---\n/.test(contents)) contents = `---\n\n---\n${contents}`;
-
-		const { labels, dropped } = derivePageLabels(
-			frontmatter,
-			parsePropertyLines(this.settings.labelProperties),
-			this.vocabulary,
-		);
-		const page: RenderedPage = {
-			// The library publishes whatever is in `tags` as labels.
-			file: this.markdownFile(path, contents, { ...frontmatter, tags: labels }),
-			diagnostics,
-			attachments: links.attachments,
-			images: [...links.images],
-			labels,
-			droppedLabels: dropped,
-		};
-		this.pages.set(path, page);
-		return page;
 	}
 
 	/** The image that a path in a note leads to, for the library to upload. */

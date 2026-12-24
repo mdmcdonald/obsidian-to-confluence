@@ -9,6 +9,7 @@ import { groupBy } from "./collections";
 import { DIAGNOSTIC_KINDS, DIAGNOSTICS, makeDiagnostic, summariseDiagnostics, type Diagnostic } from "./diagnostics";
 import { NOT_PUBLISHED_REASON } from "./publishFilter";
 import type { TitleRename } from "./publishIndex";
+import { PublishSet } from "./publishSet";
 import { errorText } from "./text";
 
 interface LabelCount {
@@ -56,25 +57,25 @@ function byCount(labels: readonly string[]): LabelCount[] {
 const TOP_LABELS = 30;
 
 /** Prepare every note as a publish would, and collect what there is to say about it. */
-export async function checkNotes(adaptor: ObsidianAdaptor): Promise<DryRunInput> {
-	const { settings } = adaptor;
+export async function checkNotes(vault: ObsidianAdaptor): Promise<DryRunInput> {
+	const { settings } = vault;
 	// Whether the root landing note may be written into the parent page takes the network to
 	// find out, and so does the title of that page.
-	const paths = await adaptor.computePublishContext(settings.publishRootLanding ? "the parent page" : undefined);
-	for (const path of adaptor.notIndexed()) {
-		adaptor.recordDiagnostic(makeDiagnostic("note-unreadable", path, NOT_PUBLISHED_REASON["not-indexed"]));
+	const notes = await PublishSet.prepare(vault, settings.publishRootLanding ? "the parent page" : undefined);
+	for (const path of vault.notIndexed()) {
+		notes.recordDiagnostic(makeDiagnostic("note-unreadable", path, NOT_PUBLISHED_REASON["not-indexed"]));
 	}
-	for (const path of paths) {
+	for (const path of notes.paths) {
 		try {
-			await adaptor.checkNote(path);
+			await notes.checkNote(path);
 		} catch (error) {
-			adaptor.recordDiagnostic(makeDiagnostic("not-converted", path, errorText(error)));
+			notes.recordDiagnostic(makeDiagnostic("not-converted", path, errorText(error)));
 		}
 	}
-	const { excluded, optedOut, overruled } = adaptor.getExclusions();
-	const { index } = adaptor;
+	const { excluded, optedOut, overruled } = vault.getExclusions();
+	const { index, paths } = notes;
 	const folderTitles = index.folderTitles();
-	const labels = byCount(paths.flatMap((path) => adaptor.getLabelsFor(path)));
+	const labels = byCount(paths.flatMap((path) => notes.getLabelsFor(path)));
 	return {
 		folderToPublish: settings.folderToPublish,
 		generatedAt: new Date().toISOString(),
@@ -89,10 +90,10 @@ export async function checkNotes(adaptor: ObsidianAdaptor): Promise<DryRunInput>
 		renames: index.renames,
 		landingConflicts: index.landingConflicts,
 		folderTitles,
-		diagnostics: adaptor.getDiagnostics(),
+		diagnostics: notes.getDiagnostics(),
 		labels: {
 			distinct: labels.length,
-			dropped: byCount(paths.flatMap((path) => adaptor.getDroppedLabelsFor(path))),
+			dropped: byCount(paths.flatMap((path) => notes.getDroppedLabelsFor(path))),
 			top: labels.slice(0, TOP_LABELS),
 		},
 	};

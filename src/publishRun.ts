@@ -17,6 +17,7 @@ import type { RefusedNote } from "./pagePreflight";
 import { codeBlocks, type AdfNode } from "./parsedPage";
 import { NOT_PUBLISHED_REASON } from "./publishFilter";
 import type { PublishedNote, UploadResults } from "./publishResults";
+import { PublishSet } from "./publishSet";
 import { PublishRecords, type PublishHistory } from "./publishState";
 import { rootLandingRefusal, type ParentPage } from "./rootLanding";
 import type { ObsidianPluginSettings } from "./settings";
@@ -26,7 +27,7 @@ import { errorText, excerpt } from "./text";
 export interface PublishRunParts {
 	/** As returned by `runSettings`. */
 	settings: ObsidianPluginSettings;
-	adaptor: ObsidianAdaptor;
+	vault: ObsidianAdaptor;
 	client: DataCenterClient;
 	diagrams: Pick<MermaidPngRenderer, "captureMermaidCharts" | "failures">;
 	/** Changed in place as pages are written. */
@@ -67,7 +68,7 @@ export class PublishRun {
 	 * @param force publish notes that have not changed as well.
 	 */
 	async publish(onlyPath?: string, force = false): Promise<UploadResults> {
-		const { adaptor, settings } = this.parts;
+		const { vault, settings } = this.parts;
 		const problem = publishProblem(settings);
 		if (problem) throw new Error(problem);
 		const { parentPage, accountId } = await this.connect();
@@ -76,34 +77,34 @@ export class PublishRun {
 		// publish set even when one note is published.
 		const refusal = settings.publishRootLanding ? rootLandingRefusal(parentPage, accountId) : undefined;
 		const canWriteParent = settings.publishRootLanding && refusal === undefined;
-		const allPaths = await adaptor.computePublishContext(canWriteParent ? parentPage.title : undefined);
-		if (refusal) adaptor.recordDiagnostic(makeDiagnostic("root-landing-refused", "(publish root)", refusal));
-		if (adaptor.exclusionProblem) {
-			const { setting, reason } = adaptor.exclusionProblem;
+		const notes = await PublishSet.prepare(vault, canWriteParent ? parentPage.title : undefined);
+		if (refusal) notes.recordDiagnostic(makeDiagnostic("root-landing-refused", "(publish root)", refusal));
+		if (vault.exclusionProblem) {
+			const { setting, reason } = vault.exclusionProblem;
 			throw new Error(
 				`${setting}: ${reason}. Nothing was published, because the plugin cannot tell which notes to leave out.`,
 			);
 		}
 		if (!onlyPath) this.reportNotIndexed();
 
-		const owners = this.settleOwnership(allPaths);
+		const owners = this.settleOwnership(notes.paths);
 		const canSkip = !onlyPath && !force;
-		for (const path of onlyPath ? [onlyPath] : allPaths) {
+		for (const path of onlyPath ? [onlyPath] : notes.paths) {
 			if (this.parts.isStopped()) break;
-			if (canSkip && (await this.isUnchanged(path, owners))) this.unchanged.add(path);
+			if (canSkip && (await this.isUnchanged(path, notes, owners))) this.unchanged.add(path);
 			else this.due.add(path);
 		}
-		const publisher = this.publisherFor(owners, parentPage, accountId);
+		const publisher = this.publisherFor(notes, owners, parentPage, accountId);
 		await this.publishInBatches([...this.due], publisher);
 		await this.publishWaiting(publisher);
-		await this.followFolders(allPaths, publisher, onlyPath === undefined);
+		await this.followFolders(publisher, onlyPath === undefined);
 
 		// Only a full publish knows every live note, so only it can tell which pages
 		// have lost theirs.
 		let cleanUp: CleanUp = { orphansHandled: null };
 		if (!onlyPath && !this.parts.isStopped()) {
 			try {
-				cleanUp = await this.removeDeletedNotes(allPaths, publisher);
+				cleanUp = await this.removeDeletedNotes(publisher);
 				await this.parts.saveHistory();
 			} catch (error) {
 				console.error("[Confluence] Could not check for pages whose note is gone:", error);
@@ -113,9 +114,9 @@ export class PublishRun {
 		return {
 			published: [...this.published.values()],
 			failedFiles: [...this.failures.values()].map(({ path, reason }) => ({ fileName: readablePath(path), reason })),
-			renamedFiles: adaptor.index.renames,
+			renamedFiles: notes.index.renames,
 			skipped: this.unchanged.size,
-			diagnostics: adaptor.getDiagnostics(),
+			diagnostics: notes.getDiagnostics(),
 			...cleanUp,
 		};
 	}
@@ -146,28 +147,33 @@ export class PublishRun {
 	}
 
 	/** Work out which note each known page belongs to: page id → path. */
-	private settleOwnership(allPaths: string[]): Map<string, string> {
-		const { adaptor } = this.parts;
-		const pageIdOf = (path: string) => adaptor.pageIdOf(path);
+	private settleOwnership(paths: readonly string[]): Map<string, string> {
+		const { vault } = this.parts;
+		const pageIdOf = (path: string) => vault.pageIdOf(path);
 		// Page ids from another Confluence can belong to any page on this one. Those
 		// notes' pages are found by title instead.
-		const foreign = this.records.notesWithForeignIds(adaptor.allNotes(), pageIdOf);
-		for (const path of foreign) adaptor.foreignPageIds.add(path);
+		const foreign = this.records.notesWithForeignIds(vault.allNotes(), pageIdOf);
+		for (const path of foreign) vault.foreignPageIds.add(path);
 		this.records.separateReplacedNotes(pageIdOf);
-		return this.records.owners([...allPaths, ...adaptor.heldBackNotes()], pageIdOf);
+		return this.records.owners([...paths, ...vault.heldBackNotes()], pageIdOf);
 	}
 
 	/** Nothing is known about these notes yet, not even whether they are to be published. */
 	private reportNotIndexed(): void {
-		for (const path of this.parts.adaptor.notIndexed()) {
+		for (const path of this.parts.vault.notIndexed()) {
 			this.failures.set(path, { path, reason: NOT_PUBLISHED_REASON["not-indexed"] });
 		}
 	}
 
-	private publisherFor(owners: Map<string, string>, parentPage: ParentPage, accountId: string): StructuredPublisher {
-		const { adaptor, client, diagrams } = this.parts;
+	private publisherFor(
+		notes: PublishSet,
+		owners: Map<string, string>,
+		parentPage: ParentPage,
+		accountId: string,
+	): StructuredPublisher {
+		const { client, diagrams } = this.parts;
 		const plugins = [new MermaidRendererPlugin(diagrams)];
-		return new StructuredPublisher(adaptor, client, plugins, {
+		return new StructuredPublisher(notes, client, plugins, {
 			parentPage,
 			accountId,
 			owners,
@@ -180,7 +186,7 @@ export class PublishRun {
 	}
 
 	/** Whether the page this note was last published to still shows what it would show now. */
-	private async isUnchanged(path: string, owners: ReadonlyMap<string, string>): Promise<boolean> {
+	private async isUnchanged(path: string, notes: PublishSet, owners: ReadonlyMap<string, string>): Promise<boolean> {
 		const record = this.records.of(path);
 		if (!record?.pageId || !record.hash) return false;
 		// The page can belong to another note by now, or the author has pointed this one
@@ -188,7 +194,7 @@ export class PublishRun {
 		// from before, and then `owners` does not give it the parent page.
 		if (!record.isParentPage && owners.get(record.pageId) !== path) return false;
 		try {
-			return record.hash === (await this.parts.adaptor.computePublishHash(path));
+			return record.hash === (await notes.computePublishHash(path));
 		} catch {
 			return false; // Publishing the note runs into the same problem, and reports it.
 		}
@@ -219,8 +225,8 @@ export class PublishRun {
 	 *
 	 * @param now publish them in this run. Otherwise the next full publish does it.
 	 */
-	private async followFolders(paths: string[], publisher: StructuredPublisher, now: boolean): Promise<void> {
-		const left = paths.filter((path) => {
+	private async followFolders(publisher: StructuredPublisher, now: boolean): Promise<void> {
+		const left = publisher.notes.paths.filter((path) => {
 			const record = this.records.of(path);
 			const parentId = publisher.parentIdOf(path);
 			return record?.hash && parentId !== undefined && record.parentId !== parentId;
@@ -272,13 +278,13 @@ export class PublishRun {
 	}
 
 	private record({ path, upload, ownLabels }: WrittenPage, publisher: StructuredPublisher): void {
-		const { adaptor, settings } = this.parts;
+		const { vault, settings } = this.parts;
 		this.failures.delete(path);
 		this.unchanged.delete(path);
 		// Nothing in the vault backs a folder page without a landing note, so a record
 		// would look like that of a deleted note.
 		if (isFolderPagePath(path)) return;
-		if (!adaptor.exists(path)) {
+		if (!vault.exists(path)) {
 			this.fail({ path, reason: this.whyMissing(path) });
 			return;
 		}
@@ -287,11 +293,11 @@ export class PublishRun {
 		const pageId = String(adfFile.pageId);
 		const url = pageUrl(settings.confluenceBaseUrl, pageId);
 		this.published.set(path, { path, url, labelsChanged: labelResult === "updated" });
-		const isComplete = this.reportDiagrams(path, adfFile.contents);
+		const isComplete = this.reportDiagrams(path, adfFile.contents, publisher.notes);
 		this.records.add(path, {
 			pageId,
 			// An empty hash never matches, so the note is published again next time.
-			hash: isComplete ? adaptor.getHashFor(path) : "",
+			hash: isComplete ? publisher.notes.getHashFor(path) : "",
 			labels: ownLabels,
 			parentId: publisher.parentIdOf(path),
 			...(pageId === settings.confluenceParentId ? { isParentPage: true as const } : {}),
@@ -303,14 +309,14 @@ export class PublishRun {
 	 *
 	 * @returns false when it is worth trying again.
 	 */
-	private reportDiagrams(path: string, page: AdfNode): boolean {
-		const { adaptor, diagrams } = this.parts;
+	private reportDiagrams(path: string, page: AdfNode, notes: PublishSet): boolean {
+		const { diagrams } = this.parts;
 		const failures = codeBlocks(page).flatMap((source) => {
 			const failure = diagrams.failures.get(source);
 			return failure ? [{ source, ...failure }] : [];
 		});
 		for (const { source, reason } of failures) {
-			adaptor.recordDiagnostic(makeDiagnostic("diagram-not-drawn", path, excerpt(source), excerpt(reason)));
+			notes.recordDiagnostic(makeDiagnostic("diagram-not-drawn", path, excerpt(source), excerpt(reason)));
 		}
 		return failures.every(({ isInSource }) => isInSource);
 	}
@@ -325,11 +331,11 @@ export class PublishRun {
 
 	/** Why the publisher returned nothing for a note it was asked to publish. */
 	private whyMissing(path: string): string {
-		const { adaptor } = this.parts;
-		if (!adaptor.exists(path)) {
+		const { vault } = this.parts;
+		if (!vault.exists(path)) {
 			return "This note was moved or deleted during the publish. Publish again to pick up the change.";
 		}
-		const status = adaptor.publishStatus(path);
+		const status = vault.publishStatus(path);
 		return status === "published" ? "The publisher returned no result." : NOT_PUBLISHED_REASON[status];
 	}
 
@@ -337,23 +343,24 @@ export class PublishRun {
 	 * Find pages whose note is gone, report or trash them as the settings say, and
 	 * forget the ones that are gone.
 	 */
-	private async removeDeletedNotes(livePaths: string[], publisher: StructuredPublisher): Promise<CleanUp> {
-		const { adaptor, client, settings } = this.parts;
+	private async removeDeletedNotes(publisher: StructuredPublisher): Promise<CleanUp> {
+		const { vault, client, settings } = this.parts;
+		const { notes } = publisher;
 		const tracked = this.records.size;
 		// Nothing to publish but pages tracked is far more likely to be a wrong
 		// "Folder to publish" than the deletion of every note.
-		if (livePaths.length === 0 && tracked > 0) {
+		if (notes.paths.length === 0 && tracked > 0) {
 			const warning = `No note is published now, but ${tracked} were before. Their pages were left alone, because this looks like a wrong "Folder to publish". If it is intended, use the command "Forget what has been published to Confluence".`;
 			return { orphansHandled: null, warning };
 		}
 
-		const paths = [...livePaths, ...adaptor.heldBackNotes()];
+		const paths = [...notes.paths, ...vault.heldBackNotes()];
 		const orphans = this.records.findOrphans({
 			paths: new Set(paths),
-			pageIds: new Set([...paths.flatMap((path) => adaptor.pageIdOf(path) ?? []), ...publisher.pageIds.values()]),
+			pageIds: new Set([...paths.flatMap((path) => vault.pageIdOf(path) ?? []), ...publisher.pageIds.values()]),
 			parentPageId: settings.confluenceParentId,
 			isFolderPending: (path) => {
-				const folderPage = adaptor.index.folderPageAfter(path);
+				const folderPage = notes.index.folderPageAfter(path);
 				return folderPage !== undefined && !publisher.folderPages.has(folderPage);
 			},
 		});

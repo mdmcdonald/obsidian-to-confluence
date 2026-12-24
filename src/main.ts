@@ -76,7 +76,7 @@ export default class ConfluencePlugin extends Plugin {
 		const notice = new Notice("Publishing to Confluence…", 0);
 		const run = new PublishRun({
 			settings,
-			adaptor: this.createAdaptor(settings),
+			vault: this.createAdaptor(settings),
 			client: new DataCenterClient(settings),
 			diagrams: new MermaidPngRenderer(this),
 			history: this.history,
