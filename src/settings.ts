@@ -4,7 +4,7 @@ import { vaultPath } from "./paths";
 import type { DeletedNoteAction } from "./publishResults";
 import { migrateRecords, type PublishRecord } from "./publishState";
 import type { LabelSources } from "./taxonomyLabels";
-import type { ConsumeFirstHeading, TitleSource } from "./titleResolution";
+import type { TitleSource } from "./titleResolution";
 
 export interface ObsidianPluginSettings {
 	confluenceBaseUrl: string;
@@ -35,8 +35,8 @@ export interface ObsidianPluginSettings {
 	// -- Navigation publishing (see docs/navigation-publishing-spec.md) ------
 	/** Where a page's title comes from before `connie-title` overrides it. */
 	titleSource: TitleSource;
-	/** Whether the body's first heading is removed once it became the title. */
-	consumeFirstHeading: ConsumeFirstHeading;
+	/** Leave out a first heading that says no more than the title. */
+	removeRepeatedHeading: boolean;
 	/** Glob patterns excluded from the publish set, one per line in settings. */
 	excludeGlobs: string[];
 	/** Vault-relative YAML/text file holding more exclusion patterns. */
@@ -59,7 +59,7 @@ export interface ObsidianPluginSettings {
 	lastPublishFailed?: number;
 }
 
-/** Every default keeps what the plugin did before the setting existed. */
+/** What a new vault starts with. */
 export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	confluenceBaseUrl: "",
 	accessToken: "",
@@ -72,8 +72,8 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	onDeletedNote: "off",
 	maxDeletePerPublish: 25,
 	publishedPages: {},
-	titleSource: "filename",
-	consumeFirstHeading: "never",
+	titleSource: "frontmatter",
+	removeRepeatedHeading: true,
 	excludeGlobs: [],
 	excludeListFile: "",
 	attachLinkedFiles: false,
@@ -84,15 +84,38 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	latexRendering: "appfire",
 };
 
-/** What is stored next to the settings, and has no value until the first publish. */
-const LAST_PUBLISH = ["lastPublishedAt", "lastPublishSucceeded", "lastPublishFailed"];
+/** What is kept from the settings file: every setting, and what has no value until the first publish. */
+const KNOWN = new Set([
+	...Object.keys(DEFAULT_SETTINGS),
+	"lastPublishedAt",
+	"lastPublishSucceeded",
+	"lastPublishFailed",
+]);
+
+/** The words that a setting can be, for those that take one of a few. */
+const CHOICES = new Map<string, readonly unknown[]>([
+	["titleSource", ["frontmatter", "first-heading", "filename"] satisfies TitleSource[]],
+	["onDeletedNote", ["off", "report", "trash"] satisfies DeletedNoteAction[]],
+	["latexRendering", ["appfire", "fallback"] satisfies LatexRendering[]],
+]);
+
+type StoredSettings = Readonly<Record<string, unknown>>;
 
 /** What the settings of earlier versions come to now. */
-function carriedOver(stored: Readonly<Record<string, unknown>>): Partial<ObsidianPluginSettings> {
-	return {
-		// "base-url" linked to the files somewhere else, so they were not meant to be uploaded.
-		attachLinkedFiles: stored.assetLinkMode === "attach",
-	};
+function carriedOver(stored: StoredSettings): Partial<ObsidianPluginSettings> {
+	const carried: Partial<ObsidianPluginSettings> = {};
+	// The library's own switch for titles from headings, from before "Page title source".
+	if (stored.firstHeadingPageTitle === false)
+		Object.assign(carried, { titleSource: "filename", removeRepeatedHeading: false });
+	if (stored.consumeFirstHeading != null) carried.removeRepeatedHeading = stored.consumeFirstHeading !== "never";
+	// "base-url" linked to the files somewhere else, so they were not meant to be uploaded.
+	if (stored.assetLinkMode === "attach") carried.attachLinkedFiles = true;
+	return carried;
+}
+
+/** Whether a stored setting still exists, and has a value. An earlier version stored null for "not set". */
+function isCurrent([key, value]: [string, unknown]): boolean {
+	return KNOWN.has(key) && value != null && (CHOICES.get(key)?.includes(value) ?? true);
 }
 
 /**
@@ -100,14 +123,11 @@ function carriedOver(stored: Readonly<Record<string, unknown>>): Partial<Obsidia
  * else is left out, such as the password that the plugin once signed in with, so it
  * is gone from the settings file when that is next saved.
  */
-export function settingsFrom(stored: Readonly<Record<string, unknown>> | null | undefined): ObsidianPluginSettings {
-	const known = new Set([...Object.keys(DEFAULT_SETTINGS), ...LAST_PUBLISH]);
-	// A null left by an earlier version means "not set", so it takes the default.
-	const saved = Object.entries(stored ?? {}).filter(([key, value]) => known.has(key) && value != null);
+export function settingsFrom(stored: StoredSettings | null | undefined): ObsidianPluginSettings {
 	const settings: ObsidianPluginSettings = {
 		...structuredClone(DEFAULT_SETTINGS),
 		...carriedOver(stored ?? {}),
-		...Object.fromEntries(saved),
+		...Object.fromEntries(Object.entries(stored ?? {}).filter(isCurrent)),
 	};
 	settings.labelSources = { ...DEFAULT_SETTINGS.labelSources, ...settings.labelSources };
 	settings.publishedPages = migrateRecords(settings.publishedPages, settings.confluenceParentId.trim());
@@ -115,15 +135,12 @@ export function settingsFrom(stored: Readonly<Record<string, unknown>> | null | 
 	// Without folder pages it had no effect, and must not start to replace the parent page.
 	if (stored?.preserveFolderStructure === false) settings.publishRootLanding = false;
 
-	// The library's own switch for titles from headings, from before "Page title
-	// source" existed. It also removed the heading that became the title.
-	if (stored?.firstHeadingPageTitle === true && settings.titleSource === "filename") {
+	// The library's own switch also removed the heading that became the title. It was
+	// on before "Page title source" existed, which then stored its default next to it.
+	if (stored?.firstHeadingPageTitle === true && (stored.titleSource ?? "filename") === "filename") {
 		settings.titleSource = "first-heading";
-		if (settings.consumeFirstHeading === "never") settings.consumeFirstHeading = "when-matching";
+		settings.removeRepeatedHeading = true;
 	}
-
-	// Archiving a page is a Cloud API that Data Center does not document.
-	if ((settings.onDeletedNote as string) === "archive") settings.onDeletedNote = "report";
 	return settings;
 }
 

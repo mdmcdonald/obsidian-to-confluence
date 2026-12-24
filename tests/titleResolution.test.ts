@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 
 import {
 	MAX_TITLE_LENGTH,
-	consumeFirstHeading,
-	normaliseForHeadingMatch,
+	removeRepeatedHeading,
 	resolveTitle,
 	stripLeadingSymbols,
 	truncateTitle,
@@ -61,12 +60,12 @@ test("a heading in a comment is neither the title nor removed", () => {
 	const body = "%%\n# Secret plan\n%%\n\n# Real title\n\nText";
 	assert.equal(resolveTitle("base", {}, body, "first-heading").title, "Real title");
 	assert.equal(resolveTitle("base", {}, "<!--\n# Secret\n-->\nText", "frontmatter").title, "base");
-	assert.equal(consumeFirstHeading(body, "Real title", "when-matching"), "%%\n# Secret plan\n%%\n\nText");
-	assert.equal(consumeFirstHeading("%%\n# Secret\n%%", "x", "always"), "%%\n# Secret\n%%");
+	assert.equal(removeRepeatedHeading(body, "Real title"), "%%\n# Secret plan\n%%\n\nText");
+	assert.equal(removeRepeatedHeading("%%\n# Secret\n%%", "Secret"), "%%\n# Secret\n%%");
 });
 
 test("a comment that starts in a heading stays whole when the heading goes", () => {
-	assert.equal(consumeFirstHeading("# Title %%a\nsecret%%\nText", "Title", "always"), "%%a\nsecret%%\nText");
+	assert.equal(removeRepeatedHeading("# Title %%a\nsecret%%\nText", "Title"), "%%a\nsecret%%\nText");
 });
 
 test('titleSource "filename" ignores both the title field and the H1', () => {
@@ -142,43 +141,42 @@ test("a title longer than 255 characters is truncated at 252 with an ellipsis", 
 });
 
 // ---------------------------------------------------------------------------
-// Heading consumption (F1)
+// A first heading that repeats the title
 // ---------------------------------------------------------------------------
 
-test('consumeFirstHeading "never" leaves the body untouched', () => {
-	const md = "# Heading\n\nbody";
-	assert.equal(consumeFirstHeading(md, "Heading", "never"), md);
-});
-
-test('consumeFirstHeading "always" removes the heading and one blank line after it', () => {
-	assert.equal(consumeFirstHeading("# Anything\n\nbody", "Unrelated title", "always"), "body");
-	// Only ONE blank line is consumed; the rest of the body's spacing survives.
-	assert.equal(consumeFirstHeading("# H\n\n\nbody", "H", "always"), "\nbody");
-});
-
-test('"when-matching" consumes an H1 that restates the title through an identifier prefix', () => {
-	// The spec's worked example: the H1 carries the identifier, the title adds a
-	// disambiguating qualifier, and they must still be recognised as the same.
-	const md = "# L3-01-01: Convert Platform Supply\n\nbody";
-	const title = "L3-01-01 Convert Platform Supply (Radar)";
-	assert.equal(consumeFirstHeading(md, title, "when-matching"), "body");
-});
-
-test('"when-matching" ignores leading emoji and case but keeps a genuinely different heading', () => {
-	assert.equal(consumeFirstHeading("# 🚀 Radar Architecture\n\nbody", "radar architecture", "when-matching"), "body");
-	assert.equal(consumeFirstHeading("# `npm` install\n\nbody", "npm install", "when-matching"), "body");
-	const different = "# Overview\n\nbody";
-	assert.equal(consumeFirstHeading(different, "Radar Architecture", "when-matching"), different);
-});
-
-test("a body with no heading is returned unchanged in every mode", () => {
-	const md = "just text\n\nmore text";
-	for (const mode of ["always", "when-matching"] as const) {
-		assert.equal(consumeFirstHeading(md, "T", mode), md);
+test("a first heading that says no more than the title is removed", () => {
+	for (const [heading, title] of [
+		["Radar Architecture", "Radar Architecture"],
+		["🚀 Radar Architecture", "radar architecture"],
+		["`npm` install", "npm install"],
+		["REQ-012: Check the input", "REQ-012 Check the input (draft)"],
+		["Check the input (draft)", "Check the input (draft)"],
+		["Check the input (fast)", "Check the input (fast) (draft)"],
+		["Cooking: the basics", "Cooking - the basics"],
+		["Cooking – the basics", "Cooking the basics"],
+	]) {
+		assert.equal(removeRepeatedHeading(`# ${heading}\n\nbody`, title), "body", heading);
 	}
 });
 
-test("normaliseForHeadingMatch folds prefix, emoji, qualifier and case together", () => {
-	assert.equal(normaliseForHeadingMatch("🚀 L3-01: Convert Supply (Radar)"), "convert supply");
-	assert.equal(normaliseForHeadingMatch("L3-01 Convert Supply"), "convert supply");
+test("a first heading that says more than the title, or something else, stays", () => {
+	for (const [heading, title] of [
+		["Overview", "Radar Architecture"],
+		["Cooking for beginners", "Cooking"],
+		["REQ-012: Check the input", "Check the input"],
+		["Check the input", "REQ-012 Check the input"],
+		["Check the input (draft)", "Check the input"],
+		["REQ-012", "REQ 012"],
+		["Below -5 degrees", "Below 5 degrees"],
+		["🚀", ""],
+	]) {
+		const body = `# ${heading}\n\nbody`;
+		assert.equal(removeRepeatedHeading(body, title), body, heading);
+	}
+	assert.equal(removeRepeatedHeading("just text\n\nmore text", "T"), "just text\n\nmore text");
+});
+
+test("one blank line goes with the heading, and the rest of the spacing stays", () => {
+	assert.equal(removeRepeatedHeading("# H\n\n\nbody", "H"), "\nbody");
+	assert.equal(removeRepeatedHeading("# H\nbody", "H"), "body");
 });
