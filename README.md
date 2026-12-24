@@ -176,6 +176,9 @@ npm run typecheck
 npm run build
 ```
 
+`npm run check:corpus -- <folder>` publishes a folder of your own notes to a simulated Confluence,
+and can compare the pages with those of an earlier run.
+
 `main.js` is the generated plugin bundle. It is committed on purpose, because it is what people
 install. [AGENTS.md](AGENTS.md) describes the structure and the conventions.
 

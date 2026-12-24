@@ -193,9 +193,9 @@ Two buttons of the settings page become commands. Both wait until no publish is 
 | `--save <file.json>` | Keep the pages, to compare with later |
 | `--compare <file.json>` | List the pages that differ from kept ones: added, gone, and changed in title, place, labels or text |
 
-It prints the notes published, failed, renamed and skipped, and a count of each kind of problem. It fails, with an exit code other than 0, when a note fails or when the second publish sends anything again.
+It prints the notes published, failed, renamed and skipped, and a count of each kind of problem. It fails, with an exit code other than 0, when no note is published, when one fails, or when the second publish changes anything on the server.
 
-It reads properties with a real YAML parser. Mermaid diagrams are drawn by a stand-in. It takes about a minute for the main corpus.
+It reads properties with a real YAML parser. Diagrams are left as code, because there is no browser to draw them. It takes half a minute for the main corpus.
 
 ## 9. Changes to pages
 
