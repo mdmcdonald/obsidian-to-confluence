@@ -229,6 +229,9 @@ export function exceedsRemovalCap(orphanCount: number, cap: number): boolean {
 // Label ownership (F8)
 // ---------------------------------------------------------------------------
 
+/** The labels the plugin applied to a page, or undefined when its records do not say. */
+export type OwnedLabels = ReadonlySet<string> | undefined;
+
 /**
  * Page id → the labels the plugin applied to that page, for every page that it has
  * published on this server. Keyed by page, not by note, so that they are still known
@@ -238,14 +241,13 @@ export function exceedsRemovalCap(orphanCount: number, cap: number): boolean {
 export function ownedLabels(
 	records: Readonly<Record<string, PublishRecord>>,
 	server: string,
-): Map<string, ReadonlySet<string>> {
-	const owned = new Map<string, Set<string>>();
+): Map<string, OwnedLabels> {
+	const owned = new Map<string, OwnedLabels>();
 	for (const record of Object.values(records)) {
 		if (!isOnServer(record, server)) continue;
-		const { pageId, labels = [] } = record;
-		const known = owned.get(pageId) ?? new Set();
-		for (const label of labels) known.add(label);
-		owned.set(pageId, known);
+		const { pageId, labels } = record;
+		const known = owned.get(pageId);
+		owned.set(pageId, labels ? new Set([...(known ?? []), ...labels]) : known);
 	}
 	return owned;
 }
@@ -255,10 +257,14 @@ export function ownedLabels(
  * the library removes every label it is not given. A label the plugin applied
  * itself and no longer derives is left out, so it does go.
  */
-export function labelsToPreserve(
-	owned: ReadonlySet<string> | undefined,
-	current: readonly string[],
-	remote: readonly string[],
-): string[] {
+export function labelsToPreserve(owned: OwnedLabels, current: readonly string[], remote: readonly string[]): string[] {
 	return remote.filter((label) => !owned?.has(label) && !current.includes(label));
+}
+
+/**
+ * The labels to record as the plugin's own. One that was on the page before, and that
+ * the plugin had not applied, belongs to a person, also when the note gives it as well.
+ */
+export function labelsToOwn(owned: OwnedLabels, current: readonly string[], remote: readonly string[]): string[] {
+	return current.filter((label) => owned === undefined || owned.has(label) || !remote.includes(label));
 }

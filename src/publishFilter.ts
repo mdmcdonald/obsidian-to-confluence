@@ -201,6 +201,7 @@ export function excludeFileFormat(path: string): "yaml" | "text" {
  *   `opted-out`    `connie-publish: false`
  *   `excluded`     an exclusion pattern matches
  *   `out-of-scope` outside the publish folder, and not opted in
+ *   `not-a-page`   meant to be a blog post, by its `connie-content-type`
  */
 export type PublishStatus =
 	| "published"
@@ -209,7 +210,8 @@ export type PublishStatus =
 	| "unreadable"
 	| "opted-out"
 	| "excluded"
-	| "out-of-scope";
+	| "out-of-scope"
+	| "not-a-page";
 
 /** Where "Check Confluence links and titles" writes its report, which is never published. */
 export const CHECK_REPORT_PATH = "_confluence-check.md";
@@ -250,9 +252,11 @@ export function publishStatus(
 	if (scope.unreadable.has(path)) return "unreadable";
 	const choice = cache.frontmatter?.["connie-publish"];
 	if (choice === false) return "opted-out";
-	if (choice === true) return "published";
-	if (!isPathInFolder(path, scope.folderToPublish)) return "out-of-scope";
-	return matchesExclusion(path, scope) ? "excluded" : "published";
+	if (choice !== true) {
+		if (!isPathInFolder(path, scope.folderToPublish)) return "out-of-scope";
+		if (matchesExclusion(path, scope)) return "excluded";
+	}
+	return (cache.frontmatter?.["connie-content-type"] ?? "page") === "page" ? "published" : "not-a-page";
 }
 
 /** Why a note that was asked for by name is not published, for the results. */
@@ -264,4 +268,7 @@ export const NOT_PUBLISHED_REASON: Record<Exclude<PublishStatus, "published">, s
 	"opted-out": "Publishing is turned off for this note (connie-publish: false).",
 	excluded: "An exclusion pattern matches this note. Add connie-publish: true to publish it anyway.",
 	"out-of-scope": 'This note is outside "Folder to publish". Add connie-publish: true to publish it anyway.',
+	"not-a-page":
+		"Its connie-content-type is not page, and the plugin only publishes pages. To publish the note as a page, " +
+		"remove connie-content-type from it. If its connie-page-id is the number of a blog post, remove that too.",
 };

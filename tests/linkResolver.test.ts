@@ -15,7 +15,13 @@ const PUBLISHED = [
 	"Docs/lidar/Overview.md",
 ];
 const HELD_BACK = ["Docs/_drafts/index.md", "Docs/_drafts/Antenna.md", "Docs/_drafts/Overview.md"];
-const OTHER = ["Docs/radar/run.py", "Docs/lidar/run.py", "Docs/radar/photo.png", "Elsewhere/note.md"];
+const OTHER = [
+	"Docs/_drafts/costs.xlsx",
+	"Docs/radar/run.py",
+	"Docs/lidar/run.py",
+	"Docs/radar/photo.png",
+	"Elsewhere/note.md",
+];
 
 /** Links written in Docs/radar/Antenna.md. Obsidian opens the first file whose path ends in the target. */
 function linksWith(settings: Partial<ObsidianPluginSettings> = {}, parentTitle?: string, published = PUBLISHED) {

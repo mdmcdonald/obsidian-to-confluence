@@ -8,7 +8,7 @@ Each fact gives the date it was confirmed and where it shows. "The library" is `
 - **2026-12-24** (`8a5b13f`) `Publisher.publish` converts notes itself. Whatever `ObsidianAdaptor` does after the conversion is skipped on that route, so `StructuredPublisher` takes its place.
 - **2026-12-24** (`src/publishState.ts`) It removes every label that it is not given. Labels to keep must be read first and passed in.
 - **2026-12-24** `Publisher.publishFile` refuses a page that another account was the last to edit, and does not send a page whose converted form is the same as the one on the server.
-- **2026-12-24** (`8a5b13f`) For an invalid property such as `connie-content-type`, `convertMDtoADF` returns an `Error` as the value of a property. It does not throw.
+- **2026-12-24** (`8a5b13f`) For an invalid property such as `connie-content-type`, `convertMDtoADF` returns an `Error` as the value of a property. It does not throw. The plugin takes the two properties that can do this out of the note first.
 - **2026-12-24** `ensureAllFilesExistInConfluence` looks up or makes all pages of a batch at once, and one failure ends the batch. It also takes over any page below the parent page that has the right title, whoever it belongs to. A page with that title elsewhere in the space is an error. `src/StructuredPublisher.ts` therefore finds and makes the pages itself, and gives the library only pages that it has fetched.
 - **2026-12-24** Its code mark excludes links, colours and all font styles, so bold text ends at a code span. It also replaces `[ ]` and `[x]` in the code of a list item. Code spans therefore go through it as marks.
 - **2026-12-24** It parses each body cell of a table as Markdown of its own. In `|x|1)|` or `|x|+|`, without spaces and with another row below, the cell makes it loop for ever. `#`, `***` or three backticks without spaces lose their text. `protectCells` in `src/nestedBlocks.ts` puts an invisible character in front.
@@ -29,6 +29,7 @@ Measured on 24 December 2026 with the corpus check and a script over the propert
 - **2026-12-24** The results of a publish used to hold the converted form of every page, about half a gigabyte (`70a17f7`).
 - **2026-12-24** Of the first headings, 2,390 repeat the title as it is, about 800 in another form, 40 have an identifier that the title does not have, and 129 say something else.
 - **2026-12-24** Every value of `subject` is the id of another note. The vocabulary lists tags only, so it used to remove the labels made from `type` on 2,927 pages.
+- **2026-12-24** Its exclusion list leaves out a folder of scripts, and 18 of its published notes have 37 links to them. Its content specification counts on the plugin to attach these. So an exclusion pattern stops a page, and not a file that a published note links to (`src/linkResolver.ts`).
 
 ## Obsidian
 

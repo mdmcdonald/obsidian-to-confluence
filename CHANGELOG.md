@@ -24,43 +24,52 @@
 * Every folder is a page. If "Preserve folder structure" was off, the next publish makes a page for
   every folder and moves the notes below it. "Publish the root landing note into the parent page" is
   turned off then, because it had no effect before.
-* The page of a folder has the title of its landing note, if it has one. Before, that was a choice, and
-  the default was the name of the folder. The setting that gave folders another title is gone: put a
-  README or index note in the folder, with the title you want.
+* A page that you made by hand keeps its text when a folder without a landing note has its title.
+  The notes of the folder go below it, and the results say so. Before, its text was replaced by a
+  page tree.
+* The page of a folder has the title of its landing note, if it has one. Before, that was a choice,
+  and the default was the name of the folder. The setting that gave folders another title is gone:
+  put a README or index note in the folder, with the title you want. If the folder has no such note,
+  its old page stays behind, empty: delete it in Confluence.
 * The setting for a list of child pages on folder pages is gone. A folder without a landing note has
   a page tree, as before.
 * "Remove a first heading that repeats the title" is a switch. The heading goes when it says no more
   than the title, whatever the case, an emoji in front, or a colon or dash between words. One with
-  an identifier that the title does not have stays. The choice "Always" is gone, because it also
-  removed other headings.
-* "Attach linked files" is a switch that takes the place of three settings. It applies to every linked
-  file that is not a note. A vault that linked to the files at another address shows only the text
-  of these links.
+  an identifier that the title does not have stays, and so does one with a link or an image in it.
+  The choice "Always" is gone, because it also removed other headings.
+* "Attach linked files" is a switch that takes the place of three settings. It applies to every
+  linked file that is not a note, also when an exclusion pattern matches the file. A vault that
+  linked to the files at another address shows only the text of these links.
 * "Max pages to remove per publish" is only shown when pages of deleted notes go to the trash.
 * A new vault takes titles from the `title` property, or else the first heading or the file name, and
   leaves out a first heading that repeats the title.
-* "Clear the cache of Mermaid diagrams" and "Forget what has been published to Confluence" are commands.
-  They were buttons in the settings.
+* "Clear the cache of Mermaid diagrams" and "Forget what has been published to Confluence" are
+  commands. They were buttons in the settings.
 * Refuse a number that is not valid, and say which value is in force. Before, a half-typed
   number was saved.
 
 ### Properties of a note
 
-* "Properties in the metadata panel" is a list. It can show any property, under any name, and list the
-  notes that name this one in a property of theirs. It starts with the properties that the panel had,
-  or empty if "Metadata panel" was off.
-* Every value in the panel can be a link: a `[[wikilink]]`, a web address, or the file name or `id` of
-  another published note. So `subject` links to the page on that subject, if there is one.
+* "Properties in the metadata panel" is a list. It can show any property, under any name, and list
+  the notes that name this one in a property of theirs. It starts with the properties that the panel
+  had, or empty if "Metadata panel" was off.
+* Every value in the panel can be a link: a `[[wikilink]]`, a web address, or the file name or `id`
+  of another published note. So `subject` links to the page on that subject, if there is one.
+* Without `[[ ]]`, a value has to name exactly one published note. Properties such as `parent` and
+  `related` also accepted `Note#Heading`, `Note|text` and a name that several notes share. These are
+  text now, so put the brackets around them.
 * The panel only removes hyphens from ids such as `topic:machine-learning` and from terms such as
   `in-progress`. Before, `REQ-012` was shown as "REQ 012", and the start of a value such as
   `Radar: an overview` was left out.
-* "Properties used as labels" is a list too, with any properties and the text in front of their labels.
-  It takes the place of eight switches and a field with JSON.
+* "Properties used as labels" is a list too, with any properties and the text in front of their
+  labels. It takes the place of eight switches and a field with JSON.
 * The vocabulary file limits the labels from `tags` only. Before, a vocabulary without the types of
   notes removed all labels made from `type` without a word. If you get labels that you do not want,
   take their property out of the list.
 * A note with several values under `type` gets a label for each. Before, they were joined into one,
-  such as `concept-hub`.
+  such as `concept-hub`. A note with both `type` and `document_type` gets labels from both.
+* A label that a person added in Confluence stays theirs when the note gives it as well. Before, it
+  went as soon as the note no longer gave it.
 * Ignore an empty item in a list. It became the label `null`, and was shown as "null" in the panel.
 * Read the vocabulary file with Obsidian's own YAML parser. Before, the terms of a list in square
   brackets were lost when it went on over several lines. A file that is missing, is not valid YAML or
@@ -71,9 +80,10 @@
 * Signing in with a username and password.
 * The command "Update Confluence Page Settings" and its window. Edit the properties of the note in
   Obsidian instead. They work as before.
-* Blog posts. A note with `connie-content-type: blogpost` is reported and not published. To publish it
-  as a page, remove `connie-content-type` and `connie-page-id` from it. Its blog post stays in
-  Confluence, also in "trash" mode. `connie-blog-post-date` has no effect any more.
+* Blog posts. A note with `connie-content-type: blogpost` is reported and not published, and links
+  to it become text. To publish it as a page, remove `connie-content-type` and `connie-page-id` from
+  it. Its blog post stays in Confluence, also in "trash" mode. `connie-blog-post-date` has no effect
+  any more.
 * `adf` code blocks, which put Confluence Cloud's page format into a page. They are shown as code.
 * Atlassian's client for feature flags. It was never set up and never connected to anything, but the
   plugin file held the addresses of Atlassian's services.

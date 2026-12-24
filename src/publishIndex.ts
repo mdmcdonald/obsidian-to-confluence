@@ -74,7 +74,7 @@ export class PublishIndex {
 	private readonly plainTitles = new Map<string, string>();
 	private readonly folders = new Map<string, FolderTitle>();
 	private readonly pathsByStem = new Map<string, string[]>();
-	private readonly pathById = new Map<string, string>();
+	private readonly pathsById = new Map<string, string[]>();
 
 	/**
 	 * @param parentPageTitle the configured parent page's title, given only when
@@ -179,8 +179,7 @@ export class PublishIndex {
 			const stem = basename.toLowerCase();
 			this.pathsByStem.set(stem, [...(this.pathsByStem.get(stem) ?? []), path]);
 			const id = frontmatter?.id == null ? "" : stripQuotes(String(frontmatter.id));
-			// An id that several notes have names none of them.
-			if (id) this.pathById.set(id, this.pathById.has(id) ? "" : path);
+			if (id) this.pathsById.set(id, [...(this.pathsById.get(id) ?? []), path]);
 		}
 	}
 
@@ -199,9 +198,9 @@ export class PublishIndex {
 		return this.pathsByStem.get(stem.toLowerCase()) ?? [];
 	}
 
-	/** The one published note whose frontmatter `id` this is. */
-	pathOfId(id: string): string | undefined {
-		return this.pathById.get(id) || undefined;
+	/** Published notes whose frontmatter `id` this is. */
+	pathsWithId(id: string): readonly string[] {
+		return this.pathsById.get(id) ?? [];
 	}
 
 	folderTitles(): FolderTitle[] {

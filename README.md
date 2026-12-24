@@ -69,7 +69,7 @@ HTTPS address. You can revoke a token in Confluence at any time.
 | Publish Current File to Confluence | Publishes the open note. So does a click on the plugin's text in the status bar. |
 | Force republish all to Confluence (ignore unchanged) | Publishes every note, changed or not. |
 | Enable or Disable publishing to Confluence | Includes the open note, or leaves it out. |
-| Forget what has been published to Confluence | The next **Publish All** sends every note again, and keeps the pages of notes that you deleted before it. |
+| Forget what has been published to Confluence | The next **Publish All** sends every note again. Pages of notes that are gone already stay in Confluence, and so do labels that no longer apply. |
 | Clear the cache of Mermaid diagrams | Diagrams are drawn again when their notes are next published. |
 
 A window with the results opens at the end. It lists the notes that failed, with the reason,
@@ -93,7 +93,8 @@ A note is published when it is in **Folder to publish** and nothing below leaves
 
 - **Exclusion patterns** and **Exclusion list file** leave notes out by path. The patterns work
   like those of `.gitignore`: `_drafts/` matches at any depth, `/archive/**` only at the top of
-  the publish folder, and `!/archive/keep/**` brings notes back.
+  the publish folder, and `!/archive/keep/**` brings notes back. They do not stop a file from being
+  attached to a published note that links to it.
 - `connie-publish: false` in a note leaves it out.
 - `connie-publish: true` publishes a note, even one outside the folder or matched by a pattern.
 
@@ -124,6 +125,8 @@ The plugin never overwrites these pages. It reports the note instead:
 - the parent page and the pages above it. The exception is the root landing note, if you turn
   that on, and only while nobody else has edited the parent page;
 - a page outside the parent page that only has the same title;
+- a page with a text of its own and the title of a folder that has no landing note. The notes of the
+  folder go below it;
 - a blog post. The plugin publishes pages only, so it also leaves out a note with
   `connie-content-type: blogpost`.
 
@@ -139,7 +142,8 @@ The plugin never overwrites these pages. It reports the note instead:
 - Titles come from the `title` property, the first heading or the file name (**Page title
   source**). The page of a folder with a landing note has the title of that note.
 - Confluence shows the title above the text, so a first heading that only repeats it is left out
-  (**Remove a first heading that repeats the title**). A heading that says more stays.
+  (**Remove a first heading that repeats the title**). A heading that says more, or that has a link
+  or an image in it, stays.
 - Titles are unique in a Confluence space. Notes that share one get a short code, and folders
   that share one get the name of their parent folder in front.
 - **Publish the root landing note into the parent page** writes the landing note of the folder
@@ -164,7 +168,8 @@ source
 - `<parent: Parts` lists the notes that name this one in their `parent`. It works for any property.
 - If two lines have the same row name, the first property that the note has is shown.
 - A value becomes a link when it is a `[[wikilink]]`, a web address, or the file name or `id` of
-  another published note. A number is never looked up.
+  another published note. A number is never looked up. Without the brackets, a name that several
+  notes share stays text, and so does `Note#Heading`.
 - `topic:machine-learning` is shown as "machine learning" and `in-progress` as "in progress". Other
   values, such as `REQ-012`, are shown as you wrote them.
 

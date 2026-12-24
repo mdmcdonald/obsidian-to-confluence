@@ -153,6 +153,16 @@ test("drawings and the check report are never published, even when opted in", ()
 	assert.equal(status("Docs/About excalidraw.md"), "published");
 });
 
+test("a note that is meant to be a blog post is not published, unless something else holds it back already", () => {
+	const post = { "connie-content-type": "blogpost" };
+	assert.equal(status("Docs/a.md", post), "not-a-page");
+	assert.equal(status("Other/a.md", { ...post, "connie-publish": true }), "not-a-page");
+	assert.equal(status("Docs/_drafts/a.md", post), "excluded");
+	assert.equal(status("Docs/a.md", { ...post, "connie-publish": false }), "opted-out");
+	assert.equal(status("Other/a.md", post), "out-of-scope");
+	for (const type of ["page", null]) assert.equal(status("Docs/a.md", { "connie-content-type": type }), "published");
+});
+
 test("a note Obsidian has not indexed is not decided either way", () => {
 	assert.equal(publishStatus("Docs/a.md", null, SCOPE), "not-indexed");
 });

@@ -98,6 +98,10 @@ test("a value that is a link counts as its text", () => {
 	assert.deepEqual(labelsOf(note, ["area"]), ["signal-processing", "radar", "data-mesh"]);
 });
 
+test("a listed property that every object has gives no label", () => {
+	assert.deepEqual(derivePageLabels({}, parsePropertyLines(["constructor", "toString"]), new Set()).labels, []);
+});
+
 test("equal labels appear once", () => {
 	assert.deepEqual(labelsOf({ tags: ["ai"], subject: ["AI", "Ai", "A.I."] }, ["tags", "subject"]), ["ai", "a-i"]);
 });

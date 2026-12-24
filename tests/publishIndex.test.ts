@@ -114,7 +114,7 @@ test("a shortened title is reported once, and not for a root landing note that n
 	assert.deepEqual(problems(indexOf({ "r/A/index.md": long, "r/b.md": {} })), ["title-truncated: r/A/index.md"]);
 });
 
-test("notes are found by file name in any case, and by an id that only one of them has", () => {
+test("notes are found by file name in any case, and by their id", () => {
 	const index = indexOf({
 		"r/b/Radar.md": { frontmatter: { id: '"kb:Radar"' } },
 		"r/c/radar.md": {},
@@ -125,10 +125,10 @@ test("notes are found by file name in any case, and by an id that only one of th
 	});
 	assert.deepEqual(index.pathsNamed("RADAR"), ["r/b/Radar.md", "r/c/radar.md"]);
 	assert.deepEqual(index.pathsNamed("gone"), []);
-	assert.equal(index.pathOfId("kb:Radar"), "r/b/Radar.md");
-	assert.equal(index.pathOfId("42"), "r/A/index.md");
-	assert.equal(index.pathOfId("twice"), undefined);
-	assert.equal(index.pathOfId("kb:Gone"), undefined);
+	assert.deepEqual(index.pathsWithId("kb:Radar"), ["r/b/Radar.md"]);
+	assert.deepEqual(index.pathsWithId("42"), ["r/A/index.md"]);
+	assert.equal(index.pathsWithId("twice").length, 3);
+	assert.deepEqual(index.pathsWithId("kb:Gone"), []);
 });
 
 test("a landing note that does not name its folder does not compete for its own title", () => {

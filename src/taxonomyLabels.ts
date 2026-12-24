@@ -5,8 +5,8 @@
  */
 import { wikilinkValue } from "./linkSyntax";
 import { baseName } from "./paths";
-import type { PropertyLine } from "./propertyLists";
-import { stringList, stripQuotes, withoutNamespace } from "./text";
+import { valuesOf, type PropertyLine } from "./propertyLists";
+import { stripQuotes, withoutNamespace } from "./text";
 
 /** Confluence truncates long labels; 255 is the documented ceiling. */
 export const MAX_LABEL_LENGTH = 255;
@@ -53,7 +53,7 @@ export function derivePageLabels(
 	for (const { property, text, isReverse } of lines) {
 		if (isReverse) continue;
 		const prefix = text.toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, "-");
-		for (const term of stringList(frontmatter[property]).map((value) => slugifyLabel(termOf(value)))) {
+		for (const term of valuesOf(frontmatter, property).map((value) => slugifyLabel(termOf(value)))) {
 			if (term === "") continue;
 			const label = `${prefix}${term}`.slice(0, MAX_LABEL_LENGTH);
 			const isAllowed =

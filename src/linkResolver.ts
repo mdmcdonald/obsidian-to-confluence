@@ -131,7 +131,10 @@ export class LinkResolver implements PageLinks {
 		return title === undefined ? text("folder-not-published") : { kind: "page", title };
 	}
 
-	/** A file that is not a note (F4c). A link to it leads nowhere unless it is attached to the page. */
+	/**
+	 * A file that is not a note (F4c). A link to it leads nowhere unless it is attached to the
+	 * page. The exclusion patterns are about pages, so they do not stop it.
+	 */
 	private file(path: string): LinkDestination {
 		if (!this.settings.attachLinkedFiles) return text("asset-link-dropped");
 		return { kind: "attachment", filename: attachmentNameFor(path, this.attachmentNames) };

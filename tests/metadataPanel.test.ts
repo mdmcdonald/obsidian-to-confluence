@@ -172,6 +172,28 @@ test("a note's own id is not a link, though another note has that name", () => {
 	assert.deepEqual(rows, ["ID: REQ-012"]);
 });
 
+test("a note's own id is not a link when another note has the same id", () => {
+	const notes = { "r/a.md": { id: "plan" }, "r/b.md": { id: "plan" }, "r/plan.md": {} };
+	assert.deepEqual(panelOf(notes, ["id: ID"]).rows, ["ID: plan"]);
+});
+
+test("a [[link]] can name a note by its id", () => {
+	const notes = {
+		"r/a.md": { related: ["[[kb:sonar]]", "[[kb:sonar#Range|how far]]", "[[kb:radar]]"], id: "kb:radar" },
+		"r/Sonar basics.md": { id: "kb:sonar" },
+	};
+	assert.deepEqual(panelOf(notes, ["related"]), {
+		rows: ["Related: Sonar basics → Sonar basics; how far → Sonar basics#Range; a"],
+		reports: [],
+	});
+});
+
+test("a listed property that every object has is not taken for one of the note", () => {
+	const inherited = ["constructor", "toString", "<valueOf"];
+	assert.deepEqual(panelOf({ "r/a.md": {}, "r/b.md": {} }, inherited).rows, []);
+	assert.deepEqual(panelOf({ "r/a.md": { constructor: "Kim" } }, inherited).rows, ["Constructor: Kim"]);
+});
+
 test("a name leads to the published note when Obsidian would open a draft", () => {
 	const notes = { "drafts/Plan.md": {}, "r/a.md": { see: "Plan" }, "r/Plan.md": {} };
 	const { rows, reports } = panelOf(notes, ["see"]);

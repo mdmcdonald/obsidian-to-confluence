@@ -10,6 +10,9 @@ const kinds = (results: { diagnostics?: { kind: string; sourcePath: string }[] }
 // The landing note comes last, so earlier batches need its page before its own batch.
 const FOLDER = { "Docs/Sub/a.md": "A", "Docs/Sub/b.md": "B", "Docs/x/c.md": "C", "Docs/Sub/index.md": "Landing" };
 
+/** Titles from file names, so a note is only read for its text. One that cannot be read then fails as late as that. */
+const READ_LATE = { titleSource: "filename" } as const;
+
 test("each page is written once, however many batches need its folder", async () => {
 	const h = await startPlugin(FOLDER, { batchSize: 1 });
 	const results = await h.publish();
@@ -108,19 +111,20 @@ test("a note that cannot be converted does not hold up the others", async () => 
 		const h = await startPlugin(
 			{
 				"Docs/Sub/a.md": "A",
-				"Docs/Sub/README.md": { frontmatter: { "connie-content-type": "wiki" } },
+				"Docs/Sub/README.md": "R",
 				"Docs/Sub/z.md": "Z",
-				"Docs/b.md": { frontmatter: { "connie-content-type": "wiki" } },
+				"Docs/b.md": "B",
 				"Docs/c.md": "C",
 			},
-			{ batchSize },
+			{ batchSize, ...READ_LATE },
 		);
+		for (const path of ["Docs/Sub/README.md", "Docs/b.md"]) h.unreadable.add(path);
 		const results = await h.publish();
 		assert.deepEqual(publishedPaths(results).sort(), ["Docs/Sub/a.md", "Docs/Sub/z.md", "Docs/c.md"]);
 		assert.deepEqual(results.failedFiles.map(({ fileName }) => fileName).sort(), ["Docs/Sub/README.md", "Docs/b.md"]);
-		for (const { reason } of results.failedFiles)
-			assert.match(reason, /^Could not be converted\. Its connie-content-type is "wiki"/);
+		for (const { reason } of results.failedFiles) assert.match(reason, /^Could not be converted\. EACCES/);
 
+		h.unreadable.delete("Docs/Sub/README.md");
 		h.edit("Docs/Sub/README.md", "Text", {});
 		assert.deepEqual(publishedPaths(await h.publish()), ["Docs/Sub/README.md"]);
 		assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"]);
@@ -158,17 +162,20 @@ test("a folder page that is written in a later batch is not called a failure", a
 });
 
 test("a note can be published when the landing note above it cannot be converted or read", async () => {
-	for (const state of ["published before", "new"]) {
-		const h = await startPlugin(FOLDER);
+	for (const [state, settings] of [
+		["published before", READ_LATE],
+		["new", READ_LATE],
+		["published before", {}],
+		["new", {}],
+	] as const) {
+		const h = await startPlugin(FOLDER, settings);
 		if (state === "published before") await h.publish();
-		h.setFrontmatter("Docs/Sub/index.md", (fm) => (fm["connie-content-type"] = "wiki"));
+		h.unreadable.add("Docs/Sub/index.md");
 		h.edit("Docs/Sub/a.md", "A again");
 		const results = await h.publish("Docs/Sub/a.md");
 		assert.deepEqual([publishedPaths(results), results.failedFiles], [["Docs/Sub/a.md"], []], state);
 		assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"], state);
 		if (state === "published before") assert.match(h.dc.page("Sub").body, /Landing/);
-		h.unreadable.add("Docs/Sub/index.md");
-		assert.deepEqual((await h.publish("Docs/Sub/a.md")).failedFiles, [], state);
 	}
 });
 
@@ -322,14 +329,17 @@ test("a full publish reports the notes that Obsidian has not indexed", async () 
 });
 
 test("a pinned landing page stays where it is when its note cannot be converted", async () => {
-	const h = await startPlugin({
-		"Docs/Sub/README.md": { frontmatter: { "connie-dont-change-parent-page": true }, body: "Landing" },
-		"Docs/Sub/a.md": "A",
-		"Docs/z.md": "Z",
-	});
+	const h = await startPlugin(
+		{
+			"Docs/Sub/README.md": { frontmatter: { "connie-dont-change-parent-page": true }, body: "Landing" },
+			"Docs/Sub/a.md": "A",
+			"Docs/z.md": "Z",
+		},
+		READ_LATE,
+	);
 	await h.publish();
 	h.dc.page("Sub").parent = h.dc.page("z").id;
-	h.setFrontmatter("Docs/Sub/README.md", (fm) => (fm["connie-content-type"] = "wiki"));
+	h.unreadable.add("Docs/Sub/README.md");
 	h.edit("Docs/Sub/a.md", "A again");
 	await h.publish();
 	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "z", "Sub", "a"]);

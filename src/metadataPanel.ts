@@ -4,10 +4,9 @@
  */
 import type { LinkResolver } from "./linkResolver";
 import { wikilinkValue, type LinkDestination, type ReportLink } from "./linkSyntax";
-import { readableName, type PropertyLine } from "./propertyLists";
+import { readableName, valuesOf, type PropertyLine } from "./propertyLists";
 import type { PublishIndex } from "./publishIndex";
 import type { MetaField, MetaValue } from "./sentinels";
-import { stringList } from "./text";
 
 type Frontmatter = Readonly<Record<string, unknown>>;
 
@@ -39,7 +38,7 @@ export class MetadataPanels {
 		const title = this.index.titleOf(path);
 		if (title === undefined) return;
 		for (const [property, namedBy] of this.namedBy) {
-			for (const value of stringList(frontmatter?.[property])) {
+			for (const value of valuesOf(frontmatter, property)) {
 				const { link } = this.valueOf(value, path, links);
 				if (link?.kind !== "page") continue;
 				namedBy.set(link.title, (namedBy.get(link.title) ?? new Set()).add(title));
@@ -57,7 +56,7 @@ export class MetadataPanels {
 			if (rows.has(label)) continue;
 			const values = isReverse
 				? this.pagesNaming(title, property)
-				: stringList(frontmatter?.[property]).map((value) => this.valueOf(value, path, links, report));
+				: valuesOf(frontmatter, property).map((value) => this.valueOf(value, path, links, report));
 			if (values.length > 0) rows.set(label, values);
 		}
 		return [...rows].map(([label, values]) => ({ label, values }));
@@ -78,20 +77,30 @@ export class MetadataPanels {
 			if (pageName === "") return { text: alias ?? anchor ?? value };
 			const destination = links.wikilink(pageName);
 			const { problem } = destination;
+			const withId = problem?.kind === "target-not-in-vault" ? this.noteWithId(pageName) : undefined;
+			if (withId) return toValue(alias ?? withId.title, withId.destination, ownTitle, anchor);
 			if (problem) report?.(problem.kind, pageName, problem.detail ?? alias);
 			return toValue(alias ?? pageName, destination, ownTitle, anchor);
 		}
 		if (/^https?:\/\/\S+$/i.test(value)) return { text: value, url: value };
 		const text = readableValue(value);
-		const withId = this.index.pathOfId(value);
 		// A number, such as a year, is not meant as the name of a note.
-		if (withId === ownPath || /^\d+$/.test(value)) return { text };
+		if (this.index.pathsWithId(value).includes(ownPath) || /^\d+$/.test(value)) return { text };
 		const named = links.note(value);
 		if (isCertain(named, value)) return toValue(value, named, ownTitle);
-		const title = withId === undefined ? undefined : this.index.titleOf(withId);
-		if (withId === undefined || title === undefined || title === ownTitle) return { text };
-		// Without what was added to make the title unique, which says nothing to a reader.
-		return toValue(this.index.plainTitleOf(withId) ?? title, { kind: "page", title }, ownTitle);
+		const withId = this.noteWithId(value);
+		return withId ? toValue(withId.title, withId.destination, ownTitle) : { text };
+	}
+
+	/**
+	 * The one note that has this id. Its title is without what was added to make it
+	 * unique, which says nothing to a reader.
+	 */
+	private noteWithId(id: string): { title: string; destination: LinkDestination } | undefined {
+		const [path, another] = this.index.pathsWithId(id);
+		const title = path === undefined || another !== undefined ? undefined : this.index.titleOf(path);
+		if (title === undefined) return undefined;
+		return { title: this.index.plainTitleOf(path) ?? title, destination: { kind: "page", title } };
 	}
 }
 

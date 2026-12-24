@@ -25,6 +25,7 @@ import {
 	compileExcludes,
 	excludeFileFormat,
 	matchesExclusion,
+	NOT_PUBLISHED_REASON,
 	parseExcludeFile,
 	publishStatus,
 	type ExcludePredicate,
@@ -149,7 +150,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 	 * pages they have remain theirs.
 	 */
 	heldBackNotes(): string[] {
-		return this.notesWithStatus("out-of-scope", "not-indexed", "unreadable");
+		return this.notesWithStatus("out-of-scope", "not-indexed", "unreadable", "not-a-page");
 	}
 
 	getAllPublishableFilePaths(): string[] {
@@ -290,6 +291,10 @@ export default class ObsidianAdaptor implements NoteLoader {
 		}
 		await this.loadVocabulary();
 		await this.checkUnparsedNotes();
+		for (const path of this.notesWithStatus("not-a-page")) {
+			const type = String(this.frontmatterOf(path)?.["connie-content-type"]);
+			this.recordDiagnostic(makeDiagnostic("note-not-a-page", path, type, NOT_PUBLISHED_REASON["not-a-page"]));
+		}
 
 		const notes: NoteSource[] = [];
 		for (const path of this.getAllPublishableFilePaths()) {
@@ -396,9 +401,6 @@ export default class ObsidianAdaptor implements NoteLoader {
 		const path = file.absoluteFilePath;
 		try {
 			const page = convertMDtoADF(file, librarySettings(this.settings));
-			// The library puts an error where the value of an invalid property should be.
-			const invalid = Object.values(page).find((value: unknown) => value instanceof Error);
-			if (invalid) throw invalid;
 			// StructuredPublisher moves pages itself, so an update need not name a parent.
 			page.dontChangeParentPageId = true;
 			completePage(page.contents, file.contents, this.settings.confluenceBaseUrl, (kind, text) =>
@@ -491,14 +493,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 			throw new Error(`${path} is not in the publish set.`);
 		}
 		const frontmatter = { ...this.frontmatterOf(path) };
-		const contentType = frontmatter["connie-content-type"];
-		if (contentType != null && contentType !== "page") {
-			throw new Error(
-				`Its connie-content-type is "${contentType}", and the plugin only publishes pages. To publish the note as a page, ` +
-					"remove connie-content-type from it. If its connie-page-id is the number of a blog post, remove that too.",
-			);
-		}
-		// Either of these can tell the library to make a blog post.
+		// With either of these, the library can make a blog post or refuse the note.
 		delete frontmatter["connie-content-type"];
 		delete frontmatter["connie-blog-post-date"];
 		const links = this.linksOn(path);

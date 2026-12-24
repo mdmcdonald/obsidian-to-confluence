@@ -144,6 +144,7 @@ export class PublishRun {
 		try {
 			const expand = ["space", "version", "body.storage", "ancestors"];
 			const page = await client.content.getContentById({ id, expand });
+			if (page.type !== undefined && page.type !== "page") throw new Error(`It is a ${page.type} and not a page.`);
 			if (!page.space?.key) throw new Error("Confluence did not say which space it is in.");
 			const parentPage = {
 				id: String(page.id),
@@ -325,7 +326,8 @@ export class PublishRun {
 		}
 	}
 
-	private record({ node, successfulUploadResult, reason, waitsFor }: PageResult, publisher: StructuredPublisher): void {
+	private record(result: PageResult, publisher: StructuredPublisher): void {
+		const { node, successfulUploadResult, reason, waitsFor, ownLabels = [] } = result;
 		const path = node.file.absoluteFilePath;
 		if (!successfulUploadResult) {
 			this.fail(path, { reason: reason ?? "The publisher gave no reason.", waitsFor });
@@ -354,7 +356,7 @@ export class PublishRun {
 			server: settings.confluenceBaseUrl,
 			// An empty hash never matches, so the note is published again next time.
 			hash: isComplete ? (this.hashes.get(path) ?? "") : "",
-			labels: adaptor.getLabelsFor(path),
+			labels: ownLabels,
 			parentId: publisher.pageIds.get(adaptor.index.parentChainOf(path).at(-1) ?? ""),
 			...(pageId === settings.confluenceParentId ? { isParentPage: true as const } : {}),
 		});
