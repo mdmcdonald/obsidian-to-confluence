@@ -4,18 +4,18 @@ Every entry is UNVERIFIED. Each gives the test that would settle it. All of them
 
 ## The server honours the start number of a list
 
-**24 December 2026. No confirmations.** `src/AdfToStorageFormat.ts` already writes `<ol start="N">` when it is given the number, but the library loses the number first.
+**24 December 2026. No confirmations.** `src/AdfToStorageFormat.ts` already writes `<ol start="N">` when it is given the number, but the library loses the number first. Against it: the person who asked Atlassian for this in [CONFSERVER-46419](https://jira.atlassian.com/browse/CONFSERVER-46419) wrote that the tag honours no attributes, and the request was closed as Won't Do in 2018.
 
 **Test.** Save a page with `<ol start="4"><li>x</li></ol>` in storage format, through the source editor or REST. If the page shows 4, pass the number on in `completePage` (`src/parsedPage.ts`). If it shows 1, or the attribute is gone when the page is read back, keep the gap that the README describes.
 
 ## The server keeps tables and headings inside a list item
 
-**24 December 2026. No confirmations.** Since `1f5d621` such blocks are written inside `<li>`. The simulated server accepts any storage format.
+**24 December 2026. No confirmations.** Since `1f5d621` such blocks are written inside `<li>`. The simulated server accepts any storage format, and Atlassian's documentation says nothing about such blocks in a list item.
 
 **Test.** Publish a note with a table and a heading in a list item. The page must show both in the item, and still do so after an edit in the Confluence editor.
 
 ## The code macro shows an error for a language that it does not know
 
-**24 December 2026. No confirmations.** The converter passes on every language name except `mermaid`. In the corpus, `gherkin` is the only name that Confluence may not know, in one block.
+**24 December 2026. No confirmations.** The converter passes on every language name except `mermaid`. The [documentation of the macro for 9.2](https://confluence.atlassian.com/conf92/code-block-macro-1477576170.html) lists display names, not the values to store, and does not say what an unknown one does. Three names that the corpus sends are not on the list in that form: `text` (10 blocks, listed as PlainText), `cpp` (2, listed as C++) and `gherkin` (1, not listed at all).
 
-**Test.** Save a code macro with the language `nosuchlanguage`. If the page shows an error in place of the code, pass on only the names that the macro documents.
+**Test.** Save a code macro with the language `nosuchlanguage`. Do the same with `text` and `cpp`. If a page shows an error in place of the code, pass on only the names that work.
