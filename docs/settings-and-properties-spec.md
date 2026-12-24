@@ -1,6 +1,6 @@
 # Fewer settings, any properties: specification
 
-**Status:** approved on 24 December 2026. It carries out the [scope audit](reviews/2026-12-24-scope-audit.md).
+**Status:** approved and carried out on 24 December 2026, in commits `3edd1be` to `8ee7f99`. It carries out the [scope audit](reviews/2026-12-24-scope-audit.md).
 **Changes to the older specification:** [navigation-publishing-spec.md](navigation-publishing-spec.md) describes several settings that this document removes. Where the two differ, this one holds.
 
 ## 1. Purpose

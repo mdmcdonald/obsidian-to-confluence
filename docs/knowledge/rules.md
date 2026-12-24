@@ -10,7 +10,7 @@ Model a doubt about the server in `tests/support/`, or give the owner a small te
 
 ## Count what is not a word
 
-When a change must not alter pages, compare images, line breaks, links, tables and headings as well as the words, in every publishing mode. A comparison of the words alone passes when an image is gone.
+When a change must not alter pages, compare images, line breaks, links, tables and headings as well as the words, with every setting that changes pages. A comparison of the words alone passes when an image is gone.
 
 **High confidence. Last applied 24 December 2026.** `1f5d621` lost images and line breaks after a link, and published hexadecimal code when "Preserve folder structure" was off. The tests, a fuzz run and a comparison of 855 pages had all passed. `8a5b13f` fixed both.
 

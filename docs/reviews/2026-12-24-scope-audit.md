@@ -1,6 +1,6 @@
 # Scope audit: what the plugin does not need
 
-24 December 2026, at `d6cd696`. This was a proposal. The owner approved it the same day, with sign-in by token only, and [the specification](../settings-and-properties-spec.md) carries it out.
+24 December 2026, at `d6cd696`. This was a proposal. The owner approved it the same day, with sign-in by token only, and [the specification](../settings-and-properties-spec.md) says how. It was carried out the same day, in commits `3edd1be` to `8ee7f99`: the settings page has 18 rows, and `main.js` is 1,827 KB.
 
 Corrected on the same day: mentions do not only come from `adf` blocks. `[Ann](mention:userkey)` makes one too, and it works in Data Center, so mentions stay.
 
