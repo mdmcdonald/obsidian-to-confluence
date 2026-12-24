@@ -167,7 +167,6 @@ export class StructuredPublisher {
 		const { tree, refused, lifted, fetched } = await this.findOrMakePages(wanted);
 		const pages = pagesToWrite(tree, fetched, [this.target.parentPage.id]);
 		await Promise.all(pages.map((page) => this.savePageId(page)));
-		prepareAdfToUpload(pages, librarySettings(this.notes.settings));
 		for (const { file } of pages) {
 			const { absoluteFilePath: path, pageId } = file;
 			this.pageIds.set(path, pageId);
@@ -179,7 +178,9 @@ export class StructuredPublisher {
 		}
 
 		const root = this.rootPage(tree);
-		const due = (root ? [root, ...pages] : pages).filter(({ file: { absoluteFilePath: path, pageId } }) => {
+		const all = root ? [root, ...pages] : pages;
+		prepareAdfToUpload(all, librarySettings(this.notes.settings));
+		const due = all.filter(({ file: { absoluteFilePath: path, pageId } }) => {
 			if (this.written.has(pageId) || notConverted.has(path)) return false;
 			// The page of a landing note that cannot be read just now keeps its text.
 			if (isFolderPagePath(path)) return owners.get(pageId) === path;

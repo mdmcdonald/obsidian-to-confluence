@@ -96,3 +96,22 @@ test("a parent page that cannot be read ends the publish before anything is writ
 	await assert.rejects(h.publish(), /Could not read the parent page \(999\)/);
 	assert.deepEqual(h.dc.titles(), ["Home"]);
 });
+
+test("a mention in the root landing note is a mention on the parent page", async () => {
+	const h = await startPlugin(
+		{ "Docs/README.md": "Ask [Ann](mention:abc)", "Docs/a.md": "Ask [Ann](mention:abc)", "Docs/b.md": "B" },
+		{ publishRootLanding: true },
+	);
+	await h.publish();
+	assert.match(h.dc.page("a").body, /<ri:user ri:userkey="abc" \/>/);
+	assert.equal(h.dc.page("Home").body, h.dc.page("a").body);
+});
+
+test("a root landing note that had a page of its own before is recognised as unchanged", async () => {
+	const h = await startPlugin(NOTES);
+	await h.publish();
+	await h.configure({ publishRootLanding: true });
+	await h.publish();
+	assert.match(h.dc.page("Home").body, /Welcome/);
+	assert.equal((await h.publish()).skipped, 4);
+});
