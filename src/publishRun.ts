@@ -253,7 +253,7 @@ export class PublishRun {
 			const parentId = publisher.parentIdOf(path);
 			return record?.hash && parentId !== undefined && record.parentId !== parentId;
 		});
-		for (const path of left) store.records[path].hash = "";
+		for (const path of left) this.publishAgain(path);
 		if (!now) return;
 		const skipped = left.filter((path) => !this.due.has(path));
 		this.due = new Set([...this.due, ...skipped]);
@@ -289,6 +289,8 @@ export class PublishRun {
 			console.error("[Confluence] A batch failed:", error);
 			for (const path of paths) this.fail({ path, reason: errorText(error) });
 		}
+		// Also landing notes that this run does not write: their page is moved all the same.
+		for (const path of publisher.incomplete) this.publishAgain(path);
 		this.releaseFolderPages(publisher);
 		try {
 			await this.parts.store.save();
@@ -324,7 +326,7 @@ export class PublishRun {
 		const pageId = String(adfFile.pageId);
 		const url = pageUrl(settings.confluenceBaseUrl, pageId);
 		this.published.set(path, { path, url, labelsChanged: labelResult === "updated" });
-		const isComplete = this.reportDiagrams(path, adfFile.contents) && !publisher.incomplete.has(path);
+		const isComplete = this.reportDiagrams(path, adfFile.contents);
 		recordPublished(store.records, path, {
 			pageId,
 			server: settings.confluenceBaseUrl,
@@ -353,11 +355,15 @@ export class PublishRun {
 		return failures.every(({ isInSource }) => isInSource);
 	}
 
-	/** A failed note keeps its record but loses its hash, so that the next publish tries it again. */
 	private fail(failure: RefusedNote): void {
 		const { path, reason } = failure;
 		console.error(`[Confluence] FAILED ${path}: ${reason}`);
 		this.failures.set(path, failure);
+		this.publishAgain(path);
+	}
+
+	/** Let the next publish write this note, though it has not changed. It keeps its record, but without the hash. */
+	private publishAgain(path: string): void {
 		const record = this.parts.store.records[path];
 		if (record) record.hash = "";
 	}
