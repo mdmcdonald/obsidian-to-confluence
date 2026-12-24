@@ -18,6 +18,14 @@ export type TitleSource = "frontmatter" | "first-heading" | "filename";
 /** Whether the body's first `# heading` is removed after it became the title. */
 export type ConsumeFirstHeading = "never" | "when-matching" | "always";
 
+/**
+ * What Confluence tells titles in a space apart by. "Radar" and "radar" cannot both
+ * exist there (CONFSERVER-28867), and looking one up finds the other (CONFSERVER-54813).
+ */
+export function titleKey(title: string): string {
+	return title.toLowerCase();
+}
+
 /** Confluence rejects titles longer than 255 characters. */
 export const MAX_TITLE_LENGTH = 255;
 

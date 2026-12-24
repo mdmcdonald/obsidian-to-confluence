@@ -4,6 +4,8 @@
  * orphan logic can be unit-tested in isolation.
  */
 
+import { baseName } from "./paths";
+
 export interface PublishRecord {
 	/** Confluence page id this note was last published to. */
 	pageId: string;
@@ -30,17 +32,66 @@ export interface PublishRecord {
 }
 
 /**
- * Drop records that are not keyed by a note. Earlier versions also recorded the
- * folder pages the publisher creates, which no note backs, so deletion
- * detection saw every one of them as orphaned.
+ * Bring the records of earlier versions up to date. Those versions also recorded
+ * the folder pages the publisher creates, which no note backs, so deletion
+ * detection saw every one of them as orphaned. They did not mark the parent page.
  */
-export function withoutFolderRecords(records: Record<string, PublishRecord>): Record<string, PublishRecord> {
-	return Object.fromEntries(Object.entries(records).filter(([path]) => /\.md$/i.test(path)));
+export function migrateRecords(
+	records: Readonly<Record<string, PublishRecord>>,
+	parentPageId: string,
+): Record<string, PublishRecord> {
+	return Object.fromEntries(
+		Object.entries(records)
+			.filter(([path]) => /\.md$/i.test(path))
+			.map(([path, record]) => [path, record.pageId === parentPageId ? { ...record, isParentPage: true } : record]),
+	);
 }
 
 /** Whether a record's page id means anything on this Confluence. */
 export function isOnServer(record: PublishRecord, server: string): boolean {
 	return record.server === undefined || record.server === server;
+}
+
+/**
+ * The notes whose page id is from another Confluence, where it is a different page.
+ * The id moves with a note, so the records of every path count.
+ */
+export function notesWithForeignIds(
+	paths: readonly string[],
+	pageIdOf: (path: string) => string | undefined,
+	records: Readonly<Record<string, PublishRecord>>,
+	server: string,
+): string[] {
+	const here = new Set<string>();
+	const elsewhere = new Set<string>();
+	for (const record of Object.values(records)) (isOnServer(record, server) ? here : elsewhere).add(record.pageId);
+	return paths.filter((path) => {
+		const id = pageIdOf(path);
+		if (id === undefined) return false;
+		const own = records[path];
+		return own?.pageId === id ? !isOnServer(own, server) : elsewhere.has(id) && !here.has(id);
+	});
+}
+
+/**
+ * When a note is deleted and another one is given its name, the record at that
+ * path is about the page of the first, while the second carries the id of its own.
+ * Move such a record to a path that no note has. The old page then counts as one
+ * whose note is gone, and publishing the second note does not erase the record.
+ */
+export function separateReplacedNotes(
+	records: Readonly<Record<string, PublishRecord>>,
+	pageIdOf: (path: string) => string | undefined,
+	server: string,
+): Record<string, PublishRecord> {
+	return Object.fromEntries(
+		Object.entries(records).map(([path, record]) => {
+			const id = pageIdOf(path);
+			// The parent page's id is never written into its note.
+			const isReplaced = id !== undefined && id !== record.pageId && !record.isParentPage && isOnServer(record, server);
+			return [isReplaced ? `${path} (page ${record.pageId}).md` : path, record];
+		}),
+	);
 }
 
 /**
@@ -50,7 +101,8 @@ export function isOnServer(record: PublishRecord, server: string): boolean {
  * The id in a note's frontmatter counts for more than a record, because it moves
  * with the note: a new note can have the path a renamed one was recorded under.
  * Copying a note copies the id too. The page then stays with the note it was
- * recorded for, or else with the one whose path sorts first.
+ * recorded for, or else with one that has the same file name, because the note has
+ * moved, or else with the one whose path sorts first.
  */
 export function pageOwners(
 	paths: readonly string[],
@@ -62,12 +114,17 @@ export function pageOwners(
 		const record = records[path];
 		return record && isOnServer(record, server) ? record.pageId : undefined;
 	};
+	const recordedNames = new Set(Object.keys(records).map((path) => `${recorded(path)}/${baseName(path)}`));
+	const claim = (path: string, id: string) =>
+		recorded(path) === id ? 2 : recordedNames.has(`${id}/${baseName(path)}`) ? 1 : 0;
 	const owners = new Map<string, string>();
 	// "Note.md" before "Note 1.md".
 	const stem = (path: string) => path.replace(/\.md$/i, "");
 	for (const path of [...paths].sort((a, b) => (stem(a) < stem(b) ? -1 : 1))) {
 		const id = pageIdOf(path);
-		if (id !== undefined && (!owners.has(id) || recorded(path) === id)) owners.set(id, path);
+		if (id === undefined) continue;
+		const other = owners.get(id);
+		if (other === undefined || claim(path, id) > claim(other, id)) owners.set(id, path);
 	}
 	for (const path of paths) {
 		const id = recorded(path);
@@ -86,11 +143,10 @@ export interface LivePages {
 	/** Base URL of the configured Confluence. */
 	server: string;
 	/**
-	 * For a path that was the landing note of a folder which is still published
-	 * but has no landing note any more: the id of the folder's page, or null when
-	 * this publish did not write it. Undefined for every other path.
+	 * Whether the path was that of the landing note of a folder that is still
+	 * published, without one, and whose page this publish has not dealt with.
 	 */
-	folderPageId(path: string): string | null | undefined;
+	isFolderPending(path: string): boolean;
 }
 
 export interface OrphanResult {
@@ -126,12 +182,10 @@ export function detectOrphans(records: Record<string, PublishRecord>, live: Live
 		if (!isOnServer(record, live.server)) continue; // the id is some other page here
 		if (!record.pageId || record.isParentPage || record.pageId === live.parentPageId) continue;
 		if (recordedIds.has(record.pageId)) continue; // moved, and recorded under its new path
-		const folderPageId = live.folderPageId(path);
-		if (folderPageId === record.pageId) continue; // still in use, as a folder page without a note
 		// Keep tracking the page under its old path while its new use is not
 		// settled: the note moved but has not been published from its new path,
 		// or the folder it was the landing note of has not been written since.
-		if (live.pageIds.has(record.pageId) || folderPageId === null) kept[path] = record;
+		if (live.pageIds.has(record.pageId) || live.isFolderPending(path)) kept[path] = record;
 		else orphaned[path] = record;
 	}
 	return { kept, orphaned };
@@ -151,13 +205,19 @@ export function exceedsRemovalCap(orphanCount: number, cap: number): boolean {
 // ---------------------------------------------------------------------------
 
 /**
- * Page id → the labels the plugin applied to that page. Keyed by page, not by
- * note, so that they are still known after a note has moved. A moved note can
- * leave a second record of the same page behind, so all of them count.
+ * Page id → the labels the plugin applied to that page, for every page that it has
+ * published on this server. Keyed by page, not by note, so that they are still known
+ * after a note has moved. A moved note can leave a second record of the same page
+ * behind, so all of them count.
  */
-export function ownedLabels(records: Readonly<Record<string, PublishRecord>>): Map<string, ReadonlySet<string>> {
+export function ownedLabels(
+	records: Readonly<Record<string, PublishRecord>>,
+	server: string,
+): Map<string, ReadonlySet<string>> {
 	const owned = new Map<string, Set<string>>();
-	for (const { pageId, labels = [] } of Object.values(records)) {
+	for (const record of Object.values(records)) {
+		if (!isOnServer(record, server)) continue;
+		const { pageId, labels = [] } = record;
 		const known = owned.get(pageId) ?? new Set();
 		for (const label of labels) known.add(label);
 		owned.set(pageId, known);

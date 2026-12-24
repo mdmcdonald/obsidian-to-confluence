@@ -54,10 +54,11 @@ interface RenderedPage {
 	droppedLabels: string[];
 }
 
-/** A note with nothing in it but what identifies its page. */
+/** A note with nothing in it but what identifies its page and where that page belongs. */
 function withoutContent(file: MarkdownFile): MarkdownFile {
-	const { "connie-title": title, "connie-page-id": pageId } = file.frontmatter;
-	return { ...file, contents: "", frontmatter: { "connie-title": title, "connie-page-id": pageId } };
+	const kept = ["connie-title", "connie-page-id", "connie-dont-change-parent-page"];
+	const frontmatter = Object.fromEntries(kept.map((key) => [key, file.frontmatter[key]]));
+	return { ...file, contents: "", frontmatter };
 }
 
 function countBy(values: Iterable<string>): Map<string, number> {
@@ -74,8 +75,10 @@ export default class ObsidianAdaptor implements NoteLoader {
 	exclusionProblem: { setting: string; reason: string } | undefined;
 	/** Compiled exclusion predicate, rebuilt by loadExclusionRules(). */
 	private excludes: ExcludePredicate = () => false;
-	/** Notes whose frontmatter is not valid YAML (see findUnreadableNotes). */
+	/** Notes whose frontmatter is not valid YAML (see checkUnparsedNotes). */
 	private unreadable: Set<string> = new Set();
+	/** The page ids of notes whose frontmatter Obsidian does not give (see checkUnparsedNotes). */
+	private unparsedPageIds: Map<string, string> = new Map();
 	/**
 	 * Notes whose `connie-page-id` is a page on another Confluence. The id is
 	 * ignored until this publish has found or made the page on this one.
@@ -137,12 +140,22 @@ export default class ObsidianAdaptor implements NoteLoader {
 		return !isPathInFolder(path, this.scope.folderToPublish) || matchesExclusion(path, this.scope);
 	}
 
+	/** Every note in the vault. */
+	allNotes(): string[] {
+		return this.vault.getMarkdownFiles().map((file) => file.path);
+	}
+
 	/** Every note with one of these statuses. */
 	notesWithStatus(...statuses: PublishStatus[]): string[] {
-		return this.vault
-			.getMarkdownFiles()
-			.map((file) => file.path)
-			.filter((path) => statuses.includes(this.publishStatus(path)));
+		return this.allNotes().filter((path) => statuses.includes(this.publishStatus(path)));
+	}
+
+	/**
+	 * Notes that are not published now, although nobody chose to unpublish them. The
+	 * pages they have remain theirs.
+	 */
+	heldBackNotes(): string[] {
+		return this.notesWithStatus("out-of-scope", "not-indexed", "unreadable");
 	}
 
 	getAllPublishableFilePaths(): string[] {
@@ -161,7 +174,8 @@ export default class ObsidianAdaptor implements NoteLoader {
 	/** The Confluence page id a note carries in its frontmatter. */
 	pageIdOf(path: string): string | undefined {
 		if (this.foreignPageIds.has(path)) return undefined;
-		const id = this.frontmatterOf(path)?.["connie-page-id"];
+		const frontmatter = this.frontmatterOf(path);
+		const id = frontmatter ? frontmatter["connie-page-id"] : this.unparsedPageIds.get(path);
 		return id == null || id === "" ? undefined : String(id);
 	}
 
@@ -212,17 +226,23 @@ export default class ObsidianAdaptor implements NoteLoader {
 	}
 
 	/**
-	 * Find the notes whose frontmatter is not valid YAML. Obsidian then reports none
-	 * at all, so an author's `connie-publish: false` would go unseen, and writing the
-	 * page id into the note fails.
+	 * Look into the notes whose frontmatter Obsidian does not give, because it has not
+	 * indexed them yet or because it is not valid YAML. In the second case an author's
+	 * `connie-publish: false` would go unseen, and writing the page id into the note
+	 * fails. Both kinds can have a page, which must not look as if its note were gone.
 	 */
-	private async findUnreadableNotes(): Promise<void> {
+	private async checkUnparsedNotes(): Promise<void> {
 		this.unreadable = new Set();
+		this.unparsedPageIds = new Map();
 		for (const file of this.vault.getMarkdownFiles()) {
 			const cache = this.metadataCache.getCache(file.path);
-			if (cache?.frontmatter || cache?.sections?.[0]?.type !== "yaml") continue;
+			if (cache && (cache.frontmatter || cache.sections?.[0]?.type !== "yaml")) continue;
+			const { frontmatter } = getFrontMatterInfo(await this.vault.cachedRead(file));
+			const pageId = /^connie-page-id:\s*["']?(\d+)/m.exec(frontmatter)?.[1];
+			if (pageId !== undefined) this.unparsedPageIds.set(file.path, pageId);
+			if (!cache) continue;
 			try {
-				parseYaml(getFrontMatterInfo(await this.vault.cachedRead(file)).frontmatter);
+				parseYaml(frontmatter);
 			} catch (error) {
 				this.unreadable.add(file.path);
 				if (!isPathInFolder(file.path, this.settings.folderToPublish)) continue;
@@ -251,7 +271,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 			this.recordDiagnostic(makeDiagnostic("setting-unusable", "(settings)", setting, reason));
 		}
 		await this.loadLabelAllowlist();
-		await this.findUnreadableNotes();
+		await this.checkUnparsedNotes();
 
 		const paths = this.getAllPublishableFilePaths();
 		const notes: NoteSource[] = [];

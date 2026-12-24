@@ -5,20 +5,23 @@ import {
 	detectOrphans,
 	exceedsRemovalCap,
 	labelsToPreserve,
+	migrateRecords,
+	notesWithForeignIds,
 	ownedLabels,
 	pageOwners,
-	withoutFolderRecords,
+	separateReplacedNotes,
 	type PublishRecord,
 } from "../src/publishState";
 
+const SERVER = "https://confluence.example.test";
 const rec = (pageId: string, hash = "h"): PublishRecord => ({ pageId, hash });
 
-const live = (paths: string[], pageIds: string[] = [], folderPages: Record<string, string | null> = {}) => ({
+const live = (paths: string[], pageIds: string[] = [], pending: string[] = []) => ({
 	paths: new Set(paths),
 	pageIds: new Set(pageIds),
 	parentPageId: "100",
-	server: "https://confluence.example.test",
-	folderPageId: (path: string) => folderPages[path],
+	server: SERVER,
+	isFolderPending: (path: string) => pending.includes(path),
 });
 
 test("a deleted note's record is orphaned, the rest are kept", () => {
@@ -67,19 +70,43 @@ test("the parent page is never orphaned, now or after the setting changed", () =
 
 test("a landing note's page is orphaned only once its folder has a different page", () => {
 	const records = { "Sub/README.md": rec("1") };
-	const withFolderPage = (id: string | null) => live(["Sub/b.md"], [], { "Sub/README.md": id });
-	assert.deepEqual(detectOrphans(records, withFolderPage("1")), { kept: {}, orphaned: {} }, "the folder kept the page");
-	assert.deepEqual(detectOrphans(records, withFolderPage(null)), { kept: records, orphaned: {} }, "not known yet");
-	assert.deepEqual(
-		detectOrphans(records, withFolderPage("2")),
-		{ kept: {}, orphaned: records },
-		"the folder has a new page",
-	);
+	const pending = live(["Sub/b.md"], [], ["Sub/README.md"]);
+	assert.deepEqual(detectOrphans(records, pending), { kept: records, orphaned: {} });
+	assert.deepEqual(detectOrphans(records, live(["Sub/b.md"])), { kept: {}, orphaned: records });
 });
 
-test("records of folder pages are dropped", () => {
-	const records = { "__folder__/Sub": rec("1"), "Docs/Sub": rec("2"), "Docs/a.md": rec("3"), "Docs/B.MD": rec("4") };
-	assert.deepEqual(Object.keys(withoutFolderRecords(records)), ["Docs/a.md", "Docs/B.MD"]);
+test("records of earlier versions: folder pages are dropped, and the parent page is marked", () => {
+	const records = {
+		"__folder__/Sub": rec("1"),
+		"Docs/Sub": rec("2"),
+		"Docs/a.md": rec("3"),
+		"Docs/B.MD": rec("4"),
+		"Docs/README.md": rec("100"),
+	};
+	assert.deepEqual(migrateRecords(records, "100"), {
+		"Docs/a.md": rec("3"),
+		"Docs/B.MD": rec("4"),
+		"Docs/README.md": { ...rec("100"), isParentPage: true },
+	});
+});
+
+test("a record whose path was given to another note no longer has a note", () => {
+	const records: Record<string, PublishRecord> = {
+		"replaced.md": rec("1"),
+		"same.md": rec("2"),
+		"new file.md": rec("3"),
+		"README.md": { ...rec("100"), isParentPage: true },
+		"elsewhere.md": { ...rec("5"), server: "https://test.example" },
+	};
+	const ids: Record<string, string> = { "replaced.md": "9", "same.md": "2", "README.md": "8", "elsewhere.md": "9" };
+	const separated = separateReplacedNotes(records, (path) => ids[path], SERVER);
+	const { "replaced.md": replaced, ...others } = records;
+	assert.deepEqual(separated, { ...others, "replaced.md (page 1).md": replaced });
+	assert.deepEqual(
+		separateReplacedNotes(separated, (path) => ids[path], SERVER),
+		separated,
+		"once is enough",
+	);
 });
 
 test("removal cap blocks a suspiciously large orphan set", () => {
@@ -107,20 +134,25 @@ test("a page the plugin has no record of keeps every label", () => {
 });
 
 test("the plugin's labels belong to the page, whatever path the note had", () => {
-	const owned = ownedLabels({
+	const records = {
 		"old.md": { ...rec("1"), labels: ["draft"] },
 		"new.md": { ...rec("1"), labels: ["final"] },
 		"other.md": rec("2"),
-	});
-	assert.deepEqual([...(owned.get("1") ?? [])], ["draft", "final"]);
-	assert.deepEqual([...(owned.get("2") ?? [])], []);
+		"elsewhere.md": { ...rec("3"), labels: ["theirs"], server: "https://test.example" },
+	};
+	assert.deepEqual(
+		[...ownedLabels(records, SERVER)].map(([id, labels]) => [id, [...labels]]),
+		[
+			["1", ["draft", "final"]],
+			["2", []],
+		],
+	);
 });
 
 // ---------------------------------------------------------------------------
 // Page ownership
 // ---------------------------------------------------------------------------
 
-const SERVER = "https://confluence.example.test";
 const owners = (ids: Record<string, string | undefined>, records: Record<string, PublishRecord> = {}) =>
 	Object.fromEntries(pageOwners(Object.keys(ids), (path) => ids[path], records, SERVER));
 
@@ -136,6 +168,21 @@ test("a copied note does not take the original's page", () => {
 	assert.deepEqual(owners(ids, { "Note.md": rec("1") }), { "1": "Note.md" });
 	assert.deepEqual(owners(ids, { "Note 1.md": rec("1") }), { "1": "Note 1.md" }, "the record knows better");
 	assert.deepEqual(owners(ids), { "1": "Note.md" }, "with no record, the shorter name is the original");
+	assert.deepEqual(
+		owners({ "Docs/a copy.md": "1", "Notes/a.md": "1" }, { "Docs/a.md": rec("1") }),
+		{ "1": "Notes/a.md" },
+		"the original has moved",
+	);
+});
+
+test("a page id that is only known from another server is foreign, wherever the note is now", () => {
+	const there = { server: "https://test.example" };
+	const records = { "a.md": { ...rec("1"), ...there }, "b.md": { ...rec("2"), ...there }, "c.md": rec("2") };
+	const ids: Record<string, string> = { "a.md": "7", "moved a.md": "1", "b.md": "2", "c.md": "2", "copy.md": "2" };
+	assert.deepEqual(
+		notesWithForeignIds([...Object.keys(ids), "no id.md"], (path) => ids[path], records, SERVER),
+		["moved a.md", "b.md"],
+	);
 });
 
 test("a record from another server says nothing about pages on this one", () => {

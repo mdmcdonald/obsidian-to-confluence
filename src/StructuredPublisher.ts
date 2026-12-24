@@ -6,13 +6,13 @@
  * makes another hierarchy of it for each batch (see folderTree.ts).
  * This class takes its place, and adds what the library has no notion of:
  *
- *   - checking every page before the first write (pagePreflight.ts);
+ *   - deciding which page each note gets, and making new ones (pagePreflight.ts);
  *   - writing the root landing note into the configured parent page (F7);
  *   - attaching the files a page links to (F4c);
  *   - keeping labels that people added in Confluence (F8);
  *   - moving pages under their folder with the move endpoint (reparent.ts).
  *
- * Creating pages and writing their content is still the library's work.
+ * Turning a note into a page and writing it is still the library's work.
  */
 import {
 	Publisher,
@@ -22,7 +22,7 @@ import {
 	type UploadAdfFileResult,
 } from "@markdown-confluence/lib";
 import { ensureAllFilesExistInConfluence } from "@markdown-confluence/lib/dist/TreeConfluence.js";
-import type { Models, Parameters as Requests } from "confluence.js";
+import type { Models } from "confluence.js";
 import SparkMD5 from "spark-md5";
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import type { AttachmentRequest } from "./attachments";
@@ -30,7 +30,7 @@ import { isFolderPagePath, readablePath, type FolderTreeNode } from "./folderTre
 import { makeDiagnostic } from "./linkDiagnostics";
 import type { DataCenterClient } from "./DataCenterClient";
 import { isPageNotFound } from "./httpError";
-import { checkPages, type RefusedNote, type RemotePage } from "./pagePreflight";
+import { checkPages, createMissingPages, type CheckedPages, type RemotePage } from "./pagePreflight";
 import { labelsToPreserve } from "./publishState";
 import { planReparents } from "./reparent";
 import type { ParentPage } from "./rootLanding";
@@ -50,9 +50,9 @@ export interface PublishTarget {
 	parentPage: ParentPage;
 	/** The account that publishes. */
 	accountId: string;
-	/** Page id → the note it belongs to. Kept up to date as pages are created. */
+	/** Page id → the note or folder it belongs to. Kept up to date as pages are created. */
 	owners: Map<string, string>;
-	/** Page id → the labels the plugin applied to it. */
+	/** Page id → the labels the plugin applied to it, for every page it has published before. */
 	ownedLabels: ReadonlyMap<string, ReadonlySet<string>>;
 	/** Whether the note's page is up to date, or gets its turn later in this run. */
 	isTakenCareOf(path: string): boolean;
@@ -64,8 +64,16 @@ interface PageWriter {
 	publishFile(node: ConfluenceNode): Promise<PageResult>;
 }
 
-/** What the library asks for when it looks a page up. */
-const PAGE_FIELDS = ["version", "body.atlas_doc_format", "ancestors", "space"];
+/** What the library needs to know of a page: these fields, and its space. */
+const PAGE_FIELDS = ["version", "body.atlas_doc_format", "ancestors"];
+const LOOKUP_FIELDS = [...PAGE_FIELDS, "space"];
+
+/** The text of a page between its creation and its first publish, as the library writes it. */
+const BLANK_PAGE = {
+	type: "doc",
+	version: 1,
+	content: [{ type: "paragraph", content: [{ type: "text", text: "Page not published yet" }] }],
+};
 
 function remotePage(content: Models.Content): RemotePage {
 	return {
@@ -83,7 +91,7 @@ export class StructuredPublisher {
 	 */
 	readonly incomplete = new Set<string>();
 	/** Made-up path of a folder page → its page id, once this run has found or made it. */
-	private readonly folderPages = new Map<string, string>();
+	readonly folderPages = new Map<string, string>();
 	/** Pages this run has written. Folder pages are part of many batches. */
 	private readonly written = new Set<string>();
 	/** The library's publisher, which writes one page at a time. */
@@ -109,74 +117,101 @@ export class StructuredPublisher {
 	 * @param notConverted see ObsidianAdaptor.buildPageTree.
 	 */
 	async publish(paths: readonly string[], notConverted: ReadonlySet<string>): Promise<PageResult[]> {
-		const { parentPage, owners } = this.target;
-		const settings = this.loader.load();
+		const { owners } = this.target;
 		const batch = await this.notes.loadPublished(paths);
 		const inBatch = new Set(batch.map((note) => note.absoluteFilePath));
 
-		const { tree, refused, fetched } = await this.checkPages(await this.notes.buildPageTree(batch, notConverted));
-		const pages = await ensureAllFilesExistInConfluence(
-			this.clientWith(fetched),
-			this.loadable,
-			tree,
-			parentPage.spaceKey,
-			parentPage.id,
-			parentPage.id,
-			settings,
+		const { tree, refused, lifted, fetched } = await this.findOrMakePages(
+			await this.notes.buildPageTree(batch, notConverted),
 		);
+		const pages = await this.readyToWrite(tree, fetched);
 		for (const { file } of pages) {
-			if (isFolderPagePath(file.absoluteFilePath)) this.folderPages.set(file.absoluteFilePath, file.pageId);
-			else owners.set(file.pageId, file.absoluteFilePath);
+			const { absoluteFilePath: path, pageId } = file;
+			if (isFolderPagePath(path)) {
+				if (owners.has(pageId)) continue; // since an earlier batch, or by a landing note that cannot be read
+				this.folderPages.set(path, pageId);
+			}
+			owners.set(pageId, path);
 		}
 
 		const root = this.rootPage(tree);
 		const due = (root ? [root, ...pages] : pages).filter(({ file: { absoluteFilePath: path, pageId } }) => {
 			if (this.written.has(pageId)) return false;
+			// The page of a landing note that cannot be read just now keeps its text.
+			if (isFolderPagePath(path)) return owners.get(pageId) === path;
 			// A landing note from outside this batch is only here to place its folder.
-			return inBatch.has(path) || isFolderPagePath(path) || !this.target.isTakenCareOf(path);
+			return inBatch.has(path) || !this.target.isTakenCareOf(path);
 		});
 		const results = await Promise.all(due.map((page) => this.writePage(page)));
+		const failed = due.filter((_, index) => !results[index].successfulUploadResult);
 
 		// Over every page, not only the ones just written, so that a folder's page is
-		// in its place when a single note is published.
-		await this.moveMisplacedPages(pages);
+		// in its place when a single note is published. A page that could not be written
+		// can be someone else's, so it stays where it is.
+		const misplaced = await this.moveMisplacedPages(pages.filter((page) => !failed.includes(page)));
+		this.retryFolderPages(pages, new Set([...failed.map(({ file }) => file.pageId), ...misplaced]), inBatch);
+
+		const freed = lifted.filter((path) =>
+			results.some(({ node, successfulUploadResult }) => successfulUploadResult && node.file.absoluteFilePath === path),
+		);
+		const waiting = refused.filter(({ waitsFor }) => waitsFor !== undefined && freed.includes(waitsFor));
 		return [
 			...results,
-			...refused.map(({ path, ...refusal }) => ({ node: { file: { absoluteFilePath: path } }, ...refusal })),
+			...refused
+				.filter((note) => !waiting.includes(note))
+				.map(({ path, ...refusal }) => ({ node: { file: { absoluteFilePath: path } }, ...refusal })),
+			// The folder can have its title now, so publish it and put the lifted notes below it.
+			...(freed.length > 0 ? await this.publish([...freed, ...waiting.map(({ path }) => path)], notConverted) : []),
 		];
 	}
 
-	private async checkPages(
+	/** Give every page of the tree the id of a page that exists, except the ones that cannot be published. */
+	private async findOrMakePages(
 		tree: FolderTreeNode,
-	): Promise<{ tree: FolderTreeNode; refused: RefusedNote[]; fetched: Map<string, unknown> }> {
-		const fetched = new Map<string, unknown>();
+	): Promise<CheckedPages & { fetched: Map<string, Models.Content> }> {
+		const { ownedLabels, owners, parentPage } = this.target;
+		const fetched = new Map<string, Models.Content>();
 		const keep = (content: Models.Content): RemotePage => {
 			fetched.set(String(content.id), content);
 			return remotePage(content);
 		};
-		const result = await checkPages(this.withKnownFolderPages(tree), {
-			parentPageId: this.target.parentPage.id,
-			ownerOf: (pageId) => this.target.owners.get(pageId),
+		const checked = await checkPages(this.withKnownFolderPages(tree), {
+			parentPageId: parentPage.id,
+			aboveParentPage: parentPage.ancestorIds,
+			ownerOf: (pageId) => owners.get(pageId),
+			isRecorded: (pageId) => ownedLabels.has(pageId),
 			titleOf: (path) => this.notes.index.titleOf(path),
+			titleOfFolderWithoutLanding: (path) => this.notes.index.titleOfFolderWithoutLanding(path),
 			pageById: async (id) => {
 				try {
-					return keep(await this.client.content.getContentById({ id, expand: PAGE_FIELDS }));
+					return keep(await this.client.content.getContentById({ id, expand: LOOKUP_FIELDS }));
 				} catch (error) {
 					if (isPageNotFound(error)) return undefined;
 					throw error;
 				}
 			},
-			pageByTitle: async (title) => {
+			pageByTitle: async (title, type) => {
 				const { results } = await this.client.content.getContent({
-					type: "page",
-					spaceKey: this.target.parentPage.spaceKey,
+					type,
+					spaceKey: parentPage.spaceKey,
 					title,
-					expand: PAGE_FIELDS,
+					expand: LOOKUP_FIELDS,
 				});
 				return results[0] && keep(results[0]);
 			},
 		});
-		return { ...result, fetched };
+		const made = await createMissingPages(checked.tree, parentPage.id, async (file, parentId) => {
+			const content = await this.client.content.createContent({
+				space: { key: parentPage.spaceKey },
+				...(file.contentType === "page" && { ancestors: [{ id: parentId }] }),
+				title: file.pageTitle,
+				type: file.contentType,
+				body: { atlas_doc_format: { value: JSON.stringify(BLANK_PAGE), representation: "atlas_doc_format" } },
+				expand: PAGE_FIELDS,
+			});
+			return keep({ ...content, space: { key: parentPage.spaceKey } } as Models.Content).id;
+		});
+		return { tree: made.tree, refused: [...checked.refused, ...made.refused], lifted: checked.lifted, fetched };
 	}
 
 	/** Folder pages recur in every batch, so look each one up by id after the first time. */
@@ -189,17 +224,29 @@ export class StructuredPublisher {
 		};
 	}
 
-	/** The client for the library's own lookups, which answers with what the check just fetched. */
-	private clientWith(fetched: ReadonlyMap<string, unknown>): DataCenterClient {
-		const { content } = this.client;
-		return {
-			content: {
-				getContentById: async (parameters: { id: string }) =>
-					fetched.get(String(parameters.id)) ?? content.getContentById(parameters),
-				getContent: (parameters: Requests.GetContent) => content.getContent(parameters),
-				createContent: (parameters: Requests.CreateContent) => content.createContent(parameters),
+	/**
+	 * The pages of a tree as the library writes them. It looks every page up itself, and
+	 * is answered with what was just fetched.
+	 */
+	private readyToWrite(tree: FolderTreeNode, fetched: ReadonlyMap<string, Models.Content>): Promise<ConfluenceNode[]> {
+		const { accountId, parentPage } = this.target;
+		const client = { content: { getContentById: async ({ id }: { id: string }) => fetched.get(id) } };
+		const notes: Pick<LoaderAdaptor, "updateMarkdownValues"> = {
+			// A note only gets the id of a page that it may write to.
+			updateMarkdownValues: async (path, values) => {
+				const isOurs = fetched.get(String(values.pageId))?.version?.by?.accountId === accountId;
+				if (isOurs) await this.notes.updateMarkdownValues(path, values);
 			},
-		} as unknown as DataCenterClient;
+		};
+		return ensureAllFilesExistInConfluence(
+			client as unknown as DataCenterClient,
+			notes as LoaderAdaptor,
+			tree,
+			parentPage.spaceKey,
+			parentPage.id,
+			parentPage.id,
+			this.loader.load(),
+		);
 	}
 
 	/**
@@ -234,7 +281,13 @@ export class StructuredPublisher {
 	}
 
 	private async writePage(page: ConfluenceNode): Promise<PageResult> {
-		const { file } = page;
+		const { file, lastUpdatedBy } = page;
+		if (lastUpdatedBy !== this.target.accountId) {
+			const reason =
+				`Its page (${file.pageId}) was last edited by "${lastUpdatedBy}", so it was left as it is. ` +
+				"To replace that text, first save the page in Confluence with the account that publishes.";
+			return { node: page, reason };
+		}
 		// First, because a link to an attachment that is not there yet shows as broken.
 		await this.uploadAttachments(file.absoluteFilePath, file.pageId);
 		try {
@@ -304,12 +357,16 @@ export class StructuredPublisher {
 	 * Move every page that is not under its intended parent (see reparent.ts), and
 	 * check that it arrived: Data Center has been seen to accept a parent and
 	 * ignore it.
+	 *
+	 * @returns the ids of the pages that could not be moved.
 	 */
-	private async moveMisplacedPages(pages: ConfluenceNode[]): Promise<void> {
+	private async moveMisplacedPages(pages: ConfluenceNode[]): Promise<string[]> {
+		const misplaced: string[] = [];
 		for (const { pageId, targetId, title, path } of planReparents(pages)) {
 			try {
 				await this.client.sendRequest({ url: `/api/content/${pageId}/move/append/${targetId}`, method: "PUT" });
 			} catch (error) {
+				misplaced.push(pageId);
 				this.incomplete.add(path);
 				this.notes.recordDiagnostic(makeDiagnostic("page-not-moved", readablePath(path), title, errorText(error)));
 				continue;
@@ -320,6 +377,27 @@ export class StructuredPublisher {
 			this.notes.recordDiagnostic(
 				makeDiagnostic("page-not-moved", "(folder structure)", "Confluence accepts page moves but ignores them"),
 			);
+		}
+		return misplaced;
+	}
+
+	/**
+	 * Only notes have a record of whether their page is up to date. When a folder page
+	 * is not finished, publish one of the notes below it again next time, which brings
+	 * the folder page along. One that someone else edited stays as it is.
+	 */
+	private retryFolderPages(
+		pages: readonly ConfluenceNode[],
+		unfinished: ReadonlySet<string>,
+		inBatch: ReadonlySet<string>,
+	): void {
+		for (const { file, lastUpdatedBy } of pages) {
+			if (!isFolderPagePath(file.absoluteFilePath) || !unfinished.has(file.pageId)) continue;
+			if (lastUpdatedBy !== this.target.accountId) continue;
+			const note = pages.find(
+				(page) => inBatch.has(page.file.absoluteFilePath) && page.ancestors.includes(file.pageId),
+			);
+			if (note) this.incomplete.add(note.file.absoluteFilePath);
 		}
 	}
 

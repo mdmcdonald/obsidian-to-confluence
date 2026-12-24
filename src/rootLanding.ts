@@ -11,6 +11,8 @@ export interface ParentPage {
 	version: number;
 	/** The body in storage format. */
 	body: string;
+	/** The pages above it. */
+	ancestorIds: string[];
 	/** Account that last edited the page. */
 	lastEditor: string | undefined;
 }
@@ -27,7 +29,10 @@ export function hasContent(body: string): boolean {
 }
 
 /** Why the page must be left alone, or undefined when it may be replaced. */
-export function rootLandingRefusal(page: ParentPage, accountId: string): string | undefined {
+export function rootLandingRefusal(
+	page: Pick<ParentPage, "body" | "lastEditor">,
+	accountId: string,
+): string | undefined {
 	if (!hasContent(page.body) || page.lastEditor === accountId) return undefined;
 	return `the parent page has content last edited by ${page.lastEditor ?? "an unknown account"}`;
 }

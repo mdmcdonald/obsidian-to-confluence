@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import type { MockRequest } from "./support/mockDataCenter";
 import { failure, publishedPaths, shown, startPlugin } from "./support/pluginHarness";
 
 const kinds = (results: { diagnostics?: { kind: string; sourcePath: string }[] }) =>
@@ -239,4 +240,94 @@ test("only one publish runs at a time, and an error that ends it is shown", asyn
 	await h.configure({ confluenceParentId: "999" });
 	await h.quietly(() => ribbonAction());
 	assert.equal(shown.modals.length, 2);
+});
+
+test("a folder page that is not finished is tried again on the next publish", async () => {
+	const failures: Record<string, (r: MockRequest, id: string | undefined) => boolean> = {
+		"it was not written": (r) => r.method === "PUT" && r.body?.title === "B",
+		"it was not moved": (r, id) => r.path.startsWith(`/api/content/${id}/move/`),
+	};
+	for (const [what, isHit] of Object.entries(failures)) {
+		const h = await startPlugin({ "Docs/A/B/x.md": "X", "Docs/A/B/y.md": "Y", "Docs/z.md": "Z" });
+		const idOfB = () => h.dc.live().find(({ title }) => title === "B")?.id;
+		h.dc.intercept = (r) => (isHit(r, idOfB()) ? failure(500, "Oops") : undefined);
+		await h.publish();
+		h.dc.intercept = undefined;
+
+		const { skipped } = await h.publish();
+
+		assert.deepEqual(h.dc.breadcrumb("B"), ["Home", "A", "B"], what);
+		assert.doesNotMatch(h.dc.page("B").body, /not published yet/, what);
+		assert.equal(skipped, 2, `one note brings the folder along: ${what}`);
+		assert.equal((await h.publish()).skipped, 3, what);
+	}
+});
+
+test("a landing note that gets another name makes room for its folder's page", async () => {
+	for (const batchSize of [1, 2, 20]) {
+		const h = await startPlugin(
+			{ "Docs/Sub/README.md": "Landing", "Docs/Sub/a.md": "A", "Docs/Sub/Deep/b.md": "B", "Docs/z.md": "Z" },
+			{ batchSize },
+		);
+		await h.publish();
+		const { id } = h.dc.page("Sub");
+		h.move("Docs/Sub/README.md", "Docs/Sub/overview.md");
+
+		const { failedFiles, filesUploadResult } = await h.publish();
+
+		assert.deepEqual(failedFiles, []);
+		assert.equal(new Set(filesUploadResult.map((r) => r.adfFile.absoluteFilePath)).size, filesUploadResult.length);
+		assert.equal(h.dc.page("overview").id, id);
+		assert.deepEqual(h.dc.breadcrumb("overview"), ["Home", "Sub", "overview"]);
+		assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "Deep", "b"]);
+		assert.equal((await h.publish()).skipped, 4);
+	}
+});
+
+test("notes that each take the title of the next are all published at once", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/c.md": "C" });
+	await h.publish();
+	h.move("Docs/c.md", "Docs/d.md");
+	h.move("Docs/b.md", "Docs/c.md");
+	h.move("Docs/a.md", "Docs/b.md");
+	assert.deepEqual((await h.publish()).failedFiles, []);
+	assert.match(h.dc.page("b").body, /A/);
+});
+
+test("a page that Confluence refuses to make does not fail the others", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/hidden.md": "H" });
+	h.dc.addPage({ title: "hidden", lastEditor: "alice" });
+	// What an account sees that may not read the page.
+	h.dc.intercept = (r) => (r.query.get("title") === "hidden" ? { status: 200, json: { results: [] } } : undefined);
+	const results = await h.publish();
+	assert.deepEqual(publishedPaths(results), ["Docs/a.md", "Docs/b.md"]);
+	assert.match(results.failedFiles[0].reason, /Could not create its page in Confluence\. HTTP 400/);
+});
+
+test("a full publish reports the notes that Obsidian has not indexed", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/drafts/c.md": "C" },
+		{ excludeGlobs: ["drafts/"] },
+	);
+	for (const path of ["Docs/b.md", "Docs/drafts/c.md"]) h.unindexed.add(path);
+	const { failedFiles } = await h.publish();
+	assert.deepEqual(
+		failedFiles.map(({ fileName }) => fileName),
+		["Docs/b.md"],
+	);
+	assert.match(failedFiles[0].reason, /not indexed this note yet/);
+});
+
+test("a pinned landing page stays where it is when its note cannot be converted", async () => {
+	const h = await startPlugin({
+		"Docs/Sub/README.md": { frontmatter: { "connie-dont-change-parent-page": true }, body: "Landing" },
+		"Docs/Sub/a.md": "A",
+		"Docs/z.md": "Z",
+	});
+	await h.publish();
+	h.dc.page("Sub").parent = h.dc.page("z").id;
+	h.setFrontmatter("Docs/Sub/README.md", (fm) => (fm["connie-content-type"] = "wiki"));
+	h.edit("Docs/Sub/a.md", "A again");
+	await h.publish();
+	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "z", "Sub", "a"]);
 });

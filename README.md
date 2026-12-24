@@ -10,10 +10,8 @@ Properties and labels.
 
 > [!WARNING]
 > The plugin still depends on the abandoned, Cloud-first `@markdown-confluence/lib`, and its
-> tests run against a simulation of Confluence, not a real server. It trusts a `connie-page-id`
-> that you type into a note: the page with that number is overwritten, renamed and moved below
-> the parent page if your account was the last to edit it. Try it on a page tree you can afford to lose. The
-> [codebase audit](docs/codebase-audit.md) lists the remaining risks.
+> tests run against a simulation of Confluence, not a real server. Try it on a page tree you can
+> afford to lose. The [codebase audit](docs/codebase-audit.md) lists the remaining risks.
 
 ## Confluence support policy
 
@@ -107,12 +105,26 @@ These properties control a single note:
 | `connie-page-id` | The number of the page. The plugin writes it after the first publish, so that a note which is moved or renamed keeps its page. Remove it from a copy of a note. |
 | `connie-dont-change-parent-page` | `true` leaves the page where someone moved it in Confluence. |
 | `connie-content-type` | `page` (the default) or `blogpost`. |
-| `connie-blog-post-date` | The date of a blog post, such as `2026-03-31`. |
+| `connie-blog-post-date` | No effect: a blog post gets the date of its first publish. The note is not published if the value is not a date like `2026-03-31`. |
 | `tags` | The labels of the page. |
 
-The plugin does not take over a page that belongs to another note, a page outside the parent
-page that has the same title, or a page that someone else was the last to edit. It reports the
-note instead.
+### Which pages can be overwritten
+
+A note without a `connie-page-id` is written to the page below the parent page that has its title,
+if there is one. This includes a page that you wrote by hand with the account that publishes.
+
+A note with a `connie-page-id` is written to that page if the page is below the parent page, has
+the title of the note, or was published from this vault before. The page is renamed and moved to
+its place in the tree. With `connie-dont-change-parent-page: true` it can be any page, and it
+stays where it is.
+
+The plugin never overwrites these pages. It reports the note instead:
+
+- a page that belongs to another note;
+- a page that someone else was the last to edit;
+- the parent page and the pages above it. The exception is the root landing note, if you turn
+  that on, and only while nobody else has edited the parent page;
+- a page outside the parent page, or a blog post, that only has the same title.
 
 ## Shape the page tree
 
@@ -121,6 +133,9 @@ note instead.
   off to put every note directly below the parent page.
 - The page tree starts at the deepest folder that holds every published note. One published note
   from outside **Folder to publish** can therefore put a new page above all others.
+- The plugin does not keep track of the page of a folder without a landing note. When you rename
+  or empty such a folder, delete its old page in Confluence yourself. Before you choose another
+  parent page in the same space, move the old pages below it.
 - Titles come from the file name, the first heading or the `title` property (**Page title
   source**). Folder pages can take the title of their landing note (**Folder page title
   source**) or a name you give (**Folder display names**).

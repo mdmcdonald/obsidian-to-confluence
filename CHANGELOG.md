@@ -29,7 +29,11 @@
   * folder pages that have no landing note, including the ones the same publish created;
   * a folder's page when its landing note is deleted but the folder is still published;
   * the configured parent page, when the root landing note is deleted, renamed or excluded;
-  * the page of a moved note whose publish failed.
+  * the page of a moved note whose publish failed, which Obsidian has not indexed yet, or whose
+    properties are not valid YAML;
+  * the page of a deleted note, when a folder with the same title has taken it over.
+* When you delete a note and give its name to another one, treat the page of the first as that
+  of a deleted note. Before, it stayed in Confluence and nothing mentioned it.
 * Stop tracking a page that is already missing from Confluence, instead of failing to trash
   it or reporting it on every publish.
 * Say in the results when the removal limit stopped a clean-up, and which setting raises it.
@@ -57,6 +61,7 @@
 * Never publish Excalidraw drawings. The old check could not match a `.excalidraw.md` file.
   Pages already made from drawings are treated like those of a deleted note.
 * Say why, when a note published on its own is held back.
+* Report the notes that Obsidian has not indexed yet. "Publish All" left them out without a word.
 * "Enable publishing" now works on a note that an exclusion pattern matches.
 * Keep comments typed into the exclusion pattern box.
 
@@ -83,6 +88,8 @@ themselves change. After that, unchanged notes really are skipped.
 * Two notes with the same `connie-title` are both published, each with a suffix. Before, one
   of them failed. If "Deduplicate page titles" is off, both are reported.
 * Do not add a suffix to the title of a root README, or of any landing note.
+* Treat titles that differ only in case, such as "Radar" and "radar", as the same. So does
+  Confluence, which refused the second page.
 * Shorten a folder title that would exceed 255 characters once it is made unique.
 * Folder display names: a path starts at "Folder to publish", as the setting says. It started
   at the deepest folder that holds every published note.
@@ -95,23 +102,37 @@ themselves change. After that, unchanged notes really are skipped.
 ### Pages, folders and labels
 
 * One page that cannot be published no longer fails the rest of its batch. This applies to
-  a page deleted in Confluence (it is made again), a title that is taken, a note whose
-  properties are not valid YAML (it is reported and left alone), and a property with a
-  value that Confluence cannot use, such as `connie-content-type: wiki`.
+  a page deleted in Confluence (it is made again), a title that is taken, a page that Confluence
+  refuses to make, a note whose properties are not valid YAML (it is reported and left alone),
+  and a property with a value that Confluence cannot use, such as `connie-content-type: wiki`.
 * A note never takes over another note's page:
   * a new note under the old name of a renamed one gets a page of its own;
   * a copied note that still has the original's `connie-page-id` is refused, with advice;
   * two notes with the same title no longer overwrite each other when "Deduplicate page
-    titles" is off.
+    titles" is off;
+  * a note no longer replaces the page of a note that is held back, such as one with
+    invalid properties.
+* Refuse a `connie-page-id` that leads to the parent page, to a page above it, or to a page with
+  another title that is outside the parent page and was not published from the vault.
+* Never replace a blog post only because it has the title of a note. Say which
+  `connie-page-id` to set if it is the right one.
+* A page that someone else was the last to edit is left as it is: it is not moved, gets no
+  attachments, and its id is not written into the note.
 * When the Confluence address changes, find or make the pages there. Page ids from the old
-  server are ignored, so unrelated pages are not overwritten or trashed.
+  server are ignored, also in notes that have moved, so unrelated pages are not overwritten or
+  trashed.
+* Rename notes freely between two publishes: when a note takes over the title that another one
+  has given up, the other is published first. The same applies to a README that gets another
+  name while its folder keeps the title. Notes that swap titles are reported.
+* When the properties of a landing note are not valid YAML, its folder keeps its page and its
+  text, and the notes below it are published.
 * Write each folder page and the parent page once per publish, not once per batch, and count
   each note once in the results. Publishing one note leaves its folder's landing page alone.
 * Root landing page: fill an empty parent page that someone else made. Do not overwrite
   a parent page that someone has edited since the last publish. Say so when there is no
   landing note where the page tree starts.
 * Report files that could not be attached and pages that could not be moved, and try them
-  again on the next publish.
+  again on the next publish. Do the same for the page of a folder.
 * A note with several values under `type` gets a label for each. Before, they were joined
   into one, such as `concept-hub`.
 * Ignore an empty item in a frontmatter list. It became the label `null`, and was shown as
@@ -132,8 +153,15 @@ themselves change. After that, unchanged notes really are skipped.
   files, labels added in Confluence and page ownership now work as they do with folder pages.
   Folder pages from before stay in Confluence, without the notes.
 
-Known limitation: the page of a folder without a landing note is not tracked. When
-such a folder is renamed or emptied, its old page stays in Confluence.
+Known limitations:
+
+* The page of a folder without a landing note is not tracked. When such a folder is renamed or
+  emptied, its old page stays in Confluence. If a note later needs that title, the note is
+  reported until you delete or rename the page.
+* When you turn "Publish the root landing note into the parent page" on, the page that the note had
+  before stays in Confluence.
+* When the page of a folder is deleted in Confluence, the next publish makes it again, but the
+  pages of unchanged notes stay outside it. "Force republish all to Confluence" puts them back.
 
 ### What a page looks like
 

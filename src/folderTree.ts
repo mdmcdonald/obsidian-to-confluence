@@ -19,7 +19,7 @@ import type { MarkdownFile } from "@markdown-confluence/lib";
 import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
 import { baseName, commonPathOf, parentOf, relativeTo, splitPath } from "./paths";
 import { shortHash } from "./text";
-import { MAX_TITLE_LENGTH, withTitleSuffix } from "./titleResolution";
+import { MAX_TITLE_LENGTH, titleKey, withTitleSuffix } from "./titleResolution";
 
 type PageText = LocalAdfFile["contents"];
 
@@ -194,7 +194,7 @@ export function computeFolderTitles(
 	takenTitles: Iterable<string>,
 	opts: FolderTitleOptions = {},
 ): FolderTitleResult {
-	const fileTitles = new Set<string>(takenTitles);
+	const fileTitles = new Set([...takenTitles].map(titleKey));
 
 	// Resolve each folder's preferred title first, so collisions are counted on
 	// the titles we actually intend to publish, not on raw path segments.
@@ -209,7 +209,7 @@ export function computeFolderTitles(
 
 	const baseCount = new Map<string, number>();
 	for (const f of folders) {
-		const b = preferred.get(f.relPath) as string;
+		const b = titleKey(preferred.get(f.relPath) as string);
 		baseCount.set(b, (baseCount.get(b) ?? 0) + 1);
 	}
 
@@ -218,11 +218,11 @@ export function computeFolderTitles(
 
 	for (const f of folders) {
 		const base = preferred.get(f.relPath) as string;
-		const mustQualify = (baseCount.get(base) ?? 0) > 1 || fileTitles.has(base);
+		const mustQualify = (baseCount.get(titleKey(base)) ?? 0) > 1 || fileTitles.has(titleKey(base));
 		let chosen: string | undefined;
 		let origin: FolderTitleOrigin = origins.get(f.relPath) ?? "segment";
 
-		if (!mustQualify && !taken.has(base)) {
+		if (!mustQualify && !taken.has(titleKey(base))) {
 			chosen = base;
 		} else {
 			// Walk up the ancestry, prefixing each ancestor's PREFERRED title, so
@@ -231,7 +231,7 @@ export function computeFolderTitles(
 			for (let rel = f.parentRel; rel; rel = parentOf(rel)) ancestors.push(preferred.get(rel) ?? baseName(rel));
 			for (let depth = 1; depth <= ancestors.length; depth++) {
 				const candidate = [...ancestors.slice(0, depth).reverse(), base].join(" / ");
-				if (!taken.has(candidate) && candidate.length <= MAX_TITLE_LENGTH) {
+				if (!taken.has(titleKey(candidate)) && candidate.length <= MAX_TITLE_LENGTH) {
 					chosen = candidate;
 					origin = "qualified";
 					break;
@@ -241,12 +241,12 @@ export function computeFolderTitles(
 
 		if (chosen === undefined) {
 			let suffix = ` (${shortHash(f.relPath)})`;
-			while (taken.has(withTitleSuffix(base, suffix))) suffix += "_";
+			while (taken.has(titleKey(withTitleSuffix(base, suffix)))) suffix += "_";
 			chosen = withTitleSuffix(base, suffix);
 			origin = "hash";
 		}
 
-		taken.add(chosen);
+		taken.add(titleKey(chosen));
 		result.set(f.relPath, chosen);
 		origins.set(f.relPath, origin);
 	}
@@ -394,6 +394,11 @@ export function buildFlatTree(notes: readonly MarkdownFile[], conversion: Conver
 
 const FOLDER_PAGE_PREFIX = "__folder__/";
 
+/** The made-up path of the page of a folder without a landing note. */
+export function folderPagePath(title: string): string {
+	return FOLDER_PAGE_PREFIX + title;
+}
+
 /** Whether this is the made-up path of a folder page that no note stands behind. */
 export function isFolderPagePath(path: string): boolean {
 	return path.startsWith(FOLDER_PAGE_PREFIX);
@@ -407,7 +412,7 @@ export function readablePath(path: string): string {
 function makeFolderFile(title: string, { folderFileAdf }: Conversion): LocalAdfFile {
 	return {
 		folderName: title,
-		absoluteFilePath: `${FOLDER_PAGE_PREFIX}${title}`,
+		absoluteFilePath: folderPagePath(title),
 		fileName: `${title}.md`,
 		contents: folderFileAdf,
 		pageTitle: title,

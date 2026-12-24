@@ -143,3 +143,140 @@ test("a page whose labels cannot be read is not written, and is tried again", as
 	assert.match(h.dc.page("a").body, /again/);
 	assert.ok(h.dc.page("a").labels.has("by-hand"));
 });
+
+test("a note outside the publish folder keeps its page when a published one has its title or its id", async () => {
+	const h = await startPlugin(
+		{ "Docs/X/Overview.md": "Of X", "Docs/Y/Overview.md": "Of Y", "Docs/Y/y.md": "Y" },
+		{ folderToPublish: "Docs/X" },
+	);
+	await h.publish();
+	h.write("Docs/Y/A copy.md", { frontmatter: { "connie-page-id": h.pageId("Docs/X/Overview.md") }, body: "Copy" });
+	await h.configure({ folderToPublish: "Docs/Y" });
+
+	const { failedFiles } = await h.publish();
+
+	assert.match(h.dc.page("Overview").body, /Of X/);
+	const reasons = Object.fromEntries(failedFiles.map(({ fileName, reason }) => [fileName, reason]));
+	assert.deepEqual(Object.keys(reasons).sort(), ["Docs/Y/A copy.md", "Docs/Y/Overview.md"]);
+	assert.match(reasons["Docs/Y/A copy.md"], /belongs to "Docs\/X\/Overview\.md"/);
+	assert.match(reasons["Docs/Y/Overview.md"], /the page of "Docs\/X\/Overview\.md", which is not published now/);
+});
+
+test("a landing note that cannot be published now keeps its page, with its folder's notes below it", async () => {
+	for (const why of ["unreadable", "outside the publish folder"]) {
+		const h = await startPlugin({ "Docs/Sub/README.md": "Landing", "Docs/Sub/a.md": "A", "Docs/z.md": "Z" });
+		await h.publish();
+		if (why === "unreadable") {
+			h.write("Docs/Sub/README.md", `---\ntitle: a: b\nconnie-page-id: "${h.dc.page("Sub").id}"\n---\n`);
+		} else {
+			await h.configure({ folderToPublish: "Other" });
+			for (const path of ["Docs/Sub/a.md", "Docs/z.md"]) h.setFrontmatter(path, (fm) => (fm["connie-publish"] = true));
+		}
+		h.edit("Docs/Sub/a.md", "A again");
+
+		const { failedFiles } = await h.publish();
+
+		assert.deepEqual(failedFiles, [], why);
+		assert.match(h.dc.page("Sub").body, /Landing/, why);
+		assert.match(h.dc.page("a").body, /again/, why);
+		assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"], why);
+		assert.ok(h.plugin.settings.publishedPages["Docs/Sub/README.md"], `still tracked: ${why}`);
+	}
+});
+
+test("a page someone else edited last is not touched at all, and the note does not get its id", async () => {
+	const h = await startPlugin(
+		{ "Docs/Sub/Guide.md": "See [the script](run.py)", "Docs/Sub/run.py": "print()", "Docs/z.md": "Z" },
+		{ assetLinkMode: "attach" },
+	);
+	const people = h.dc.addPage({ title: "People" });
+	const guide = h.dc.addPage({ title: "Guide", parent: people.id, body: "Theirs", lastEditor: "alice" });
+
+	const { failedFiles } = await h.publish();
+
+	assert.match(failedFiles[0].reason, /was last edited by "alice", so it was left as it is/);
+	assert.deepEqual([guide.parent, guide.body, guide.version, guide.attachments], [people.id, "Theirs", 1, []]);
+	assert.equal(h.frontmatter("Docs/Sub/Guide.md")?.["connie-page-id"], undefined);
+});
+
+test("a copy that gives the page back gets one of its own", async () => {
+	const h = await startPlugin({ "Docs/plan.md": "The original", "Docs/z.md": "Z" });
+	await h.publish();
+	const frontmatter = h.frontmatter("Docs/plan.md");
+	h.move("Docs/plan.md", "Docs/plan-2025.md");
+	h.write("Docs/plan-2024.md", { frontmatter, body: "The copy" });
+	const { failedFiles } = await h.publish();
+	assert.match(failedFiles[0].reason, /remove connie-page-id from it/);
+
+	h.setFrontmatter("Docs/plan-2024.md", (fm) => delete fm["connie-page-id"]);
+	assert.deepEqual((await h.publish()).failedFiles, []);
+	assert.match(h.dc.page("plan-2024").body, /The copy/);
+	assert.match(h.dc.page("plan-2025").body, /The original/);
+	assert.equal((await h.publish()).skipped, 3);
+});
+
+test("a blog post never replaces another post with its title", async () => {
+	const blog = { "connie-content-type": "blogpost" };
+	for (const batchSize of [1, 20]) {
+		const h = await startPlugin(
+			{ "Docs/news.md": { frontmatter: blog, body: "January" }, "Docs/z.md": "Z" },
+			{ batchSize },
+		);
+		const theirs = h.dc.addPage({ type: "blogpost", title: "news", parent: null, body: "By hand" });
+		assert.match((await h.publish()).failedFiles[0].reason, /There is a blog post "news" already/);
+		assert.equal(theirs.body, "By hand");
+
+		theirs.title = "other news";
+		await h.publish();
+		h.move("Docs/news.md", "Docs/news of January.md");
+		h.write("Docs/news.md", { frontmatter: blog, body: "February" });
+		assert.deepEqual((await h.publish()).failedFiles, []);
+		assert.match(h.dc.page("news of January").body, /January/);
+		assert.match(h.dc.page("news").body, /February/);
+	}
+});
+
+test("page ids from another server are not used, for a moved note or without publish records", async () => {
+	for (const change of ["moved", "records reset"]) {
+		const h = await startPlugin({ "Docs/a.md": "A", "Docs/z.md": "Z" });
+		await h.publish();
+		const id = h.pageId("Docs/a.md");
+		if (change === "moved") h.move("Docs/a.md", "Docs/b.md");
+		else await h.configure({ publishedPages: {} });
+		const production = new MockDataCenter();
+		const theirs = production.addPage({ id, title: "Runbook", body: "Theirs", parent: null });
+		setTransport(production.transport);
+		await h.configure({ confluenceBaseUrl: "https://production.example.test" });
+
+		const { failedFiles } = await h.publish();
+
+		assert.deepEqual([theirs.title, theirs.body, theirs.parent], ["Runbook", "Theirs", null], change);
+		if (change === "moved") assert.match(production.page("b").body, /A/);
+		else assert.match(failedFiles[0].reason, /If the number is from another Confluence, remove connie-page-id/);
+	}
+});
+
+test("the page of a note is left alone when it is made the parent page", async () => {
+	const h = await startPlugin({ "Docs/Sub/README.md": "Landing", "Docs/Sub/Deep/a.md": "A", "Docs/z.md": "Z" });
+	await h.publish();
+	for (const [title, folderToPublish] of [
+		["Sub", "Docs/Sub"],
+		["Deep", "Docs"],
+	]) {
+		await h.configure({ confluenceParentId: h.dc.page(title).id, folderToPublish });
+		const { failedFiles } = await h.publish();
+		assert.match(failedFiles[0].reason, /is the parent page or a page above it/, title);
+		assert.deepEqual(h.dc.breadcrumb("Sub"), ["Home", "Sub"], title);
+	}
+});
+
+test("notes and folders whose titles differ only in case get different titles", async () => {
+	const h = await startPlugin({ "Docs/Radar/part.md": "Part", "Docs/radar.md": "The note", "Docs/x/PART.md": "Other" });
+	assert.deepEqual((await h.publish()).failedFiles, []);
+	assert.match(h.dc.page("radar").body, /The note/);
+	assert.equal(new Set(h.dc.titles().map((title) => title.toLowerCase())).size, 6);
+
+	await h.configure({ deduplicateTitles: false });
+	const { failedFiles } = await h.publish();
+	assert.match(failedFiles[0].reason, /is also the title of/);
+});
