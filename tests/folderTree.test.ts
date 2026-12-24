@@ -10,7 +10,6 @@ import {
 	type BuildTreeContext,
 	type FolderTreeNode,
 } from "../src/folderTree";
-import type { MarkdownFile } from "@markdown-confluence/lib";
 import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
 
 // ---------------------------------------------------------------------------
@@ -33,14 +32,11 @@ test("deriveStructure finds folders and their landing notes", () => {
 
 const BLANK = { type: "doc" as const, version: 1 as const, content: [] };
 
-const note = (path: string, frontmatter = {}): MarkdownFile => ({
-	absoluteFilePath: path,
-	fileName: path.split("/").pop()!,
-	pageTitle: path.split("/").pop()!.replace(/\.md$/, ""),
-	folderName: "",
-	frontmatter,
-	contents: "",
-});
+const titleOf = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
+
+/** A converted note. */
+const page = (path: string, contents: LocalAdfFile["contents"] = BLANK) =>
+	({ absoluteFilePath: path, pageTitle: titleOf(path), contents }) as LocalAdfFile;
 
 /** The tree of a batch, as an outline of titles. A folder page without a note is in brackets. */
 function outline(all: string[], batch = all, context: Partial<BuildTreeContext> = {}): string[] {
@@ -49,25 +45,17 @@ function outline(all: string[], batch = all, context: Partial<BuildTreeContext> 
 		const line = isFolderPagePath(path) ? `[${pageTitle}]` : pageTitle;
 		return [indent + line, ...node.children.flatMap((child) => lines(child, `${indent}  `))];
 	};
-	return lines(
-		treeOf(
-			all,
-			batch.map((path) => note(path)),
-			context,
-		),
-		"",
-	);
+	const pages = batch.map((path) => page(path));
+	return lines(treeOf(all, pages, context), "");
 }
 
-function treeOf(all: string[], batch: MarkdownFile[], context: Partial<BuildTreeContext> = {}): FolderTreeNode {
+function treeOf(all: string[], batch: LocalAdfFile[], context: Partial<BuildTreeContext> = {}): FolderTreeNode {
 	const structure = deriveStructure(all);
-	const titles = new Map(all.map((path) => [path, note(path).pageTitle]));
+	const titles = new Map(all.map((path) => [path, titleOf(path)]));
 	return buildTree(batch, {
 		structure,
 		folderTitle: computeFolderTitles(structure.folders, titlesExcludingLandings(titles, structure)).titles,
-		folderFileAdf: { ...BLANK },
-		convertFile: ({ pageTitle, absoluteFilePath }) =>
-			({ pageTitle, absoluteFilePath, contents: { ...BLANK } }) as Partial<LocalAdfFile> as LocalAdfFile,
+		folderFileAdf: BLANK,
 		...context,
 	});
 }
@@ -94,16 +82,11 @@ test("a landing note is the page of its folder, wherever it is in the batch", ()
 });
 
 test("the page of a folder shows its landing note, or else what the library puts there", () => {
-	const own = (text: string) => ({ ...BLANK, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+	const own = (text: string) =>
+		({ ...BLANK, content: [{ type: "paragraph", content: [{ type: "text", text }] }] }) as LocalAdfFile["contents"];
 	const paths = ["r/Bare/x.md", "r/Guide/index.md", "r/other.md"];
-	const tree = treeOf(
-		paths,
-		paths.map((path) => note(path)),
-		{
-			folderFileAdf: own("page tree"),
-			convertFile: ({ absoluteFilePath }) => ({ absoluteFilePath, contents: own("note") }) as LocalAdfFile,
-		},
-	);
+	const pages = paths.map((path) => page(path, own("note")));
+	const tree = treeOf(paths, pages, { folderFileAdf: own("page tree") });
 	const contentsOf = (name: string) => tree.children.find((child) => child.name === name)?.file.contents;
 	assert.deepEqual([contentsOf("Bare"), contentsOf("Guide")], [own("page tree"), own("note")]);
 });

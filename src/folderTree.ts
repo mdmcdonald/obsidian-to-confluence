@@ -11,11 +11,9 @@
  *     name, and preceded by the parent folder's only when it has to be;
  *   - a README, an index note or a note named like its folder as the folder's page.
  *
- * The conversion of a note is passed in, so this needs neither the library nor
- * Obsidian.
+ * The notes are converted already, so this needs neither the library nor Obsidian.
  */
 
-import type { MarkdownFile } from "@markdown-confluence/lib";
 import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
 import { baseName, commonPathOf, noteName, parentOf, relativeTo, splitPath } from "./paths";
 import { hasContent } from "./rootLanding";
@@ -276,7 +274,6 @@ export function titlesExcludingLandings(
 // --- Tree assembly ----------------------------------------------------------
 
 export interface BuildTreeContext {
-	convertFile(note: MarkdownFile): LocalAdfFile;
 	/** The text of a folder page without a landing note. */
 	folderFileAdf: PageText;
 	/** That of the whole publish set. */
@@ -291,8 +288,8 @@ export interface BuildTreeContext {
  * The page tree of a batch of notes. The root stands for the configured parent page.
  * Every other folder is a page, whose text is that of its landing note.
  */
-export function buildTree(notes: readonly MarkdownFile[], context: BuildTreeContext): FolderTreeNode {
-	const { convertFile, folderFileAdf, folderTitle, rootLanding, structure } = context;
+export function buildTree(notes: readonly LocalAdfFile[], context: BuildTreeContext): FolderTreeNode {
+	const { folderFileAdf, folderTitle, rootLanding, structure } = context;
 	const folders = new Map<string, FolderTreeNode>();
 	const folder = (relPath: string): FolderTreeNode => {
 		const known = folders.get(relPath);
@@ -308,15 +305,15 @@ export function buildTree(notes: readonly MarkdownFile[], context: BuildTreeCont
 		return node;
 	};
 	const folderOf = (path: string) => parentOf(relativeTo(structure.commonPath, path));
-	const isLanding = ({ absoluteFilePath: path }: MarkdownFile) =>
+	const isLanding = ({ absoluteFilePath: path }: LocalAdfFile) =>
 		path === rootLanding || path === structure.indexFileByFolder.get(folderOf(path));
 
 	const root = folder("");
-	for (const note of notes.filter((note) => !isLanding(note))) {
-		const { absoluteFilePath: path } = note;
-		folder(folderOf(path)).children.push({ name: baseName(path), file: convertFile(note), children: [] });
+	for (const file of notes.filter((note) => !isLanding(note))) {
+		const { absoluteFilePath: path } = file;
+		folder(folderOf(path)).children.push({ name: baseName(path), file, children: [] });
 	}
-	for (const note of notes.filter(isLanding)) folder(folderOf(note.absoluteFilePath)).file = convertFile(note);
+	for (const file of notes.filter(isLanding)) folder(folderOf(file.absoluteFilePath)).file = file;
 	return root;
 }
 

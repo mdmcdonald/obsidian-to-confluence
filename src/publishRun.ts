@@ -14,7 +14,8 @@ import { makeDiagnostic } from "./diagnostics";
 import { LibrarySettingsLoader } from "./librarySettings";
 import type { MermaidPngRenderer } from "./MermaidPngRenderer";
 import { handleOrphanPages } from "./orphanPages";
-import { codeBlocks, NoteNotConverted, type AdfNode } from "./parsedPage";
+import type { RefusedNote } from "./pagePreflight";
+import { codeBlocks, type AdfNode } from "./parsedPage";
 import { NOT_PUBLISHED_REASON } from "./publishFilter";
 import type { OrphanSummary, UploadResults } from "./publishResults";
 import {
@@ -29,7 +30,7 @@ import {
 } from "./publishState";
 import { rootLandingRefusal, type ParentPage } from "./rootLanding";
 import type { ObsidianPluginSettings } from "./settings";
-import { StructuredPublisher, type PageResult } from "./StructuredPublisher";
+import { isWritten, StructuredPublisher, type WrittenPage } from "./StructuredPublisher";
 import { errorText, excerpt } from "./text";
 
 /** Where the publish records are kept between runs. */
@@ -51,12 +52,6 @@ export interface PublishRunParts {
 	isStopped(): boolean;
 }
 
-interface Failure {
-	reason: string;
-	/** See RefusedNote. */
-	waitsFor?: string;
-}
-
 function pageUrl(baseUrl: string, pageId: string): string {
 	return `${baseUrl}/pages/viewpage.action?pageId=${encodeURIComponent(pageId)}`;
 }
@@ -70,11 +65,9 @@ export class PublishRun {
 		skipped: 0,
 		orphansHandled: null,
 	};
-	/** Note path → why it was not published. A later success removes it. */
-	private readonly failures = new Map<string, Failure>();
+	/** The notes that were not published, by path. A later success removes one. */
+	private readonly failures = new Map<string, RefusedNote>();
 	private readonly hashes = new Map<string, string>();
-	/** Notes that cannot be read, or whose text the library cannot convert. */
-	private readonly notConverted = new Set<string>();
 	/** Notes whose page this run has written. */
 	private readonly published = new Set<string>();
 	/** The notes this run has to publish. */
@@ -128,7 +121,7 @@ export class PublishRun {
 			}
 		}
 
-		this.results.failedFiles = [...this.failures].map(([path, { reason }]) => ({
+		this.results.failedFiles = [...this.failures.values()].map(({ path, reason }) => ({
 			fileName: readablePath(path),
 			reason,
 		}));
@@ -178,7 +171,7 @@ export class PublishRun {
 	private reportNotIndexed(): void {
 		const { adaptor } = this.parts;
 		for (const path of adaptor.notesWithStatus("not-indexed")) {
-			if (!adaptor.needsOptIn(path)) this.failures.set(path, { reason: NOT_PUBLISHED_REASON["not-indexed"] });
+			if (!adaptor.needsOptIn(path)) this.failures.set(path, { path, reason: NOT_PUBLISHED_REASON["not-indexed"] });
 		}
 	}
 
@@ -241,9 +234,9 @@ export class PublishRun {
 		while (filesUploadResult.length > before) {
 			before = filesUploadResult.length;
 			const wasPublished = new Set(filesUploadResult.map(({ adfFile }) => adfFile.absoluteFilePath));
-			const waiting = [...this.failures].filter(([, { waitsFor }]) => waitsFor && wasPublished.has(waitsFor));
+			const waiting = [...this.failures.values()].filter(({ waitsFor }) => waitsFor && wasPublished.has(waitsFor));
 			await this.publishInBatches(
-				waiting.map(([path]) => path),
+				waiting.map(({ path }) => path),
 				publisher,
 			);
 		}
@@ -284,27 +277,20 @@ export class PublishRun {
 	}
 
 	private async publishBatch(batch: string[], publisher: StructuredPublisher): Promise<void> {
-		const { notConverted, published } = this;
-		const paths = batch.filter((path) => !notConverted.has(path) && !published.has(path));
+		const paths = batch.filter((path) => !this.published.has(path));
 		const reported = new Set<string>();
 		try {
-			for (const result of paths.length > 0 ? await publisher.publish(paths, notConverted) : []) {
-				reported.add(result.node.file.absoluteFilePath);
-				this.record(result, publisher);
+			for (const result of paths.length > 0 ? await publisher.publish(paths) : []) {
+				reported.add(result.path);
+				if (isWritten(result)) this.record(result, publisher);
+				else this.fail(result);
 			}
 			for (const path of paths) {
-				if (!reported.has(path)) this.fail(path, { reason: this.whyMissing(path) });
+				if (!reported.has(path)) this.fail({ path, reason: this.whyMissing(path) });
 			}
 		} catch (error) {
-			if (error instanceof NoteNotConverted && !notConverted.has(error.path)) {
-				// Nothing of the batch has been sent yet, so start it again without this note.
-				// One that is not due is the landing note of a folder around the others.
-				notConverted.add(error.path);
-				if (this.due.has(error.path)) this.fail(error.path, { reason: `Could not be converted. ${error.reason}` });
-				return this.publishBatch(paths, publisher);
-			}
 			console.error("[Confluence] A batch failed:", error);
-			for (const path of paths) this.fail(path, { reason: errorText(error) });
+			for (const path of paths) this.fail({ path, reason: errorText(error) });
 		}
 		this.releaseFolderPages(publisher);
 		try {
@@ -326,28 +312,22 @@ export class PublishRun {
 		}
 	}
 
-	private record(result: PageResult, publisher: StructuredPublisher): void {
-		const { node, successfulUploadResult, reason, waitsFor, ownLabels = [] } = result;
-		const path = node.file.absoluteFilePath;
-		if (!successfulUploadResult) {
-			this.fail(path, { reason: reason ?? "The publisher gave no reason.", waitsFor });
-			return;
-		}
+	private record({ path, upload, ownLabels }: WrittenPage, publisher: StructuredPublisher): void {
 		const { adaptor, settings, store } = this.parts;
 		this.failures.delete(path);
 		// Nothing in the vault backs a folder page without a landing note, so a record
 		// would look like that of a deleted note.
 		if (isFolderPagePath(path)) return;
 		if (!adaptor.exists(path)) {
-			this.fail(path, { reason: this.whyMissing(path) });
+			this.fail({ path, reason: this.whyMissing(path) });
 			return;
 		}
 
-		const { adfFile } = successfulUploadResult;
+		const { adfFile } = upload;
 		const pageId = String(adfFile.pageId);
 		adfFile.pageUrl = pageUrl(settings.confluenceBaseUrl, pageId);
 		this.published.add(path);
-		this.results.filesUploadResult.push(successfulUploadResult);
+		this.results.filesUploadResult.push(upload);
 		const isComplete = this.reportDiagrams(path, adfFile.contents) && !publisher.incomplete.has(path);
 		// The results are kept until the end, and the converted pages of a large vault take hundreds of megabytes.
 		adfFile.contents = { ...adfFile.contents, content: [] };
@@ -380,8 +360,9 @@ export class PublishRun {
 	}
 
 	/** A failed note keeps its record but loses its hash, so that the next publish tries it again. */
-	private fail(path: string, failure: Failure): void {
-		console.error(`[Confluence] FAILED ${path}: ${failure.reason}`);
+	private fail(failure: RefusedNote): void {
+		const { path, reason } = failure;
+		console.error(`[Confluence] FAILED ${path}: ${reason}`);
 		this.failures.set(path, failure);
 		const record = this.parts.store.records[path];
 		if (record) record.hash = "";

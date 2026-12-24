@@ -36,23 +36,24 @@ import {
 import { makeDiagnostic } from "./diagnostics";
 import type { DataCenterClient } from "./DataCenterClient";
 import { isPageNotFound } from "./httpError";
-import { checkPages, createMissingPages, type CheckedPages, type RemotePage } from "./pagePreflight";
+import { checkPages, createMissingPages, type CheckedPages, type RefusedNote, type RemotePage } from "./pagePreflight";
 import { labelsToOwn, labelsToPreserve, type OwnedLabels } from "./publishState";
 import { planReparents } from "./reparent";
 import type { ParentPage } from "./rootLanding";
 import { errorText } from "./text";
 
-/** What the library returns for each page it was asked to write. */
-export interface PageResult {
-	node: { file: { absoluteFilePath: string; pageId?: string } };
-	successfulUploadResult?: UploadAdfFileResult;
-	reason?: string;
-	/** Its page shows what someone else wrote, so there is nothing to try again. */
-	isLeftAlone?: boolean;
-	/** The labels of the page that are the plugin's, once it is written. */
-	ownLabels?: string[];
-	/** See RefusedNote. */
-	waitsFor?: string;
+export interface WrittenPage {
+	path: string;
+	upload: UploadAdfFileResult;
+	/** The labels of the page that are the plugin's. */
+	ownLabels: string[];
+}
+
+/** What became of a note or a folder page. */
+export type PageResult = WrittenPage | RefusedNote;
+
+export function isWritten(result: PageResult): result is WrittenPage {
+	return "upload" in result;
 }
 
 /** What is known about Confluence before the first batch of a publish. */
@@ -71,7 +72,7 @@ export interface PublishTarget {
 /** Private members of the library's Publisher that this relies on. It is pinned to 5.5.2. */
 interface PageWriter {
 	myAccountId: string;
-	publishFile(node: ConfluenceNode): Promise<PageResult>;
+	publishFile(node: ConfluenceNode): Promise<{ successfulUploadResult?: UploadAdfFileResult; reason?: string }>;
 }
 
 /** What the library needs to know of a page: these fields, and its space. */
@@ -134,19 +135,11 @@ export class StructuredPublisher {
 		);
 	}
 
-	/**
-	 * Publish one batch.
-	 *
-	 * @param notConverted see ObsidianAdaptor.buildPageTree.
-	 */
-	async publish(paths: readonly string[], notConverted: ReadonlySet<string>): Promise<PageResult[]> {
+	/** Publish one batch. */
+	async publish(paths: readonly string[]): Promise<PageResult[]> {
 		const { owners } = this.target;
-		const batch = await this.notes.loadPublished(paths);
-		const inBatch = new Set(batch.map((note) => note.absoluteFilePath));
-
-		const { tree, refused, lifted, fetched } = await this.findOrMakePages(
-			await this.notes.buildPageTree(batch, notConverted),
-		);
+		const { tree: wanted, inBatch, notConverted } = await this.notes.buildPageTree(paths);
+		const { tree, refused, lifted, fetched } = await this.findOrMakePages(wanted);
 		const pages = await this.readyToWrite(tree, fetched);
 		for (const { file } of pages) {
 			const { absoluteFilePath: path, pageId } = file;
@@ -160,16 +153,20 @@ export class StructuredPublisher {
 
 		const root = this.rootPage(tree);
 		const due = (root ? [root, ...pages] : pages).filter(({ file: { absoluteFilePath: path, pageId } }) => {
-			if (this.written.has(pageId)) return false;
+			if (this.written.has(pageId) || notConverted.has(path)) return false;
 			// The page of a landing note that cannot be read just now keeps its text.
 			if (isFolderPagePath(path)) return owners.get(pageId) === path;
 			if (inBatch.has(path)) return true;
 			// A landing note from outside this batch is only here to place its folder.
-			return !notConverted.has(path) && !this.target.isTakenCareOf(path, pageId);
+			return !this.target.isTakenCareOf(path, pageId);
 		});
 		const results = await Promise.all(due.map((page) => this.writePage(page)));
-		const failed = due.filter((_, index) => !results[index].successfulUploadResult);
-		const unfinished = due.filter((_, index) => results[index].reason && !results[index].isLeftAlone);
+		const written = new Set(results.filter(isWritten).map(({ path }) => path));
+		const failed = due.filter(({ file }) => !written.has(file.absoluteFilePath));
+		const unfinished = due.filter((_, index) => {
+			const result = results[index];
+			return !isWritten(result) && !result.isLeftAlone;
+		});
 
 		// Over every page, not only the ones just written, so that a folder's page is
 		// in its place when a single note is published. A page that someone else has edited
@@ -178,17 +175,16 @@ export class StructuredPublisher {
 		const misplaced = await this.moveMisplacedPages(pages.filter((page) => isOurs(page) && !failed.includes(page)));
 		this.retryFolderPages(pages, new Set([...unfinished.map(({ file }) => file.pageId), ...misplaced]), inBatch);
 
-		const freed = lifted.filter((path) =>
-			results.some(({ node, successfulUploadResult }) => successfulUploadResult && node.file.absoluteFilePath === path),
-		);
+		const freed = lifted.filter((path) => written.has(path));
 		const waiting = refused.filter(({ waitsFor }) => waitsFor !== undefined && freed.includes(waitsFor));
 		return [
+			...[...notConverted]
+				.filter(([path]) => inBatch.has(path))
+				.map(([path, reason]) => ({ path, reason: `Could not be converted. ${reason}` })),
 			...results,
-			...refused
-				.filter((note) => !waiting.includes(note))
-				.map(({ path, ...refusal }) => ({ node: { file: { absoluteFilePath: path } }, ...refusal })),
+			...refused.filter((note) => !waiting.includes(note)),
 			// The folder can have its title now, so publish it and put the lifted notes below it.
-			...(freed.length > 0 ? await this.publish([...freed, ...waiting.map(({ path }) => path)], notConverted) : []),
+			...(freed.length > 0 ? await this.publish([...freed, ...waiting.map(({ path }) => path)]) : []),
 		];
 	}
 
@@ -321,28 +317,30 @@ export class StructuredPublisher {
 
 	private async writePage(page: ConfluenceNode): Promise<PageResult> {
 		const { file } = page;
+		const { absoluteFilePath: path } = file;
 		try {
 			const reason = await this.whyLeftAlone(page);
-			if (reason !== undefined) return { node: page, reason, isLeftAlone: true };
+			if (reason !== undefined) return { path, reason, isLeftAlone: true };
 		} catch (error) {
-			return { node: page, reason: `Could not read the text of its page. ${errorText(error)}` };
+			return { path, reason: `Could not read the text of its page. ${errorText(error)}` };
 		}
 		let ownLabels: string[];
 		// First, because a link to an attachment that is not there yet shows as broken.
-		await this.uploadAttachments(file.absoluteFilePath, file.pageId);
+		await this.uploadAttachments(path, file.pageId);
 		try {
 			const { results } = await this.client.contentLabels.getLabelsForContent({ id: file.pageId });
 			const remote = results.map((label) => label.label ?? label.name);
 			const owned = this.target.ownedLabels.get(file.pageId);
-			ownLabels = labelsToOwn(owned, this.notes.getLabelsFor(file.absoluteFilePath), remote);
+			ownLabels = labelsToOwn(owned, this.notes.getLabelsFor(path), remote);
 			file.tags = [...file.tags, ...labelsToPreserve(owned, file.tags, remote)];
 		} catch (error) {
 			const reason = `Could not read the labels of its page, and publishing would remove any that people added. ${errorText(error)}`;
-			return { node: page, reason };
+			return { path, reason };
 		}
-		const result = await this.writer.publishFile(page);
-		if (result.successfulUploadResult) this.written.add(file.pageId);
-		return { ...result, ownLabels };
+		const { successfulUploadResult: upload, reason } = await this.writer.publishFile(page);
+		if (!upload) return { path, reason: reason ?? "The publisher gave no reason." };
+		this.written.add(file.pageId);
+		return { path, upload, ownLabels };
 	}
 
 	/** Why the text of a page must stay, if someone else wrote it. */
