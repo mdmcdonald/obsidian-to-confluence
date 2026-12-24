@@ -48,7 +48,8 @@ export function outermostQuotes(markdown: string): QuoteLines[] {
 			quotes.push({
 				start,
 				end,
-				listIndent: containerPrefix(marker).length,
+				// A marker can stand alone on its line, without the space after it.
+				listIndent: item === undefined ? 0 : containerPrefix(`${marker.trimEnd()} `).length,
 				isBelowMarker: item === start - 1 && containerPrefix(`${marker} `) === `${marker} `,
 			});
 		}

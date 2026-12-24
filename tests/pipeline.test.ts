@@ -234,6 +234,17 @@ test("a quote can start on the line below its list marker", () => {
 	assert.equal(pageOf("- \n> quote"), "<ul><li></li></ul><blockquote><p>quote</p></blockquote>");
 });
 
+test("a quote stays in its list item when the marker has a line of its own", () => {
+	assert.equal(
+		pageOf("1.\n   text\n   > quote\n2. next"),
+		"<ol><li><p>text</p><blockquote><p>quote</p></blockquote></li><li><p>next</p></li></ol>",
+	);
+	assert.equal(
+		pageOf("-\n  text\n\n  > quote\n\n  more\n- next"),
+		"<ul><li><p>text</p><blockquote><p>quote</p></blockquote><p>more</p></li><li><p>next</p></li></ul>",
+	);
+});
+
 test("a callout becomes the closest macro, with its title", () => {
 	assert.equal(pageOf("> [!note] My **title**\n> body"), macro("note", "My title", "<p>body</p>"));
 	assert.equal(pageOf("> [!danger]\n> body"), macro("warning", "Danger", "<p>body</p>"));
