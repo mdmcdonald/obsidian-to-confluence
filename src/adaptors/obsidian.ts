@@ -5,11 +5,10 @@ import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
 import { lookup } from "mime-types";
 import SparkMD5 from "spark-md5";
 import { convertAdfToStorageFormat } from "../AdfToStorageFormat";
-import type { AttachmentRequest } from "../attachments";
 import { buildTree, type FolderTreeNode } from "../folderTree";
 import { makeDiagnostic, type Diagnostic } from "../diagnostics";
 import { librarySettings } from "../librarySettings";
-import { LinkResolver, type VaultLinks } from "../linkResolver";
+import { LinkResolver, type AttachmentRequest, type VaultLinks } from "../linkResolver";
 import { isImage, type ReportLink } from "../linkSyntax";
 import { MetadataPanels } from "../metadataPanel";
 import { preprocessMarkdown } from "../obsidianPreprocess";
@@ -93,8 +92,8 @@ export default class ObsidianAdaptor implements NoteLoader {
 	/** Titles, folders and link targets of the whole publish set, once computePublishContext has run. */
 	index = new PublishIndex([], DEFAULT_SETTINGS);
 	private panels = new MetadataPanels(this.index, []);
-	/** Problems with the run as a whole, or that the publisher found. */
-	private runDiagnostics: Diagnostic[] = [];
+	/** Problems with the run as a whole, or that the publisher found, by all they say. */
+	private readonly runDiagnostics = new Map<string, Diagnostic>();
 	/** The latest rendering of each page in this run. */
 	private pages: Map<string, RenderedPage> = new Map();
 	private readonly vaultLinks: VaultLinks = {
@@ -297,7 +296,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 	 * @returns the vault path of every note in the publish set.
 	 */
 	async computePublishContext(parentPageTitle?: string): Promise<string[]> {
-		this.runDiagnostics = [];
+		this.runDiagnostics.clear();
 		this.pages.clear();
 		await this.loadExclusionRules();
 		if (this.exclusionProblem) {
@@ -322,7 +321,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 		}
 		const paths = notes.map(({ path }) => path);
 		this.index = new PublishIndex(notes, this.settings, parentPageTitle);
-		this.runDiagnostics.push(...this.index.diagnostics);
+		for (const diagnostic of this.index.diagnostics) this.recordDiagnostic(diagnostic);
 		this.panels = new MetadataPanels(this.index, parsePropertyLines(this.settings.panelProperties));
 		for (const { path, frontmatter } of notes) this.panels.addNote(path, frontmatter, this.linksOn(path));
 		return paths;
@@ -343,7 +342,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 	}
 
 	getDiagnostics(): Diagnostic[] {
-		return [...this.runDiagnostics, ...[...this.pages.values()].flatMap((page) => page.diagnostics)];
+		return [...this.runDiagnostics.values(), ...[...this.pages.values()].flatMap((page) => page.diagnostics)];
 	}
 
 	/** Attachments the given page must upload before its content is published. */
@@ -366,8 +365,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 	 * meet the same one in every batch, and once is enough.
 	 */
 	recordDiagnostic(diagnostic: Diagnostic): void {
-		const key = JSON.stringify(diagnostic);
-		if (!this.runDiagnostics.some((known) => JSON.stringify(known) === key)) this.runDiagnostics.push(diagnostic);
+		this.runDiagnostics.set(JSON.stringify(diagnostic), diagnostic);
 	}
 
 	/** Convert a batch of notes, and the landing notes that give the folders around them their page. */
@@ -448,7 +446,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 		const hashes = paths.map(async (path) => {
 			try {
 				const binary = await this.readAttachment(path);
-				if (binary) return `${path}:${new SparkMD5.ArrayBuffer().append(binary.contents).end()}`;
+				if (binary) return `${path}:${SparkMD5.ArrayBuffer.hash(binary.contents)}`;
 			} catch {
 				// Reported when the publisher tries to upload it.
 			}
@@ -521,23 +519,10 @@ export default class ObsidianAdaptor implements NoteLoader {
 		return page;
 	}
 
+	/** The image that a path in a note leads to, for the library to upload. */
 	async readBinary(path: string, referencedFromFilePath: string): Promise<BinaryFile | false> {
-		const testing = this.metadataCache.getFirstLinkpathDest(path, referencedFromFilePath);
-		if (testing) {
-			if (!isImage(testing.path)) {
-				return false;
-			}
-			const files = await this.vault.readBinary(testing);
-			const mimeType = lookup(testing.extension) || "application/octet-stream";
-			return {
-				contents: files,
-				filePath: testing.path,
-				filename: testing.name,
-				mimeType: mimeType,
-			};
-		}
-
-		return false;
+		const image = this.metadataCache.getFirstLinkpathDest(path, referencedFromFilePath);
+		return image && isImage(image.path) ? this.readAttachment(image.path) : false;
 	}
 
 	/**

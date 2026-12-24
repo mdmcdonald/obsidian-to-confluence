@@ -24,12 +24,12 @@ import { prepareAdfToUpload } from "@markdown-confluence/lib/dist/AdfProcessing.
 import { Api, type Models } from "confluence.js";
 import SparkMD5 from "spark-md5";
 import type ObsidianAdaptor from "./adaptors/obsidian";
-import type { AttachmentRequest } from "./attachments";
 import { BLANK_PAGE_TEXT, isFolderPagePath, isFolderPageText, readablePath, type FolderTreeNode } from "./folderTree";
 import { makeDiagnostic } from "./diagnostics";
 import type { DataCenterClient } from "./DataCenterClient";
 import { isPageNotFound } from "./httpError";
 import { librarySettings } from "./librarySettings";
+import type { AttachmentRequest } from "./linkResolver";
 import { checkPages, createMissingPages, type CheckedPages, type RefusedNote, type RemotePage } from "./pagePreflight";
 import { labelsToOwn, labelsToPreserve, type OwnedLabels } from "./publishState";
 import { planReparents, type ReparentMove } from "./reparent";
@@ -403,7 +403,7 @@ export class StructuredPublisher {
 	): Promise<void> {
 		const binary = await this.notes.readAttachment(vaultPath);
 		if (!binary) throw new Error("The file is not in the vault.");
-		const hash = new SparkMD5.ArrayBuffer().append(binary.contents).end();
+		const hash = SparkMD5.ArrayBuffer.hash(binary.contents);
 		if (attachedHash === hash) return;
 		await this.client.contentAttachments.createOrUpdateAttachments({
 			id: pageId,

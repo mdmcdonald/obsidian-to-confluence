@@ -136,9 +136,10 @@ test("a link to a file follows the setting, however it is written", () => {
 
 test("each attached file is listed once, and two of the same name are told apart", () => {
 	const { links } = linksWith({ attachLinkedFiles: true });
-	links.relativeLink("run.py");
-	links.relativeLink("../lidar/run.py");
-	links.wikilink("radar/run.py");
+	const written = ["run.py", "../lidar/run.py", "../radar/run.py", "../lidar/run.py"].map((path) =>
+		shown(links.relativeLink(path)),
+	);
+	assert.deepEqual(written.slice(2), written.slice(0, 2), "the same names each time");
 	assert.equal(links.attachments.length, 2);
 	assert.deepEqual(links.attachments[0], { vaultPath: "Docs/radar/run.py", filename: "run.py" });
 	assert.match(links.attachments[1].filename, /^[0-9a-f]{6}-run\.py$/);
