@@ -247,10 +247,13 @@ Known limitations:
   warning and `success` is a tip. Show a link in a callout's title as a link.
 * Keep a quote or callout in its list item, also when the list marker has a line of its own.
 * Images: follow a width such as `![[a.png|300]]`, and keep an image inside its paragraph,
-  list item or table cell. An image that is also a link is published without the link.
+  list item or table cell. An image that is also a link is published without the link. Show an
+  image that has something after its name, such as `![a](a.png#center)`.
 * Links: keep bold and other formatting around them, link to headings by their text or by
   a GitHub-style slug, and show the plain text of a label with code or formatting in it.
   Links and images with the address on another line, `[text][name]`, work for notes and files too.
+* Read `#Heading` and `#^block` alike in `[[Page#Heading]]` and `[text](Page.md#Heading)`. A link to a
+  block leads to its page, and is reported.
 * Bold, italic and struck-through text goes on after a piece of code, as in
   ``**see `x` now**``. It ended at the code.
 * Leave code in a list as it is. A `[ ]` or `[x]` in it became 🔲 or ✅.

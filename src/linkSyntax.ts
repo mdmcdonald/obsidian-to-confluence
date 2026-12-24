@@ -50,31 +50,37 @@ export interface LinkPass {
 
 // -- Parsing ----------------------------------------------------------------
 
-export interface ParsedWikilink {
+/** What a link names, in either form. */
+interface Target {
 	/** "" for a link to a heading on the same page. */
 	pageName: string;
 	/** Heading text as written. */
 	anchor?: string;
-	/** `[[Page#^block]]`, which Confluence has no equivalent for. */
+	/** `Page#^block`, which Confluence has no equivalent for. */
 	isBlockRef: boolean;
+}
+
+export interface ParsedWikilink extends Target {
 	alias?: string;
+}
+
+/** @param decode for an address, in which a "#" that belongs to a name is written "%23". */
+function splitTarget(target: string, decode = (part: string) => part): Target {
+	const hash = target.indexOf("#");
+	const pageName = decode(hash < 0 ? target : target.slice(0, hash));
+	// `Page#Chapter#Section` leads to the section, and `Page#C#` to "C#".
+	const headings = hash < 0 ? [] : target.slice(hash + 1).split(/#(?=.)/);
+	const fragment = decode(headings.at(-1) ?? "").trim();
+	const isBlockRef = fragment.startsWith("^");
+	return { pageName, anchor: isBlockRef ? undefined : fragment || undefined, isBlockRef };
 }
 
 /** Split the inside of a wikilink into its page, heading and alias. */
 export function parseWikilink(inner: string): ParsedWikilink {
 	// In a table the "|" before an alias has to be escaped.
 	const [, target, aliasText] = /^([\s\S]*?)(?:\\?\|([\s\S]*))?$/.exec(inner)!;
-	const hash = target.indexOf("#");
-	const pageName = (hash < 0 ? target : target.slice(0, hash)).trim();
-	// `[[Page#Chapter#Section]]` leads to the section.
-	const fragment = hash < 0 ? "" : (target.slice(hash).split("#").pop() ?? "").trim();
-	const isBlockRef = fragment.startsWith("^");
-	return {
-		pageName,
-		anchor: isBlockRef ? undefined : fragment || undefined,
-		isBlockRef,
-		alias: aliasText?.trim() || undefined,
-	};
+	const { pageName, ...rest } = splitTarget(target);
+	return { pageName: pageName.trim(), ...rest, alias: aliasText?.trim() || undefined };
 }
 
 /** Read the value of a property that is one wikilink and nothing else. */
@@ -282,17 +288,17 @@ export function rewriteMarkdownLinks(text: string, pass: LinkPass): string {
 }
 
 function rewriteLink(label: string, address: string, pass: LinkPass): string {
-	const hash = address.indexOf("#");
-	const target = decodeAddress(hash < 0 ? address : address.slice(0, hash));
-	const fragment = hash < 0 ? "" : decodeAddress(address.slice(hash + 1)).trim();
-	// Confluence has no equivalent for a block reference.
-	const anchor = fragment === "" || fragment.startsWith("^") ? undefined : fragment;
-	if (target === "") return anchor === undefined ? label : renderAnchor(anchor, label, pass);
-
-	const destination = pass.links.relativeLink(target);
+	const { pageName, anchor, isBlockRef } = splitTarget(address, decodeAddress);
+	if (pageName === "") {
+		if (anchor !== undefined) return renderAnchor(anchor, label, pass);
+		if (isBlockRef) pass.report("block-ref-dropped", address, pass.read(label));
+		return label;
+	}
+	const destination = pass.links.relativeLink(pageName);
 	if (destination.problem) {
 		pass.report(destination.problem.kind, address, destination.problem.detail ?? pass.read(label));
 	}
+	if (isBlockRef && destination.kind === "page") pass.report("block-ref-dropped", address, pass.read(label));
 	return renderLink(destination, label, anchor, pass);
 }
 
@@ -302,8 +308,9 @@ function rewriteImage(label: string, address: string, pass: LinkPass): string {
 		return label;
 	}
 	if (isExternal(address)) return renderImage(address, label, pass);
-	const target = decodeAddress(address);
-	if (isImage(target)) return renderImage(target, label, pass);
-	if (!pass.links.relativeLink(target).problem) pass.report("embed-not-supported", address);
-	return rewriteLink(label || escapeMarkdown(target), address, pass);
+	const { pageName } = splitTarget(address, decodeAddress);
+	if (isImage(pageName)) return renderImage(pageName, label, pass);
+	const isLink = pageName === "" || !pass.links.relativeLink(pageName).problem;
+	if (isLink) pass.report("embed-not-supported", address);
+	return rewriteLink(label || escapeMarkdown(decodeAddress(address)), address, pass);
 }
