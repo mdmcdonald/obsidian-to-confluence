@@ -1,16 +1,12 @@
-// Plans the re-parenting needed after a publish.
-//
-// On Confluence Data Center the `ancestors` field is unreliable for setting a
-// page's parent — observed on martin's instance to be ignored on UPDATE and on
-// CREATE — so folder-under-folder doesn't nest: child folders land flat under the
-// configured parent page, both for already-existing pages AND brand-new ones. The
-// reliable DC fix is the dedicated move endpoint (`PUT /content/{id}/move/append/
-// {targetId}`). This module compares each page's ACTUAL current parent (what
-// Confluence saved) against its INTENDED parent and returns the moves required,
-// so it corrects the hierarchy regardless of whether create/update honoured
-// `ancestors`.
-//
-// Pure (no library/Obsidian deps) so it is unit/harness-testable.
+/**
+ * Plans which pages to move after a publish.
+ *
+ * The Data Center server this plugin is used with ignores `ancestors` when a page
+ * is created or updated, so every page lands directly under the configured parent
+ * page. Its move endpoint (`PUT /content/{id}/move/append/{targetId}`) does work.
+ * Comparing the parent a page has with the one it should have is right on a server
+ * that does follow `ancestors` as well: there is then nothing to move.
+ */
 
 export interface ReparentNode {
 	file?: {

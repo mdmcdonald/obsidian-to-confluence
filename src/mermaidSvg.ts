@@ -92,9 +92,8 @@ export function replaceForeignObjects(svg: string): string {
 }
 
 /**
- * Drop any inline `background:` style that mermaid attaches to elements —
- * the previous SVGMermaidRenderer found these caused some renderers to
- * reject the SVG. Run before dimension fix-up.
+ * Drop the `background:` that Mermaid puts into the style of an element. Some
+ * renderers reject an SVG that has one.
  */
 export function stripBackgroundStyles(svg: string): string {
 	return svg.replace(/style="([^"]*)"/gi, (_m, style: string) => {
