@@ -149,6 +149,8 @@
   so did "Check Confluence links and titles".
 * Report a note that cannot be read when it would have been published, wherever it is. Do not
   report one that an exclusion pattern matches, such as a template.
+* Say on one line what is wrong with the properties of a note. The text around the mistake broke
+  the list in the report.
 * "Enable publishing" now works on a note that an exclusion pattern matches.
 * Keep comments typed into the exclusion pattern box.
 

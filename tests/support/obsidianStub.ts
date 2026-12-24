@@ -5,6 +5,8 @@
  * point can run under `node --test`. Only what `src/` uses at run time is here.
  */
 
+import { parse } from "yaml";
+
 /** Everything the plugin showed the user, for assertions. */
 export const shown = {
 	notices: [] as string[],
@@ -168,8 +170,17 @@ export function getFrontMatterInfo(content: string) {
 	};
 }
 
-/** Obsidian's own parser only exists in the app. Like that one, this keeps dates as text, and throws on invalid YAML. */
-export { parse as parseYaml } from "yaml";
+/**
+ * Obsidian's own parser only exists in the app. Like that one, this keeps dates as text, and
+ * throws on invalid YAML with a message that goes on with the line and a pointer to the mistake.
+ */
+export function parseYaml(text: string): unknown {
+	try {
+		return parse(text);
+	} catch (error) {
+		throw new Error(`${(error as Error).message} at line 1, column 8:\n\n${text.split("\n")[0]}\n       ^\n`);
+	}
+}
 
 let mermaid: unknown;
 
