@@ -104,6 +104,11 @@ export class Harness {
 		return true;
 	}
 
+	/** Run a command that needs no open note, and wait for it. */
+	async run(id: string): Promise<void> {
+		await this.quietly(async () => (this.plugin as unknown as StubPlugin).commands.get(id)?.callback?.());
+	}
+
 	/** Open the page settings form of a note. `save` is what its Submit button calls. */
 	pageSettingsForm(path: string): { save: ConfluencePerPageForm["save"] } {
 		const command = (this.plugin as unknown as StubPlugin).commands.get("page-settings");

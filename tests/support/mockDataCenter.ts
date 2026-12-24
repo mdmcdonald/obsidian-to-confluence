@@ -13,11 +13,9 @@ export interface MockPage {
 	parent: string | null;
 	version: number;
 	lastEditor: string;
-	creator: string;
 	body: string;
 	labels: Set<string>;
 	attachments: { id: string; type: "attachment"; title: string; metadata: { comment: string } }[];
-	properties: Map<string, { key: string; value: unknown; version: { number: number } }>;
 	trashed: boolean;
 }
 
@@ -64,11 +62,9 @@ export class MockDataCenter {
 			parent: PARENT_ID,
 			version: 1,
 			lastEditor: SERVICE_ACCOUNT,
-			creator: SERVICE_ACCOUNT,
 			body: "",
 			labels: new Set(),
 			attachments: [],
-			properties: new Map(),
 			trashed: false,
 			...page,
 		};
@@ -213,25 +209,7 @@ export class MockDataCenter {
 			attachment.metadata = { comment: readUpload(body).comment };
 			return { status: 200, json: attachment };
 		}
-
-		const property = rest.match(/^\/property(?:\/([^/]+))?$/);
-		if (property) return this.handleProperty(page, property[1], method, body);
 		return failure(500, `Unmodelled request: ${method} ${rest} on page ${page.id}`);
-	}
-
-	private handleProperty(page: MockPage, key: string | undefined, method: string, body: any): Reply {
-		const current = key ? page.properties.get(key) : undefined;
-		if (method === "POST") {
-			if (page.properties.has(body.key)) return failure(409, "Property already exists");
-			page.properties.set(body.key, { ...body, version: { number: 1 } });
-			return { status: 200, json: page.properties.get(body.key) };
-		}
-		if (!key || !current) return failure(404, "Property not found");
-		if (method === "PUT") {
-			if (body.version?.number !== current.version.number + 1) return failure(409, "Version must be incremented");
-			page.properties.set(key, body);
-		}
-		return { status: 200, json: page.properties.get(key) };
 	}
 
 	private titleTaken(title: string, exceptId?: string): boolean {
@@ -247,7 +225,6 @@ export class MockDataCenter {
 			title: page.title,
 			space: { key: "DOCS" },
 			version: { number: page.version, by: { username: page.lastEditor } },
-			history: { createdBy: { username: page.creator } },
 			ancestors,
 			body: { storage: { value: page.body, representation: "storage" } },
 		};

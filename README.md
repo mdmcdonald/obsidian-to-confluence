@@ -11,8 +11,8 @@ Properties and labels.
 > [!WARNING]
 > The plugin still depends on the abandoned, Cloud-first `@markdown-confluence/lib`, and its
 > tests run against a simulation of Confluence, not a real server. It trusts a `connie-page-id`
-> that you type into a note: the page with that number is overwritten if your account was
-> the last to edit it. Try it on a page tree you can afford to lose. The
+> that you type into a note: the page with that number is overwritten, renamed and moved below
+> the parent page if your account was the last to edit it. Try it on a page tree you can afford to lose. The
 > [codebase audit](docs/codebase-audit.md) lists the remaining risks.
 
 ## Confluence support policy
@@ -116,15 +116,18 @@ note instead.
 
 ## Shape the page tree
 
-- Every folder becomes a page, and its `index` or `README` note is the text of that page. Turn
-  **Preserve folder structure** off to put every note directly below the parent page.
+- Every folder becomes a page. The text of that page is the folder's landing note: its `index`
+  or `README` note, or the one with the name of the folder. Turn **Preserve folder structure**
+  off to put every note directly below the parent page.
+- The page tree starts at the deepest folder that holds every published note. One published note
+  from outside **Folder to publish** can therefore put a new page above all others.
 - Titles come from the file name, the first heading or the `title` property (**Page title
-  source**). Folder pages can take the title of their index note (**Folder page title
+  source**). Folder pages can take the title of their landing note (**Folder page title
   source**) or a name you give (**Folder display names**).
 - Titles are unique in a Confluence space. Notes that share one get a short code, and folders
   that share one get the name of their parent folder in front.
-- **Publish the root landing note into the parent page** writes the index note of the whole
-  folder into the parent page itself.
+- **Publish the root landing note into the parent page** writes the landing note of the folder
+  where the tree starts into the parent page itself.
 - **Taxonomy terms as labels** makes labels of `subject`, `type` and other properties. A
   vocabulary file can limit them. Labels that people add in Confluence are kept.
 - **Links to other files** decides what happens to a link to a script, a PDF or a data file.
@@ -143,7 +146,8 @@ note instead.
 | `==highlight==`, and simple tags such as `<br>`, `<sub>` and `<b>` | The same. Other HTML is shown as text. |
 | Task lists | A list with 🔲 and ✅. The boxes cannot be ticked. |
 | `%% comments %%` and `<!-- comments -->` | Not published. |
-| Footnotes | Not supported. The marks appear as text. |
+| Footnotes | Not supported. The marks and the notes appear as text. |
+| Links of the form `[text][name]` | Work for web addresses only. One to a note leads nowhere. |
 | Frontmatter | A Page Properties table, if **Metadata panel** is on. |
 
 ## Development

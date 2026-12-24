@@ -36,9 +36,6 @@ export interface UploadResults {
 	warning?: string;
 	/** Result of handling pages whose source note was removed, if any. */
 	orphansHandled?: OrphanSummary | null;
-	/**
-	 * Every link/title problem found while rendering this publish (F5). These
-	 * never fail a publish — they are what the dry run (F6) exists to fix.
-	 */
+	/** Everything the author has to look at that is not the failure of one note (F5). */
 	diagnostics?: LinkDiagnostic[];
 }

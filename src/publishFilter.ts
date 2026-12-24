@@ -1,13 +1,9 @@
 /**
- * Which notes are published, and the exclusion globs behind that decision (F3).
+ * Which notes are published, and the exclusion patterns behind that decision (F3).
  *
- * `connie-publish: false` is a per-file opt-out that has to be written into
- * every excluded note. For a 2,700-page corpus the exclusions are structural
- * ("everything under _templates", "all .canvas files"), so they belong in one
- * list — inline in settings and/or a vault-relative file the corpus owns.
- *
- * Pure and dependency-free (no glob library): a small glob→RegExp converter is
- * all this needs, and it keeps the plugin bundle unchanged.
+ * `connie-publish: false` has to be written into every note it excludes. Most
+ * exclusions of a large vault are structural ("everything under _templates"), so
+ * they belong in one list, in the settings or in a file of the vault.
  */
 
 import { isPathInFolder, relativeTo } from "./folderTree";
@@ -98,9 +94,12 @@ function ancestorPaths(relativePath: string): string[] {
  *
  * A pattern also matches a path when it matches one of the path's ancestor
  * directories, so a bare `_templates` excludes everything inside it.
+ *
+ * @returns the predicate, and the patterns it leaves out because they mean nothing.
  */
-export function compileExcludes(patterns: readonly string[]): ExcludePredicate {
+export function compileExcludes(patterns: readonly string[]): { excludes: ExcludePredicate; invalid: string[] } {
 	const compiled: CompiledPattern[] = [];
+	const invalid: string[] = [];
 	for (const raw of patterns) {
 		const trimmed = raw.trim();
 		if (!trimmed || trimmed.startsWith("#")) continue;
@@ -109,13 +108,12 @@ export function compileExcludes(patterns: readonly string[]): ExcludePredicate {
 		if (!body) continue;
 		try {
 			compiled.push({ regex: new RegExp(globToRegExpSource(body)), negated });
-		} catch (e) {
-			console.warn(`[Confluence] Ignoring invalid exclusion pattern ${JSON.stringify(raw)}:`, e);
+		} catch {
+			invalid.push(trimmed); // a range such as [z-a]
 		}
 	}
-	if (compiled.length === 0) return () => false;
 
-	return (relativePath: string): boolean => {
+	const excludes = (relativePath: string): boolean => {
 		const candidates = [relativePath, ...ancestorPaths(relativePath)];
 		let excluded = false;
 		for (const { regex, negated } of compiled) {
@@ -123,6 +121,7 @@ export function compileExcludes(patterns: readonly string[]): ExcludePredicate {
 		}
 		return excluded;
 	};
+	return { excludes, invalid };
 }
 
 /** Drop a whole-line or trailing `#` comment. */
@@ -138,7 +137,7 @@ function stripComment(line: string): string {
  * A YAML file uses the top-level key `exclude:` holding a list of strings
  * (block or flow style) or a single string; everything else is treated as plain
  * text, one pattern per line with `#` comments. Deliberately a scanner rather
- * than a YAML parser: globs are commonly written stripQuotesd, and `*.canvas` or
+ * than a YAML parser: patterns are often written without quotes, and `*.canvas` or
  * `!keep/**` is not a plain string in YAML.
  *
  * Throws when a YAML file has no list it can read. Treating that as "nothing is

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { CompletedView } from "../src/CompletedModal";
+import { CompletedView, PublishedPages } from "../src/CompletedModal";
 import { makeDiagnostic } from "../src/linkDiagnostics";
 import type { OrphanSummary, UploadResults } from "../src/publishResults";
 
@@ -51,10 +51,19 @@ test("a publish in which nothing had changed does not question the settings", ()
 	assert.match(text({}), /No notes to publish/);
 });
 
+test("the published pages are listed, with a remark at the ones whose labels changed", () => {
+	const page = (name: string, labelResult: "same" | "updated") =>
+		({ adfFile: { absoluteFilePath: name, pageUrl: "u" }, labelResult }) as UploadResults["filesUploadResult"][number];
+	const pages = [page("a.md", "same"), page("b.md", "updated")];
+	const html = renderToStaticMarkup(createElement(PublishedPages, { pages }));
+	assert.match(html, /<a href="u">a\.md<\/a><\/li>/);
+	assert.match(html, /<a href="u">b\.md<\/a> \(labels changed\)<\/li>/);
+});
+
 test("the pages with the most errors come first, and none is left out", () => {
 	const page = (name: string) => makeDiagnostic("target-not-in-vault", name, "x");
 	const many = Array.from({ length: 12 }, (_, index) => page(`p${index}.md`));
 	const shown = text({ diagnostics: [...many, makeDiagnostic("image-not-found", "worst.md", "x.png")] });
-	assert.match(shown, /13 problem\(s\) on published pages — 1 error\(s\)/);
+	assert.match(shown, /13 problem\(s\) found — 1 error\(s\)/);
 	assert.match(shown, /worst\.md — ✗1 ⚠0 .*3 more page\(s\)/);
 });

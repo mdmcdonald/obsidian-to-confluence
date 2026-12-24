@@ -42,14 +42,14 @@ export const DIAGNOSTICS = {
 		label: "Text missing from the page, because Confluence cannot nest it there",
 	},
 	"block-ref-dropped": { severity: "warning", label: "Block reference dropped (no Confluence equivalent)" },
-	"landing-conflict": { severity: "error", label: "Folder has more than one landing-file candidate" },
+	"landing-conflict": { severity: "error", label: "Folder has more than one landing note" },
 	"title-truncated": { severity: "warning", label: "Title shortened to fit Confluence's 255-character limit" },
 	"title-not-unique": { severity: "error", label: "Title is the same as another published note's" },
-	"root-landing-refused": { severity: "warning", label: "Root landing not written into the parent page" },
+	"root-landing-refused": { severity: "warning", label: "No root landing note written into the parent page" },
 	"properties-unreadable": { severity: "error", label: "Note not published, because its properties cannot be read" },
 	"attachment-failed": { severity: "error", label: "Linked file could not be attached to the page" },
 	"page-not-moved": { severity: "error", label: "Page is not under the page of its folder" },
-	"settings-file-unusable": { severity: "error", label: "File named in the settings could not be used" },
+	"setting-unusable": { severity: "error", label: "Setting could not be used" },
 } satisfies Record<string, DiagnosticRule>;
 
 export type LinkDiagnosticKind = keyof typeof DIAGNOSTICS;

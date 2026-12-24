@@ -53,6 +53,24 @@ test("a Confluence that ignores moves is reported once, and unchanged notes are 
 	assert.equal((await h.publish()).skipped, 4);
 });
 
+test("a folder page that cannot be written is reported by the name of its folder", async () => {
+	const h = await startPlugin(FOLDER);
+	h.dc.intercept = (r) => (r.method === "PUT" && r.body?.title === "x" ? failure(500, "No") : undefined);
+	const { failedFiles } = await h.publish();
+	assert.deepEqual(failedFiles, [{ fileName: '(folder "x")', reason: "HTTP 500: No" }]);
+});
+
+test("an update leaves the parent of a page to the move that follows", async () => {
+	const h = await startPlugin({ "Docs/Sub/a.md": "A", "Docs/b.md": "B" });
+	await h.publish();
+	h.dc.page("a").parent = h.dc.page("b").id;
+	h.edit("Docs/Sub/a.md", "A again");
+	await h.publish();
+	const update = h.dc.requests.find(({ method, body }) => method === "PUT" && body?.title === "a");
+	assert.equal(update?.body.ancestors, undefined);
+	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"]);
+});
+
 test("a page the author pinned is not moved back", async () => {
 	const h = await startPlugin({
 		"Docs/Sub/a.md": { frontmatter: { "connie-dont-change-parent-page": true } },
@@ -206,7 +224,7 @@ test("a label vocabulary without terms is reported, and labels are not filtered"
 		{ "Docs/a.md": { frontmatter: { tags: ["radar"] } }, "Docs/b.md": "B", "terms.txt": "radar\new\n" },
 		{ labelAllowlistFile: "terms.txt" },
 	);
-	assert.deepEqual(kinds(await h.publish()), ["settings-file-unusable: terms.txt"]);
+	assert.deepEqual(kinds(await h.publish()), ["setting-unusable: (settings)"]);
 	assert.deepEqual([...h.dc.page("a").labels], ["radar"]);
 });
 

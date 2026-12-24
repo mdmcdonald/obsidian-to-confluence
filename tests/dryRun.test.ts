@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 
 import { formatDryRunReport, type DryRunInput } from "../src/dryRun";
 import { makeDiagnostic } from "../src/linkDiagnostics";
-import { compileExcludes } from "../src/publishFilter";
 
 // ---------------------------------------------------------------------------
 // Fixture
@@ -12,7 +11,7 @@ import { compileExcludes } from "../src/publishFilter";
 const EMPTY: DryRunInput = {
 	folderToPublish: "Knowledge",
 	generatedAt: "2026-09-01T09:00:00.000Z",
-	counts: { publishablePages: 0, folderPages: 0, excludedByGlob: 0, excludedByFrontmatter: 0 },
+	counts: { publishablePages: 0, folderPages: 0, excludedByPattern: 0, optedOut: 0 },
 	overruledExclusions: [],
 	renames: [],
 	landingConflicts: [],
@@ -24,7 +23,7 @@ const EMPTY: DryRunInput = {
 const FULL: DryRunInput = {
 	folderToPublish: "Knowledge",
 	generatedAt: "2026-09-01T09:00:00.000Z",
-	counts: { publishablePages: 2700, folderPages: 222, excludedByGlob: 41, excludedByFrontmatter: 7 },
+	counts: { publishablePages: 2700, folderPages: 222, excludedByPattern: 41, optedOut: 7 },
 	overruledExclusions: ["Knowledge/_drafts/kept.md"],
 	renames: [{ filePath: "Knowledge/a/overview.md", originalTitle: "Overview", renamedTitle: "Overview (a1b2c3)" }],
 	landingConflicts: [
@@ -80,7 +79,7 @@ test("the report contains every section, in order, even when empty", () => {
 
 test("notes published in spite of an exclusion pattern are listed", () => {
 	const report = formatDryRunReport(FULL);
-	assert.match(report, /\| Excluded by glob, but published anyway \| 1 \|/);
+	assert.match(report, /\| Excluded by a pattern, but published anyway \| 1 \|/);
 	assert.match(report, /## Exclusions overruled by a note[\s\S]*- `Knowledge\/_drafts\/kept\.md`/);
 });
 
@@ -109,8 +108,8 @@ test("the summary counts agree with the input it was given", () => {
 	const report = formatDryRunReport(FULL);
 	assert.match(report, /\| Publishable pages \| 2700 \|/);
 	assert.match(report, /\| Folder pages \| 222 \|/);
-	assert.match(report, /\| Excluded by glob \| 41 \|/);
-	assert.match(report, /\| Excluded by frontmatter \| 7 \|/);
+	assert.match(report, /\| Excluded by a pattern \| 41 \|/);
+	assert.match(report, /\| Excluded by connie-publish: false \| 7 \|/);
 	assert.match(report, /\| Title renames \| 1 \|/);
 	assert.match(report, /\| Landing conflicts \| 1 \|/);
 });
@@ -141,11 +140,11 @@ test("a landing conflict marks the winning candidate and the ignored ones", () =
 
 test("every folder title names where it came from", () => {
 	const report = formatDryRunReport(FULL);
-	assert.match(report, /`domain\/radar` \| Radar \| landing file/);
-	assert.match(report, /`04_Nodes` \| Node catalogue \| display map/);
+	assert.match(report, /`domain\/radar` \| Radar \| landing note/);
+	assert.match(report, /`04_Nodes` \| Node catalogue \| folder display names/);
 	assert.match(report, /`misc` \| misc \| folder name/);
-	assert.match(report, /`ew\/architecture` \| ew \/ architecture \| qualified \(collision\)/);
-	assert.match(report, /`dup` \| dup \(4a1a73\) \| hash suffix \(collision\)/);
+	assert.match(report, /`ew\/architecture` \| ew \/ architecture \| parent folder added, /);
+	assert.match(report, /`dup` \| dup \(4a1a73\) \| short code added, /);
 });
 
 test("diagnostics are grouped by kind and then by source page", () => {
@@ -163,14 +162,14 @@ test("diagnostics are grouped by kind and then by source page", () => {
 test("the label preview shows the distinct total, the drops and the top labels", () => {
 	const report = formatDryRunReport(FULL);
 	assert.match(report, /Distinct labels: \*\*120\*\*/);
-	assert.match(report, /Dropped by the vocabulary allowlist \(1\)/);
+	assert.match(report, /Not in the label vocabulary, so not used \(1\)/);
 	assert.match(report, /- `adhoc` × 9/);
 	assert.match(report, /\| `radar` \| 300 \|/);
 	assert.match(report, /\| `type-hub` \| 40 \|/);
 });
 
-test("with no allowlist in play the label section says so", () => {
-	assert.match(formatDryRunReport(EMPTY), /No labels were dropped by the vocabulary allowlist/);
+test("without a vocabulary the label section says so", () => {
+	assert.match(formatDryRunReport(EMPTY), /The label vocabulary left out no labels/);
 });
 
 test("a pipe in a title cannot break the markdown table", () => {
@@ -179,20 +178,4 @@ test("a pipe in a title cannot break the markdown table", () => {
 		folderTitles: [{ relPath: "a", title: "Left | Right", origin: "segment" }],
 	});
 	assert.match(report, /Left \\\| Right/);
-});
-
-// ---------------------------------------------------------------------------
-// The report is kept out of the publish set (F6)
-// ---------------------------------------------------------------------------
-
-test("the default report path is excluded from publishing by its own frontmatter", () => {
-	// isPublishable() also excludes the configured path by name; the frontmatter
-	// is the belt-and-braces that survives the path being changed after a run.
-	assert.ok(formatDryRunReport(EMPTY).startsWith("---\nconnie-publish: false"));
-});
-
-test("a report written inside the publish folder can also be excluded by glob", () => {
-	const excluded = compileExcludes(["_confluence-check.md"]);
-	assert.equal(excluded("_confluence-check.md"), true);
-	assert.equal(excluded("notes/real-page.md"), false);
 });

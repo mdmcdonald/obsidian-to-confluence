@@ -233,6 +233,14 @@ test("a file name is not an address in Moldova", () => {
 	);
 });
 
+test("a footnote stays as text, however short it is", () => {
+	const markdown = "Text[^1] and `[^2]: code`.\n\n[^1]: word\n\n- [^long note]: https://example.com\n";
+	const page =
+		"<p>Text[^1] and <code>[^2]: code</code>.</p><p>[^1]: word</p>" +
+		'<ul><li><p>[^long note]: <a href="https://example.com">https://example.com</a></p></li></ul>';
+	assert.deepEqual(render(markdown), { page, problems: [], lost: [] });
+});
+
 test("three brackets are not a link", () => {
 	assert.equal(pageOf("[[[Page]]] [[[1, 2], [3]]]"), "<p>[[[Page]]] [[[1, 2], [3]]]</p>");
 });

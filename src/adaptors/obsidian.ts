@@ -16,6 +16,7 @@ import type { AttachmentRequest } from "../attachments";
 import {
 	buildFlatTree,
 	buildTree,
+	commonFolderOf,
 	isPathInFolder,
 	relativeTo,
 	splitPath,
@@ -77,8 +78,8 @@ function countBy(values: Iterable<string>): Map<string, number> {
 export default class ObsidianAdaptor implements LoaderAdaptor {
 	/** If set, getMarkdownFilesToUpload restricts to paths in this set. */
 	batchFilter: Set<string> | undefined;
-	/** Why the configured exclusion list file could not be used, if it could not. */
-	exclusionListProblem: string | undefined;
+	/** Which exclusion setting could not be used in full, if there is one, and why. */
+	exclusionProblem: { setting: string; reason: string } | undefined;
 	/** Compiled exclusion predicate, rebuilt by loadExclusionRules(). */
 	private excludes: ExcludePredicate = () => false;
 	/** Notes whose frontmatter is not valid YAML (see findUnreadableNotes). */
@@ -188,22 +189,26 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	}
 
 	/**
-	 * Read the exclusion patterns and compile them. When the configured list file
-	 * cannot be used, `exclusionListProblem` says why: the notes it was meant to
-	 * hold back then look publishable.
+	 * Read the exclusion patterns and compile them. When some cannot be used,
+	 * `exclusionProblem` says why: the notes they were meant to hold back then look
+	 * publishable.
 	 */
 	async loadExclusionRules(): Promise<void> {
 		const patterns = [...this.settings.excludeGlobs];
 		const listPath = this.settings.excludeListFile;
-		this.exclusionListProblem = undefined;
+		this.exclusionProblem = undefined;
 		if (listPath) {
 			try {
 				patterns.push(...parseExcludeFile(await this.readSettingsFile(listPath), excludeFileFormat(listPath)));
 			} catch (e) {
-				this.exclusionListProblem = `Exclusion list file ${listPath}: ${errorText(e)}`;
+				this.exclusionProblem = { setting: `Exclusion list file ${listPath}`, reason: errorText(e) };
 			}
 		}
-		this.excludes = compileExcludes(patterns);
+		const { excludes, invalid } = compileExcludes(patterns);
+		this.excludes = excludes;
+		if (invalid.length > 0) {
+			this.exclusionProblem ??= { setting: "Exclusion patterns", reason: `${invalid.join(", ")} cannot be read` };
+		}
 	}
 
 	/**
@@ -219,7 +224,7 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 			this.labelAllowlist = parseLabelAllowlist(await this.readSettingsFile(path));
 			if (this.labelAllowlist.size === 0) throw new Error("it lists no terms. Write them as a YAML list");
 		} catch (e) {
-			this.recordDiagnostic(makeDiagnostic("settings-file-unusable", path, `Label vocabulary: ${errorText(e)}`));
+			this.recordDiagnostic(makeDiagnostic("setting-unusable", "(settings)", `Label vocabulary ${path}`, errorText(e)));
 		}
 	}
 
@@ -264,10 +269,9 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		this.runDiagnostics = [];
 		this.pages.clear();
 		await this.loadExclusionRules();
-		if (this.exclusionListProblem) {
-			this.recordDiagnostic(
-				makeDiagnostic("settings-file-unusable", this.settings.excludeListFile, this.exclusionListProblem),
-			);
+		if (this.exclusionProblem) {
+			const { setting, reason } = this.exclusionProblem;
+			this.recordDiagnostic(makeDiagnostic("setting-unusable", "(settings)", setting, reason));
 		}
 		await this.loadLabelAllowlist();
 		await this.findUnreadableNotes();
@@ -283,6 +287,9 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		}
 		this.index = new PublishIndex(notes, this.settings, parentPageTitle);
 		this.runDiagnostics.push(...this.index.diagnostics);
+		if (this.settings.publishRootLanding && paths.length > 0 && !this.rootLandingCandidate) {
+			this.recordDiagnostic(makeDiagnostic("root-landing-refused", "(publish root)", this.whyNoRootLanding(paths)));
+		}
 		this.relationships = new Relationships(this.index);
 		for (const { path, frontmatter } of notes) {
 			this.relationships.addNote(path, frontmatter, this.linksOn(path));
@@ -302,6 +309,13 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	/** The note that is the landing page of the whole publish folder, if there is one. */
 	get rootLandingCandidate(): string | undefined {
 		return this.index.structure?.rootLandingFile;
+	}
+
+	private whyNoRootLanding(paths: string[]): string {
+		const root = commonFolderOf(paths);
+		const reason = `there is no README or index note in ${root ? `"${root}"` : "the vault's top folder"}`;
+		if (root === this.settings.folderToPublish) return reason;
+		return `${reason}, which is the folder that all published notes share`;
 	}
 
 	getTitleRenames(): TitleRename[] {
@@ -413,6 +427,8 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 			// The library puts an error where the value of an invalid property should be.
 			const invalid = Object.values(page).find((value: unknown) => value instanceof Error);
 			if (invalid) throw invalid;
+			// StructuredPublisher moves pages itself, so an update need not name a parent.
+			page.dontChangeParentPageId = true;
 			for (const text of completePage(page.contents, file.contents, this.settings.confluenceBaseUrl)) {
 				this.recordDiagnostic(makeDiagnostic("content-dropped", path, excerpt(text)));
 			}

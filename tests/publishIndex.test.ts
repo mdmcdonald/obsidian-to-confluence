@@ -80,6 +80,7 @@ test("a folder is titled from its landing note, else the display names, else its
 		{
 			...FRONTMATTER,
 			folderTitleSource: "landing",
+			folderToPublish: "r",
 			folderDisplayNames: { "ew/04_Nodes": "EW nodes", "04_Nodes": "Node catalogue", radar: "Not used" },
 		},
 	);
@@ -89,6 +90,24 @@ test("a folder is titled from its landing note, else the display names, else its
 		"plain: plain [segment]",
 		"radar: Radar Architecture [landing]",
 		"radar/04_Nodes: Node catalogue [display-map]",
+	]);
+});
+
+test("the path of a display name starts at the publish folder, wherever the notes are", () => {
+	const settings = { folderTitleSource: "landing", folderToPublish: "Docs" } as const;
+	const names = { "Eng/Radar": "Radar engineering", "Eng/Sonar": "Sonar engineering", "Other/Lab": "Laboratory" };
+	const deeper = { "Docs/Eng/Radar/a.md": {}, "Docs/Eng/Sonar/b.md": {} };
+	assert.deepEqual(folderTitles(indexOf(deeper, { ...settings, folderDisplayNames: names })), [
+		"Radar: Radar engineering [display-map]",
+		"Sonar: Sonar engineering [display-map]",
+	]);
+	const outside = { "Docs/Eng/Radar/a.md": {}, "Other/Lab/b.md": {} };
+	assert.deepEqual(folderTitles(indexOf(outside, { ...settings, folderDisplayNames: names })), [
+		"Docs: Docs [segment]",
+		"Docs/Eng: Eng [segment]",
+		"Docs/Eng/Radar: Radar engineering [display-map]",
+		"Other: Other [segment]",
+		"Other/Lab: Laboratory [display-map]",
 	]);
 });
 

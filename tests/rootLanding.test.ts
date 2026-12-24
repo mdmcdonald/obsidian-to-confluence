@@ -55,6 +55,27 @@ test("a parent page that someone edited since the last publish is left alone, an
 	assert.match(h.dc.page("README").body, /Welcome again/, "the note gets a page of its own instead");
 });
 
+test("a root landing note that is not where the page tree starts is reported", async () => {
+	const settings = { publishRootLanding: true };
+	const reasons = async (notes: Parameters<typeof startPlugin>[0]) => {
+		const h = await startPlugin(notes, settings);
+		const { diagnostics } = await h.dryRun();
+		assert.deepEqual((await h.publish()).diagnostics, diagnostics, "a publish says the same as the check");
+		assert.equal(h.dc.page("Home").body, "");
+		return diagnostics.map(({ kind, target }) => `${kind}: ${target}`);
+	};
+	const shared = "which is the folder that all published notes share";
+	assert.deepEqual(await reasons({ "Docs/a.md": "A", "Docs/Sub/b.md": "B" }), [
+		'root-landing-refused: there is no README or index note in "Docs"',
+	]);
+	assert.deepEqual(await reasons({ ...NOTES, "Other/x.md": { frontmatter: { "connie-publish": true } } }), [
+		`root-landing-refused: there is no README or index note in the vault's top folder, ${shared}`,
+	]);
+	assert.deepEqual(await reasons({ "Docs/Sub/b.md": "B" }), [
+		`root-landing-refused: there is no README or index note in "Docs/Sub", ${shared}`,
+	]);
+});
+
 test("a parent page that cannot be read ends the publish before anything is written", async () => {
 	const h = await startPlugin(NOTES, { confluenceParentId: "999" });
 	await assert.rejects(h.publish(), /Could not read the parent page \(999\)/);

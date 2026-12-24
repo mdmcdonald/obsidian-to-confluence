@@ -44,6 +44,7 @@ type TitleSettings = Pick<
 	| "preserveFolderStructure"
 	| "folderTitleSource"
 	| "folderDisplayNames"
+	| "folderToPublish"
 	| "publishRootLanding"
 >;
 
@@ -164,7 +165,10 @@ export class PublishIndex {
 		diagnostics: LinkDiagnostic[],
 	): void {
 		const preferred = (folder: string) =>
-			this.preferredFolderTitle(folder, resolved.get(structure.indexFileByFolder.get(folder) ?? ""));
+			this.preferredFolderTitle(
+				relativeTo(this.settings.folderToPublish, `${structure.commonPath}/${folder}`),
+				resolved.get(structure.indexFileByFolder.get(folder) ?? ""),
+			);
 		// A landing note is not a page of its own, so its title does not compete.
 		const taken = titlesExcludingLandings(this.titles, structure, this.rootLanding ? [this.rootLanding] : []);
 		const { titles, origins } = computeFolderTitles(structure.folders, taken, { preferredTitle: preferred });
@@ -187,9 +191,11 @@ export class PublishIndex {
 	 * The title a folder page asks for when folders are titled from their landing
 	 * notes: that note's title, else a display-name override (by path, then by
 	 * name), else nothing, which leaves the folder's own name.
+	 *
+	 * @param folderPath in the publish folder.
 	 */
 	private preferredFolderTitle(
-		folderRelPath: string,
+		folderPath: string,
 		landing: ResolvedTitle | undefined,
 	): { title: string; origin: FolderTitleOrigin } | undefined {
 		const { folderTitleSource, folderDisplayNames } = this.settings;
@@ -197,7 +203,7 @@ export class PublishIndex {
 		// A landing note is called index, README or like its folder, so a title that
 		// only comes from its file name says nothing about the folder.
 		if (landing && landing.source !== "filename") return { title: landing.title, origin: "landing" };
-		for (const key of [folderRelPath, splitPath(folderRelPath).pop() ?? ""]) {
+		for (const key of [folderPath, splitPath(folderPath).pop() ?? ""]) {
 			const name = folderDisplayNames[key];
 			if (typeof name === "string" && name.trim()) return { title: name.trim(), origin: "display-map" };
 		}

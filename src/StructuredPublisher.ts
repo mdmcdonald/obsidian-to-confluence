@@ -25,7 +25,7 @@ import { ensureAllFilesExistInConfluence } from "@markdown-confluence/lib/dist/T
 import SparkMD5 from "spark-md5";
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import type { AttachmentRequest } from "./attachments";
-import { isFolderPagePath, type FolderTreeNode } from "./folderTree";
+import { isFolderPagePath, readablePath, type FolderTreeNode } from "./folderTree";
 import { makeDiagnostic } from "./linkDiagnostics";
 import type { DataCenterClient } from "./DataCenterClient";
 import { isPageNotFound } from "./orphanPages";
@@ -301,12 +301,11 @@ export class StructuredPublisher {
 	 */
 	private async moveMisplacedPages(pages: ConfluenceNode[]): Promise<void> {
 		for (const { pageId, targetId, title, path } of planReparents(pages)) {
-			const source = isFolderPagePath(path) ? `(folder "${title}")` : path;
 			try {
 				await this.client.sendRequest({ url: `/api/content/${pageId}/move/append/${targetId}`, method: "PUT" });
 			} catch (error) {
 				this.incomplete.add(path);
-				this.notes.recordDiagnostic(makeDiagnostic("page-not-moved", source, title, errorText(error)));
+				this.notes.recordDiagnostic(makeDiagnostic("page-not-moved", readablePath(path), title, errorText(error)));
 				continue;
 			}
 			if (await this.isUnder(pageId, targetId)) continue;

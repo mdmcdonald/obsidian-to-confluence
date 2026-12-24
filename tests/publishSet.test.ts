@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { publishedPaths, startPlugin } from "./support/pluginHarness";
+import { publishedPaths, shown, startPlugin } from "./support/pluginHarness";
 
 test("publishing a note does not turn it into an opt-in", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Other/b.md": { frontmatter: { "connie-publish": true } } });
@@ -59,9 +59,33 @@ test("nothing is published when the exclusion list file cannot be used", async (
 		const report = await h.dryRun();
 		assert.deepEqual(
 			report.diagnostics.map((d) => d.kind),
-			["settings-file-unusable"],
+			["setting-unusable"],
 		);
 	}
+});
+
+test("a pattern that cannot be read stops the publish, instead of letting its notes through", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/drafts/d.md": "D" }, { excludeGlobs: ["[z-a]*", "drafts/"] });
+	await assert.rejects(h.publish(), /Exclusion patterns: \[z-a\]\* cannot be read\. Nothing was published/);
+	assert.deepEqual(h.dc.titles(), ["Home"]);
+	assert.deepEqual(
+		(await h.dryRun()).diagnostics.map(({ kind, target, display }) => [kind, target, display]),
+		[["setting-unusable", "Exclusion patterns", "[z-a]* cannot be read"]],
+	);
+
+	const one = await h.publish("Docs/a.md");
+	assert.deepEqual([publishedPaths(one), one.diagnostics?.length], [["Docs/a.md"], 1]);
+	assert.match((await h.publish("Docs/drafts/d.md")).failedFiles[0].reason, /exclusion pattern/);
+});
+
+test("a check that breaks off is not shown as a failed publish", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A" });
+	h.plugin.runDryRun = async () => {
+		throw new Error("No room");
+	};
+	await h.run("check-links");
+	assert.deepEqual(shown.modals, []);
+	assert.equal(shown.notices.at(-1), "Could not check the links and titles: No room");
 });
 
 test("a missing label vocabulary is reported and labels are left unfiltered", async () => {
@@ -73,7 +97,7 @@ test("a missing label vocabulary is reported and labels are left unfiltered", as
 	assert.deepEqual([...h.dc.page("a").labels], ["radar"]);
 	assert.deepEqual(
 		results.diagnostics?.map((d) => `${d.kind} ${d.sourcePath}`),
-		["settings-file-unusable vocabulary.yaml"],
+		["setting-unusable (settings)"],
 	);
 });
 
@@ -142,7 +166,7 @@ test("the dry run lists notes that override an exclusion", async () => {
 	);
 	const result = await h.dryRun();
 	assert.deepEqual(result.overruledExclusions, ["Docs/_drafts/kept.md"]);
-	assert.equal(result.counts.excludedByGlob, 1);
-	assert.equal(result.counts.excludedByFrontmatter, 1, "notes outside the publish folder are not counted");
+	assert.equal(result.counts.excludedByPattern, 1);
+	assert.equal(result.counts.optedOut, 1, "notes outside the publish folder are not counted");
 	assert.deepEqual(h.dc.requests, []);
 });

@@ -14,6 +14,12 @@ test("a note without frontmatter has every field, and none is written", () => {
 	assert.deepEqual(valuesToWrite(fields), {});
 });
 
+test("the form does not show a page as pinned when its note does not say so", async () => {
+	await startPlugin({}); // starting the plugin used to change the library's default
+	assert.equal(pageFields({}).dontChangeParentPageId.value, false);
+	assert.equal(pageFields({ "connie-dont-change-parent-page": true }).dontChangeParentPageId.value, true);
+});
+
 test("hand-written frontmatter is read in the form that Obsidian accepts", () => {
 	const fields = pageFields({ tags: "one", "connie-page-id": 123, "connie-publish": "true", "connie-title": null });
 	assert.deepEqual(fields.tags, { value: ["one"], isSet: true });

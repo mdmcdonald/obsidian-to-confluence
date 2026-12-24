@@ -16,7 +16,7 @@ import {
 // ---------------------------------------------------------------------------
 
 test("** crosses directory boundaries, * does not", () => {
-	const deep = compileExcludes(["**/_drafts/**"]);
+	const deep = compileExcludes(["**/_drafts/**"]).excludes;
 	assert.equal(deep("a/b/_drafts/note.md"), true);
 	assert.equal(deep("_drafts/note.md"), true);
 	assert.equal(deep("a/_drafts/deep/nested/note.md"), true);
@@ -24,33 +24,33 @@ test("** crosses directory boundaries, * does not", () => {
 
 	// A single * never swallows the separator, so an anchored pattern stays
 	// within one directory level.
-	const anchored = compileExcludes(["notes/*.md"]);
+	const anchored = compileExcludes(["notes/*.md"]).excludes;
 	assert.equal(anchored("notes/a.md"), true);
 	assert.equal(anchored("notes/deep/a.md"), false);
 });
 
 test("a pattern with no slash matches at any depth, like .gitignore", () => {
-	const p = compileExcludes(["*.canvas"]);
+	const p = compileExcludes(["*.canvas"]).excludes;
 	assert.equal(p("board.canvas"), true);
 	assert.equal(p("a/b/board.canvas"), true);
 	assert.equal(p("board.md"), false);
 	// Spelling the depth out explicitly is equivalent.
-	assert.equal(compileExcludes(["**/*.canvas"])("a/b/board.canvas"), true);
+	assert.equal(compileExcludes(["**/*.canvas"]).excludes("a/b/board.canvas"), true);
 });
 
 test("? matches exactly one character and [] is a character class", () => {
-	const q = compileExcludes(["note?.md"]);
+	const q = compileExcludes(["note?.md"]).excludes;
 	assert.equal(q("note1.md"), true);
 	assert.equal(q("note.md"), false);
 	assert.equal(q("note12.md"), false);
 
-	const cls = compileExcludes(["draft[0-9].md"]);
+	const cls = compileExcludes(["draft[0-9].md"]).excludes;
 	assert.equal(cls("draft7.md"), true);
 	assert.equal(cls("draftx.md"), false);
 });
 
 test("a bare directory name excludes everything beneath it", () => {
-	const p = compileExcludes(["_templates"]);
+	const p = compileExcludes(["_templates"]).excludes;
 	assert.equal(p("_templates"), true);
 	assert.equal(p("_templates/note.md"), true);
 	assert.equal(p("_templates/deep/note.md"), true);
@@ -58,30 +58,30 @@ test("a bare directory name excludes everything beneath it", () => {
 });
 
 test("a leading ! re-includes, and the last matching pattern wins", () => {
-	const p = compileExcludes(["archive/**", "!archive/keep/**"]);
+	const p = compileExcludes(["archive/**", "!archive/keep/**"]).excludes;
 	assert.equal(p("archive/old.md"), true);
 	assert.equal(p("archive/keep/important.md"), false);
 
 	// Order matters: reversing the pair re-excludes the carve-out.
-	const reversed = compileExcludes(["!archive/keep/**", "archive/**"]);
+	const reversed = compileExcludes(["!archive/keep/**", "archive/**"]).excludes;
 	assert.equal(reversed("archive/keep/important.md"), true);
 });
 
 test("matching is case-sensitive and uses POSIX separators", () => {
-	const p = compileExcludes(["Archive/**"]);
+	const p = compileExcludes(["Archive/**"]).excludes;
 	assert.equal(p("Archive/note.md"), true);
 	assert.equal(p("archive/note.md"), false);
 });
 
 test("blank lines, comments and a bare ! are ignored; an empty list excludes nothing", () => {
-	const p = compileExcludes(["", "   ", "# a comment", "!", "drafts/**"]);
+	const p = compileExcludes(["", "   ", "# a comment", "!", "drafts/**"]).excludes;
 	assert.equal(p("drafts/x.md"), true);
 	assert.equal(p("other/x.md"), false);
-	assert.equal(compileExcludes([])("anything.md"), false);
+	assert.equal(compileExcludes([]).excludes("anything.md"), false);
 });
 
 test("regex metacharacters in a pattern are literal", () => {
-	const p = compileExcludes(["notes (old)/**"]);
+	const p = compileExcludes(["notes (old)/**"]).excludes;
 	assert.equal(p("notes (old)/x.md"), true);
 	assert.equal(p("notes old/x.md"), false);
 	// The source is anchored, so a pattern never matches a longer sibling name.
@@ -93,26 +93,26 @@ test("patterns are relative to the publish folder, not the vault root", () => {
 	// The caller passes "domain/radar/index.md" for the vault path
 	// "Knowledge/domain/radar/index.md", so a pattern naming the publish folder
 	// itself must NOT match.
-	const p = compileExcludes(["domain/**"]);
+	const p = compileExcludes(["domain/**"]).excludes;
 	assert.equal(p("domain/radar/index.md"), true);
 	assert.equal(p("Knowledge/domain/radar/index.md"), false);
 });
 
 test("a trailing slash names a directory at any depth", () => {
-	const p = compileExcludes(["drafts/"]);
+	const p = compileExcludes(["drafts/"]).excludes;
 	assert.equal(p("drafts/x.md"), true);
 	assert.equal(p("a/b/drafts/deep/x.md"), true);
 	assert.equal(p("drafts.md"), false);
-	assert.equal(compileExcludes(["notes/drafts/"])("a/notes/drafts/x.md"), false, "an inner slash anchors it");
+	assert.equal(compileExcludes(["notes/drafts/"]).excludes("a/notes/drafts/x.md"), false, "an inner slash anchors it");
 });
 
 test("a leading slash anchors to the publish folder, and a leading ./ is ignored", () => {
 	for (const pattern of ["/drafts", "/drafts/", "/drafts/**"]) {
-		const p = compileExcludes([pattern]);
+		const p = compileExcludes([pattern]).excludes;
 		assert.equal(p("drafts/x.md"), true, pattern);
 		assert.equal(p("a/drafts/x.md"), false, pattern);
 	}
-	assert.equal(compileExcludes(["./notes/*.md"])("notes/x.md"), true);
+	assert.equal(compileExcludes(["./notes/*.md"]).excludes("notes/x.md"), true);
 });
 
 // ---------------------------------------------------------------------------
@@ -121,7 +121,7 @@ test("a leading slash anchors to the publish folder, and a leading ./ is ignored
 
 const SCOPE: PublishScope = {
 	folderToPublish: "Docs",
-	excludes: compileExcludes(["_drafts/"]),
+	excludes: compileExcludes(["_drafts/"]).excludes,
 	reportPath: "Docs/_check.md",
 	unreadable: new Set(["Docs/broken.md"]),
 };
@@ -224,7 +224,7 @@ test("the parse format is chosen from the file extension", () => {
 
 test("inline globs and file globs compose into one predicate", () => {
 	const patterns = ["_drafts/**", ...parseExcludeFile("exclude:\n  - '**/*.canvas'", "yaml")];
-	const p = compileExcludes(patterns);
+	const p = compileExcludes(patterns).excludes;
 	assert.equal(p("_drafts/x.md"), true);
 	assert.equal(p("a/b/board.canvas"), true);
 	assert.equal(p("a/b/note.md"), false);

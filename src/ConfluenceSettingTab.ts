@@ -96,7 +96,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.addText(
 			"excludeListFile",
 			"Exclusion list file",
-			"A file in the vault with more exclusion patterns. A .yaml or .yml file has them in a list called exclude. Any other file has one per line, with # for comments. If the file is missing or cannot be read, nothing is published.",
+			'A file in the vault with more exclusion patterns. A .yaml or .yml file has them in a list called exclude. Any other file has one per line, with # for comments. If the file is missing or cannot be read, "Publish All" publishes nothing.',
 			"Governance/confluence-exclusions.yaml",
 		);
 		this.addText(
@@ -108,12 +108,12 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.addToggle(
 			"skipUnchanged",
 			"Skip unchanged notes",
-			'With "Publish All", leave out the notes whose page would stay the same. A page that you delete in Confluence comes back only when its note changes, or after "Force republish all".',
+			'With "Publish All", leave out the notes whose page would stay the same. A page that you delete in Confluence comes back only when its note changes, or after "Publish Current File" or "Force republish all".',
 		);
 		this.addChoice(
 			"onDeletedNote",
 			"When a note is deleted",
-			'With "Publish All", what to do with a page whose note was deleted, excluded by a pattern, or set to connie-publish: false. A note that is only outside "Folder to publish" keeps its page. The plugin does not check who created a page, so before you choose trash, make sure no note has the connie-page-id of a page you want to keep. The page of a renamed or empty folder that has no README or index note is not tracked: remove it in Confluence.',
+			'With "Publish All", what to do with a page whose note was deleted, excluded by a pattern, or set to connie-publish: false. A note that is only outside "Folder to publish" keeps its page. The plugin does not check who created a page, so before you choose trash, make sure no note has the connie-page-id of a page you want to keep. The page of a renamed or empty folder that has no landing note is not tracked: remove it in Confluence.',
 			{ off: "Do nothing (default)", report: "List the page in the results", trash: "Move the page to the trash" },
 		);
 		this.addNumber(
@@ -143,17 +143,17 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.addChoice(
 			"consumeFirstHeading",
 			"Remove the first heading",
-			"Confluence shows the title above the text, so a note that starts with its own title shows it twice. The comparison ignores emoji, an identifier in front, and case.",
+			"Confluence shows the title above the text, so a note that starts with its own title shows it twice. The comparison ignores case, emoji, an identifier in front, and a remark in brackets at the end.",
 			{ never: "Never (default)", "when-matching": "When it is the same as the title", always: "Always" },
 		);
 		this.addToggle(
 			"preserveFolderStructure",
 			"Preserve folder structure",
-			'Publish each folder as a page, with the folder\'s notes below it. A README or index note becomes the page of its folder. A folder name that occurs more than once is preceded by that of its parent folder, as in "Radar / Architecture". When this is off, every note is published directly below the parent page, and there is no root landing page.',
+			'Publish each folder as a page, with the folder\'s notes below it. A README or index note, or one with the name of its folder, is a landing note: it becomes the page of its folder. The page tree starts at the deepest folder that holds every published note. A folder name that occurs more than once is preceded by that of its parent folder, as in "Radar / Architecture". When this is off, every note is published directly below the parent page, and there is no root landing page.',
 		);
 		this.addChoice("folderTitleSource", "Folder page title source", "Where the title of a folder's page comes from.", {
 			segment: "Folder name (default)",
-			landing: "Title of its README or index note, or else its display name or folder name",
+			landing: "Title of its landing note, or else its display name or folder name",
 		});
 		this.addJsonMap(
 			"folderDisplayNames",
@@ -164,12 +164,12 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.addToggle(
 			"publishRootLanding",
 			"Publish the root landing note into the parent page",
-			'When the publish folder itself has an index or README note, write it into the parent page instead of a page below it. This replaces the text of the parent page, and happens only if that page is empty or this account was the last to edit it. Needs "Preserve folder structure".',
+			'Write the landing note of the folder where the page tree starts into the parent page, instead of a page below it. That is usually the README or index note of the publish folder. This replaces the text of the parent page, and happens only if that page is empty or this account was the last to edit it. Needs "Preserve folder structure".',
 		);
 		this.addChoice(
 			"childrenMacro",
 			"List of child pages on folder pages",
-			"Add Confluence's Children Display macro to folder pages, so that each one links to the pages below it. A generated landing note has generated: true in its properties.",
+			"Add Confluence's Children Display macro to folder pages, so that each one links to the pages below it. The page of a folder without a landing note has a page tree already, which this replaces. A generated landing note has generated: true in its properties.",
 			{
 				off: "None (default)",
 				"container-only": "Folders without a landing note",
@@ -287,7 +287,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.addToggle(
 			"debugLogging",
 			"Debug logging",
-			"Write every request, answer and converted page to the developer console. Leave this off for a large publish.",
+			"Write the start of every request and answer to the developer console. Leave this off for a large publish.",
 		);
 		this.addSetting(
 			"Mermaid cache",

@@ -26,7 +26,7 @@ tests, dependencies, documentation, and redundant code.
 > | P1 Credentials | Open. |
 > | P2 Labels | Done. Only labels that the plugin added are removed. |
 > | P2 Mermaid | Mostly done. A diagram that cannot be drawn is shown as code and reported. Still open: the size of a diagram has no upper limit. |
-> | P2 User interface | Done. |
+> | P2 User interface | Mostly done. Still open: the settings are saved, and the exclusion rules read again, at every keystroke; and a move that Confluence accepted counts as done when the check after it gets no answer. |
 > | Missing tests | `tests/support/pluginHarness.ts` runs the whole plugin against a simulated Data Center. Nothing has been tested on a real 9.2 server. |
 
 ## Executive assessment
