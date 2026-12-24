@@ -67,6 +67,38 @@ themselves change. After that, unchanged notes really are skipped.
   "Decomposed into".
 * Merge "First header page name" into "Page title source". An existing choice is carried over.
 
+### Pages, folders and labels
+
+* One page that cannot be published no longer fails the rest of its batch. This applies to
+  a page deleted in Confluence (it is made again), a title that is taken, and a note whose
+  properties are not valid YAML (it is reported and left alone).
+* A note never takes over another note's page:
+  * a new note under the old name of a renamed one gets a page of its own;
+  * a copied note that still has the original's `connie-page-id` is refused, with advice;
+  * two notes with the same title no longer overwrite each other when "Deduplicate page
+    titles" is off.
+* When the Confluence address changes, find or make the pages there. Page ids from the old
+  server are ignored, so unrelated pages are not overwritten or trashed.
+* Write each folder page and the parent page once per publish, not once per batch, and count
+  each note once in the results. Publishing one note leaves its folder's landing page alone.
+* Root landing page: fill an empty parent page that someone else made. Do not overwrite
+  a parent page that someone has edited since the last publish.
+* Report files that could not be attached and pages that could not be moved, and try them
+  again on the next publish.
+* Leave a page where it is when its note has `connie-dont-change-parent-page: true`, unless
+  it sits directly under the parent page, where new pages start.
+* Do not write a page when its labels cannot be read, because labels people added would be lost.
+  Remove a label the plugin added even if the note has moved since.
+* Disabling the plugin stops a publish after the current batch.
+* Stop at once, with one message, when the parent page or the account cannot be read.
+* Accept stray slashes and backslashes in the folder and file settings, and report a label
+  vocabulary file that lists no terms.
+* With "Preserve folder structure" off, linked files become plain text and the parent page is
+  not written. Both needed the folder structure and failed silently.
+
+Known limitation: the page of a folder without a README or index note is not tracked. When
+such a folder is renamed or emptied, its old page stays in Confluence.
+
 ### Python publisher relocation
 
 * Move the Data Center-native Python application, specification and test suite to the

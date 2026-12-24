@@ -353,25 +353,6 @@ export function titlesExcludingLandings(
 	return out;
 }
 
-/**
- * Throw if any two publishable nodes in the tree share a page title — the same
- * sanity check the library's createFolderStructure runs, which we bypass.
- */
-export function assertUniqueTitles(root: FolderTreeNode): void {
-	const seen = new Set<string>();
-	const walk = (node: FolderTreeNode, isRoot: boolean) => {
-		if (!isRoot && node.file?.pageTitle) {
-			const t = node.file.pageTitle as string;
-			if (seen.has(t)) {
-				throw new Error(`Page title "${t}" is not unique across the publish tree (folder-structure mode).`);
-			}
-			seen.add(t);
-		}
-		for (const c of node.children) walk(c, false);
-	};
-	walk(root, true);
-}
-
 // --- Children Display macro (F11) ------------------------------------------
 
 export type ChildrenMacroMode = "off" | "container-only" | "generated-landings" | "all";
@@ -585,10 +566,17 @@ function findPromotedSource(markdownFiles: Any[], path: string): Any | undefined
 	return markdownFiles.find((f) => f.absoluteFilePath === path);
 }
 
+const FOLDER_PAGE_PREFIX = "__folder__/";
+
+/** Whether this is the made-up path of a folder page that no note stands behind. */
+export function isFolderPagePath(path: string): boolean {
+	return path.startsWith(FOLDER_PAGE_PREFIX);
+}
+
 function makeFolderFile(title: string, ctx: BuildTreeContext): Any {
 	return {
 		folderName: title,
-		absoluteFilePath: `__folder__/${title}`,
+		absoluteFilePath: `${FOLDER_PAGE_PREFIX}${title}`,
 		fileName: `${title}.md`,
 		contents: ctx.folderFileAdf,
 		pageTitle: title,

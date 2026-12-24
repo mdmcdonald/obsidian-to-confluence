@@ -1,6 +1,6 @@
 import type { UploadAdfFileResult } from "@markdown-confluence/lib";
 import type { TitleRename } from "./publishIndex";
-import type { LinkDiagnostic, LinkDiagnosticKind } from "./linkDiagnostics";
+import type { LinkDiagnostic } from "./linkDiagnostics";
 
 export type { LinkDiagnostic, LinkDiagnosticKind } from "./linkDiagnostics";
 
@@ -32,6 +32,8 @@ export interface UploadResults {
 	renamedFiles: TitleRename[];
 	/** Count of notes skipped as unchanged. */
 	skipped?: number;
+	/** Something about the whole publish that looks wrong, though it did not fail. */
+	warning?: string;
 	/** Result of handling pages whose source note was removed, if any. */
 	orphansHandled?: OrphanSummary | null;
 	/**
@@ -39,6 +41,4 @@ export interface UploadResults {
 	 * never fail a publish — they are what the dry run (F6) exists to fix.
 	 */
 	diagnostics?: LinkDiagnostic[];
-	/** Counts per diagnostic kind, for the completion modal's summary row. */
-	diagnosticSummary?: Record<LinkDiagnosticKind, number>;
 }

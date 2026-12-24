@@ -2,7 +2,7 @@
  * Runs the real plugin entry point against an in-memory vault and a mock Data
  * Center, so a test can drive `doPublish` the way the commands do.
  */
-import { TFile, TFolder } from "obsidian";
+import { getFrontMatterInfo, parseYaml, TFile, TFolder } from "obsidian";
 import ConfluencePlugin from "../../src/main";
 import type { UploadResults } from "../../src/publishResults";
 import type { ObsidianPluginSettings } from "../../src/settings";
@@ -17,18 +17,10 @@ type Note = string | { frontmatter?: Frontmatter; body?: string };
 /** The stub's TFile, plus the raw text the in-memory vault holds for it. */
 type VaultFile = TFile & { raw: string };
 
-const FRONTMATTER = /^---\n([\s\S]*?\n)?---(?:\n|$)/;
-
-/** Frontmatter here is one `key: <JSON>` per line, which is also valid YAML. */
+/** Throws when the frontmatter is not valid, as `processFrontMatter` does. */
 function parseNote(raw: string): { frontmatter: Frontmatter | undefined; body: string } {
-	const match = FRONTMATTER.exec(raw);
-	if (!match) return { frontmatter: undefined, body: raw };
-	const frontmatter: Frontmatter = {};
-	for (const line of (match[1] ?? "").split("\n").filter(Boolean)) {
-		const colon = line.indexOf(": ");
-		frontmatter[line.slice(0, colon)] = JSON.parse(line.slice(colon + 2));
-	}
-	return { frontmatter, body: raw.slice(match[0].length) };
+	const { exists, frontmatter, contentStart } = getFrontMatterInfo(raw);
+	return { frontmatter: exists ? (parseYaml(frontmatter) ?? {}) : undefined, body: raw.slice(contentStart) };
 }
 
 function serialiseNote(frontmatter: Frontmatter | undefined, body: string): string {
@@ -141,7 +133,8 @@ export class Harness {
 		this.plugin = plugin;
 	}
 
-	private async quietly<T>(run: () => Promise<T>): Promise<T> {
+	/** Run something with the plugin's console output kept in `log`. */
+	async quietly<T>(run: () => Promise<T>): Promise<T> {
 		const { log, warn, error } = console;
 		const record = (...args: unknown[]) => void this.log.push(args.map(String).join(" "));
 		Object.assign(console, { log: record, warn: record, error: record });
@@ -176,7 +169,12 @@ export class Harness {
 				getCache: (path: string) => {
 					const file = this.files.get(path);
 					if (!file || this.unindexed.has(path)) return null;
-					return { frontmatter: parseNote(file.raw).frontmatter };
+					const sections = getFrontMatterInfo(file.raw).exists ? [{ type: "yaml" }] : [];
+					try {
+						return { frontmatter: parseNote(file.raw).frontmatter, sections };
+					} catch {
+						return { sections };
+					}
 				},
 				getFirstLinkpathDest: (link: string) =>
 					this.files.get(link) ??

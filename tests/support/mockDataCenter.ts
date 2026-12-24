@@ -50,9 +50,15 @@ export class MockDataCenter {
 		this.addPage({ id: PARENT_ID, title: "Home", parent: null });
 	}
 
+	private newId(): string {
+		do this.nextId++;
+		while (this.pages.has(String(this.nextId)));
+		return String(this.nextId);
+	}
+
 	addPage(page: Partial<MockPage> & { title: string }): MockPage {
 		const full: MockPage = {
-			id: page.id ?? String(++this.nextId),
+			id: page.id ?? this.newId(),
 			type: "page",
 			parent: PARENT_ID,
 			version: 1,
@@ -185,7 +191,7 @@ export class MockDataCenter {
 			const attachment = {
 				id: `att${++this.nextId}`,
 				type: "attachment" as const,
-				title: form.match(/filename="([^"]+)"/)?.[1] ?? "unnamed",
+				title: form.match(/name="file"; filename="([^"]+)"/)?.[1] ?? "unnamed",
 				metadata: { comment: form.match(/name="comment"\r\n(?:[^\r\n]+\r\n)*\r\n([^\r\n]*)/)?.[1] ?? "" },
 			};
 			page.attachments.push(attachment);

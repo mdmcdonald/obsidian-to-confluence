@@ -96,8 +96,31 @@ export class Plugin {
 	}
 }
 
-export function normalizePath(path: string): string {
-	return path.split("/").filter(Boolean).join("/");
+const FRONTMATTER = /^---\n([\s\S]*?\n)?---(?:\n|$)/;
+
+export function getFrontMatterInfo(content: string) {
+	const match = FRONTMATTER.exec(content);
+	return {
+		exists: match !== null,
+		frontmatter: match?.[1] ?? "",
+		contentStart: match?.[0].length ?? 0,
+	};
+}
+
+/**
+ * Frontmatter in the tests is one `key: <JSON>` per line, which is also valid
+ * YAML. Like the real parser, this returns null for an empty block and throws on
+ * anything else it cannot read.
+ */
+export function parseYaml(yaml: string): Record<string, unknown> | null {
+	const lines = yaml.split("\n").filter((line) => line.trim() && !line.startsWith("#"));
+	if (lines.length === 0) return null;
+	return Object.fromEntries(
+		lines.map((line) => {
+			const colon = line.indexOf(": ");
+			return [line.slice(0, colon), JSON.parse(line.slice(colon + 2))];
+		}),
+	);
 }
 
 export async function loadMermaid(): Promise<unknown> {

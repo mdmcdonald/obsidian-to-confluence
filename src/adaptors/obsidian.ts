@@ -1,4 +1,4 @@
-import { Vault, MetadataCache, App, TFile, normalizePath } from "obsidian";
+import { Vault, MetadataCache, App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
 import {
 	ConfluenceUploadSettings,
 	BinaryFile,
@@ -13,7 +13,6 @@ import { lookup } from "mime-types";
 import SparkMD5 from "spark-md5";
 import type { AttachmentRequest } from "../attachments";
 import {
-	assertUniqueTitles,
 	buildTree,
 	isPathInFolder,
 	relativeTo,
@@ -55,7 +54,7 @@ import {
 	slugifyLabel,
 	type TaxonomyLabelField,
 } from "../taxonomyLabels";
-import { noteBody, stringList } from "../text";
+import { errorText, noteBody, stringList } from "../text";
 import { consumeFirstHeading } from "../titleResolution";
 
 type Frontmatter = Readonly<Record<string, unknown>>;
@@ -72,19 +71,10 @@ interface RenderedPage {
 	droppedLabels: string[];
 }
 
-function errorText(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 function countBy(values: Iterable<string>): Map<string, number> {
 	const counts = new Map<string, number>();
 	for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
 	return counts;
-}
-
-/** The vault path the dry run writes to, for a setting that may be blank. */
-export function dryRunReportPath(setting: string): string {
-	return normalizePath(setting.trim() || DEFAULT_SETTINGS.dryRunReportPath);
 }
 
 const SUPPORTED_IMAGE_EXTENSIONS = [
@@ -116,6 +106,13 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	exclusionListProblem: string | undefined;
 	/** Compiled exclusion predicate, rebuilt by loadExclusionRules(). */
 	private excludes: ExcludePredicate = () => false;
+	/** Notes whose frontmatter is not valid YAML (see findUnreadableNotes). */
+	private unreadable: Set<string> = new Set();
+	/**
+	 * Notes whose `connie-page-id` is a page on another Confluence. The id is
+	 * ignored until this publish has found or made the page on this one.
+	 */
+	readonly foreignPageIds: Set<string> = new Set();
 	/** Vocabulary allowlist for labels; empty means "no vocabulary configured". */
 	private labelAllowlist: Set<string> = new Set();
 	/** Titles, folders and link targets of the whole publish set (see computePublishContext). */
@@ -136,6 +133,7 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		isHeldBack: (path) => ["opted-out", "excluded"].includes(this.publishStatus(path)),
 	};
 
+	/** @param settings as returned by `runSettings`. */
 	constructor(
 		private readonly vault: Vault,
 		private readonly metadataCache: MetadataCache,
@@ -149,7 +147,8 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		return {
 			folderToPublish: this.settings.folderToPublish,
 			excludes: this.excludes,
-			reportPath: dryRunReportPath(this.settings.dryRunReportPath),
+			reportPath: this.settings.dryRunReportPath,
+			unreadable: this.unreadable,
 		};
 	}
 
@@ -166,7 +165,8 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		return !isPathInFolder(path, this.scope.folderToPublish) || matchesExclusion(path, this.scope);
 	}
 
-	private markdownPaths(...statuses: PublishStatus[]): string[] {
+	/** Every note with one of these statuses. */
+	notesWithStatus(...statuses: PublishStatus[]): string[] {
 		return this.vault
 			.getMarkdownFiles()
 			.map((file) => file.path)
@@ -174,26 +174,12 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	}
 
 	getAllPublishableFilePaths(): string[] {
-		return this.markdownPaths("published");
+		return this.notesWithStatus("published");
 	}
 
-	/**
-	 * Notes that are not in the publish set, though nobody chose to unpublish
-	 * them: they are outside the publish folder, or not indexed yet. Their pages
-	 * are left alone.
-	 */
-	getUndecidedFilePaths(): string[] {
-		return this.markdownPaths("out-of-scope", "not-indexed");
-	}
-
-	/** The Confluence page ids these notes carry in their frontmatter. */
-	getPageIds(paths: string[]): Set<string> {
-		const ids = new Set<string>();
-		for (const path of paths) {
-			const id = this.pageIdOf(path);
-			if (id !== undefined) ids.add(id);
-		}
-		return ids;
+	/** Whether the vault still has this file. */
+	exists(path: string): boolean {
+		return this.vault.getAbstractFileByPath(path) instanceof TFile;
 	}
 
 	private frontmatterOf(path: string): Frontmatter | undefined {
@@ -202,8 +188,14 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 
 	/** The Confluence page id a note carries in its frontmatter. */
 	pageIdOf(path: string): string | undefined {
+		if (this.foreignPageIds.has(path)) return undefined;
 		const id = this.frontmatterOf(path)?.["connie-page-id"];
 		return id == null || id === "" ? undefined : String(id);
+	}
+
+	/** The title a note is published under, or undefined when it is not published. */
+	titleOf(path: string): string | undefined {
+		return this.index.titleOf(path);
 	}
 
 	/** See PublishIndex.titleOfFolderWithoutLanding. */
@@ -218,7 +210,7 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	 */
 	async loadExclusionRules(): Promise<void> {
 		const patterns = [...this.settings.excludeGlobs];
-		const listPath = this.settings.excludeListFile.trim();
+		const listPath = this.settings.excludeListFile;
 		this.exclusionListProblem = undefined;
 		if (listPath) {
 			try {
@@ -237,10 +229,11 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	 */
 	private async loadLabelAllowlist(): Promise<void> {
 		this.labelAllowlist = new Set();
-		const path = this.settings.labelAllowlistFile.trim();
+		const path = this.settings.labelAllowlistFile;
 		if (!path) return;
 		try {
 			this.labelAllowlist = parseLabelAllowlist(await this.readSettingsFile(path));
+			if (this.labelAllowlist.size === 0) throw new Error("it lists no terms. Write them as a YAML list");
 		} catch (e) {
 			this.recordDiagnostic(makeDiagnostic("settings-file-unusable", path, `Label vocabulary: ${errorText(e)}`));
 		}
@@ -250,6 +243,26 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		const file = this.vault.getAbstractFileByPath(path);
 		if (!(file instanceof TFile)) throw new Error("it does not exist in the vault");
 		return this.vault.cachedRead(file);
+	}
+
+	/**
+	 * Find the notes whose frontmatter is not valid YAML. Obsidian then reports none
+	 * at all, so an author's `connie-publish: false` would go unseen, and writing the
+	 * page id into the note fails.
+	 */
+	private async findUnreadableNotes(): Promise<void> {
+		this.unreadable = new Set();
+		for (const file of this.vault.getMarkdownFiles()) {
+			const cache = this.metadataCache.getCache(file.path);
+			if (cache?.frontmatter || cache?.sections?.[0]?.type !== "yaml") continue;
+			try {
+				parseYaml(getFrontMatterInfo(await this.vault.cachedRead(file)).frontmatter);
+			} catch (error) {
+				this.unreadable.add(file.path);
+				if (!isPathInFolder(file.path, this.settings.folderToPublish)) continue;
+				this.recordDiagnostic(makeDiagnostic("properties-unreadable", file.path, errorText(error)));
+			}
+		}
 	}
 
 	// -- publish context -----------------------------------------------------
@@ -268,10 +281,12 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		this.pages.clear();
 		await this.loadExclusionRules();
 		if (this.exclusionListProblem) {
-			const path = this.settings.excludeListFile.trim();
-			this.recordDiagnostic(makeDiagnostic("settings-file-unusable", path, this.exclusionListProblem));
+			this.recordDiagnostic(
+				makeDiagnostic("settings-file-unusable", this.settings.excludeListFile, this.exclusionListProblem),
+			);
 		}
 		await this.loadLabelAllowlist();
+		await this.findUnreadableNotes();
 
 		const paths = this.getAllPublishableFilePaths();
 		const notes: NoteSource[] = [];
@@ -316,8 +331,8 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	getExclusions(): { excluded: number; optedOut: number; overruled: string[] } {
 		const inFolder = (path: string) => isPathInFolder(path, this.scope.folderToPublish);
 		return {
-			excluded: this.markdownPaths("excluded").length,
-			optedOut: this.markdownPaths("opted-out").filter(inFolder).length,
+			excluded: this.notesWithStatus("excluded").length,
+			optedOut: this.notesWithStatus("opted-out").filter(inFolder).length,
 			overruled: this.getAllPublishableFilePaths().filter((path) => matchesExclusion(path, this.scope)),
 		};
 	}
@@ -367,10 +382,9 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		const { structure, rootLanding } = this.index;
 		if (!structure) throw new Error("The publish set has no folder structure to build a page tree from.");
 
-		// A folder's landing file (README/index) IS its page content. If a batch
-		// touches a folder but its landing file was filtered out (e.g. unchanged,
-		// skip-unchanged), load it on demand so the folder page keeps its content
-		// instead of being overwritten with a blank placeholder.
+		// The page of a folder is that of its landing note. Load the landing notes
+		// this batch leaves out as well, or their folders would look as if they had
+		// none. The publisher decides whether their content is written.
 		const have = new Set(markdownFiles.map((f) => f.absoluteFilePath));
 		const touched = new Set<string>();
 		for (const f of markdownFiles) {
@@ -388,18 +402,9 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 				}
 			}
 		}
-		// The root landing carries the configured parent page's body; it must be
-		// present in every batch that publishes the root carrier.
-		if (rootLanding && !have.has(rootLanding)) {
-			try {
-				extra.push(await this.loadMarkdownFile(rootLanding));
-			} catch (e) {
-				console.warn(`[Confluence] Could not load root landing file ${rootLanding}:`, e);
-			}
-		}
 		const allFiles = extra.length ? [...markdownFiles, ...extra] : markdownFiles;
 
-		const tree = buildTree(allFiles, {
+		return buildTree(allFiles, {
 			commonPath: structure.commonPath,
 			folderTitle: this.index.folderTitleMap(),
 			indexFileByFolder: structure.indexFileByFolder,
@@ -408,8 +413,6 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 			childrenMacro: this.settings.childrenMacro,
 			...(rootLanding ? { rootLandingFile: rootLanding, rootPageTitle: this.index.titleOf(rootLanding) } : {}),
 		});
-		assertUniqueTitles(tree); // the safety check the library's tree builder runs
-		return tree;
 	}
 
 	// -- hashing / loading ---------------------------------------------------
@@ -523,7 +526,12 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 				contents,
 				// The library reads the title from connie-title before anything else,
 				// and publishes whatever is in `tags` as labels.
-				frontmatter: { ...frontmatter, "connie-title": title, tags: labels },
+				frontmatter: {
+					...frontmatter,
+					"connie-title": title,
+					"connie-page-id": this.pageIdOf(path),
+					tags: labels,
+				},
 			},
 			diagnostics,
 			attachments: links.attachments,
@@ -584,6 +592,7 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	): Promise<void> {
 		if (!("pageId" in values) || this.pageIdOf(absoluteFilePath) === values.pageId) return;
 		await this.writePageSettings(absoluteFilePath, { pageId: values.pageId });
+		this.foreignPageIds.delete(absoluteFilePath);
 	}
 
 	/** Write per-page settings the author chose into the note's frontmatter. */

@@ -184,7 +184,7 @@ export class MyBaseClient implements Client {
 
 	async sendRequest<T>(
 		requestConfig: RequestConfig,
-		callback: never,
+		callback?: never,
 
 		telemetryData?: any,
 	): Promise<T>;
@@ -194,7 +194,7 @@ export class MyBaseClient implements Client {
 
 		telemetryData?: any,
 	): Promise<void>;
-	async sendRequest<T>(requestConfig: RequestConfig, callback: Callback<T> | never): Promise<void | T> {
+	async sendRequest<T>(requestConfig: RequestConfig, callback?: Callback<T>): Promise<void | T> {
 		try {
 			// Convert atlas_doc_format to storage (XHTML) format for content updates.
 			// The @markdown-confluence/lib Publisher sends content as atlas_doc_format,

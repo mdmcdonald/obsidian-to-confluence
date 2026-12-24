@@ -1,4 +1,4 @@
-/** Small string helpers shared by the title, label, link and hash rules. */
+/** Small text helpers shared by several modules. */
 
 /**
  * Remove the quotes around a value that arrived pre-quoted from YAML. Only a
@@ -19,6 +19,15 @@ export function shortHash(value: string): string {
 	return (h >>> 0).toString(16).padStart(8, "0").slice(0, 6);
 }
 
+/** A path someone typed, as Obsidian writes paths: "/Docs\\Radar/" becomes "Docs/Radar". */
+export function vaultPath(typed: string): string {
+	return typed
+		.trim()
+		.split(/[\\/]+/)
+		.filter(Boolean)
+		.join("/");
+}
+
 /** A frontmatter value as a list of non-empty strings: one value counts as a list of one. */
 export function stringList(value: unknown): string[] {
 	if (value == null) return [];
@@ -34,4 +43,10 @@ export function noteBody(raw: string): string {
 	const text = raw.replace(/\r\n/g, "\n");
 	const frontmatter = /^---[\t ]*\n(?:[\s\S]*?\n)?---[\t ]*(?:\n|$)/.exec(text);
 	return text.slice(frontmatter?.[0].length ?? 0).replace(/^(?:[\t ]*\n)+/, "");
+}
+
+/** What went wrong, for the person who has to act on it. */
+export function errorText(error: unknown): string {
+	if (error instanceof Error) return error.message;
+	return typeof error === "string" ? error : (JSON.stringify(error) ?? String(error));
 }

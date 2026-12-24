@@ -123,8 +123,13 @@ const SCOPE: PublishScope = {
 	folderToPublish: "Docs",
 	excludes: compileExcludes(["_drafts/"]),
 	reportPath: "Docs/_check.md",
+	unreadable: new Set(["Docs/broken.md"]),
 };
 const status = (path: string, frontmatter?: Record<string, unknown>) => publishStatus(path, { frontmatter }, SCOPE);
+
+test("a note whose properties cannot be read is held back, wherever it is", () => {
+	assert.equal(status("Docs/broken.md"), "unreadable");
+});
 
 test("a note in the publish folder is published unless a pattern or its author says no", () => {
 	assert.equal(status("Docs/a.md"), "published");
