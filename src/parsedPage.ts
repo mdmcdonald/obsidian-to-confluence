@@ -5,22 +5,6 @@
 import { parseMarkdownToADF } from "@markdown-confluence/lib/dist/MdToADF.js";
 import { missingText } from "./missingText";
 import { decodeBlock, decodeMark, NESTED_BLOCK_LANGUAGE, readable, splitAtMarks, type PageImage } from "./sentinels";
-import { errorText } from "./text";
-
-/** A note that cannot be read, or that the library cannot make a page of. */
-export class NoteNotConverted extends Error {
-	/** Why. The message also names the note. */
-	readonly reason: string;
-
-	constructor(
-		readonly path: string,
-		cause: unknown,
-	) {
-		const reason = errorText(cause);
-		super(`${path} could not be converted. ${reason}`);
-		this.reason = reason;
-	}
-}
 
 export interface AdfNode {
 	type?: string;

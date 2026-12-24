@@ -13,7 +13,6 @@ import {
 	type Diagnostic,
 	type DiagnosticKind,
 } from "./diagnostics";
-import { NoteNotConverted } from "./parsedPage";
 import type { FolderTitle, TitleRename } from "./publishIndex";
 import type { ObsidianPluginSettings } from "./settings";
 import { errorText } from "./text";
@@ -80,9 +79,7 @@ export async function checkNotes(adaptor: ObsidianAdaptor, settings: ObsidianPlu
 		try {
 			await adaptor.checkNote(path);
 		} catch (error) {
-			adaptor.recordDiagnostic(
-				makeDiagnostic("not-converted", path, error instanceof NoteNotConverted ? error.reason : errorText(error)),
-			);
+			adaptor.recordDiagnostic(makeDiagnostic("not-converted", path, errorText(error)));
 		}
 	}
 	const { excluded, optedOut, overruled } = adaptor.getExclusions();

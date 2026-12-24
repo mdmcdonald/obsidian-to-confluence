@@ -50,6 +50,8 @@ export interface RefusedNote {
 	reason: string;
 	/** The note that has to be published before this one can be: it still holds the title. */
 	waitsFor?: string;
+	/** Its page shows what someone else wrote, so there is nothing to try again. */
+	isLeftAlone?: true;
 }
 
 export interface CheckedPages {

@@ -19,7 +19,7 @@ import { LinkResolver, type VaultLinks } from "../linkResolver";
 import { isImage, type ReportLink } from "../linkSyntax";
 import { MetadataPanels } from "../metadataPanel";
 import { preprocessMarkdown } from "../obsidianPreprocess";
-import { completePage, NoteNotConverted } from "../parsedPage";
+import { completePage } from "../parsedPage";
 import { baseName, commonFolderOf, isPathInFolder, parentOf } from "../paths";
 import {
 	compileExcludes,
@@ -63,8 +63,17 @@ function countBy(values: Iterable<string>): Map<string, number> {
 	return counts;
 }
 
-/** The part of the library's interface that its page writer uses. */
-type NoteLoader = Omit<LoaderAdaptor, "getMarkdownFilesToUpload">;
+/** The notes of a batch as a page tree (see folderTree.ts). */
+export interface BatchTree {
+	tree: FolderTreeNode;
+	/** The notes of the batch that are still to be published. The author may have changed some meanwhile. */
+	inBatch: ReadonlySet<string>;
+	/** Note → why it cannot be read or converted. The landing note of a folder is in the tree all the same, without its text. */
+	notConverted: ReadonlyMap<string, string>;
+}
+
+/** The part of the library's interface that its page writer uses, and `updateMarkdownValues`. */
+type NoteLoader = Pick<LoaderAdaptor, "readBinary" | "updateMarkdownValues">;
 
 export default class ObsidianAdaptor implements NoteLoader {
 	/** Which exclusion setting could not be used in full, if there is one, and why. */
@@ -370,51 +379,53 @@ export default class ObsidianAdaptor implements NoteLoader {
 		if (!this.runDiagnostics.some((known) => JSON.stringify(known) === key)) this.runDiagnostics.push(diagnostic);
 	}
 
-	/**
-	 * Build the page tree for a batch of notes (see folderTree.ts).
-	 *
-	 * @param notConverted notes that cannot be read or converted. One that is the page
-	 *   of a folder still gives the notes below it their place.
-	 */
-	async buildPageTree(notes: MarkdownFile[], notConverted: ReadonlySet<string>): Promise<FolderTreeNode> {
+	/** Convert a batch of notes, and the landing notes that give the folders around them their page. */
+	async buildPageTree(paths: readonly string[]): Promise<BatchTree> {
+		const inBatch = new Set<string>();
+		const notConverted = new Map<string, string>();
+		const files = new Map<string, LocalAdfFile>();
+		const load = async (path: string) => {
+			try {
+				files.set(path, this.convert((await this.renderPage(path)).file));
+			} catch (error) {
+				notConverted.set(path, errorText(error));
+			}
+		};
+		for (const path of paths) {
+			if (this.publishStatus(path) !== "published") continue;
+			inBatch.add(path);
+			await load(path);
+		}
 		// The page of a folder is that of its landing note. Load the landing notes
 		// this batch leaves out as well, or their folders would look as if they had
 		// none. The publisher decides whether their content is written.
-		const inBatch = new Set(notes.map((note) => note.absoluteFilePath));
-		const landings = new Set([...inBatch].flatMap((path) => this.index.landingNotesAbove(path)));
-		const around: MarkdownFile[] = [];
-		for (const path of landings) {
-			if (inBatch.has(path) || !this.exists(path)) continue;
-			around.push(notConverted.has(path) ? this.withoutContent(path) : await this.loadMarkdownFile(path));
+		for (const path of new Set([...files.keys()].flatMap((path) => this.index.landingNotesAbove(path)))) {
+			if (!inBatch.has(path) && this.exists(path)) await load(path);
+			if (notConverted.has(path)) files.set(path, this.convert(this.withoutContent(path)));
 		}
-		return buildTree([...notes, ...around], {
+		const tree = buildTree([...files.values()], {
 			folderFileAdf: folderFile,
-			convertFile: (note) => this.convert(note),
 			structure: this.index.structure,
 			rootLanding: this.index.rootLanding,
 			folderTitle: this.index.folderTitleMap(),
 		});
+		return { tree, inBatch, notConverted };
 	}
 
 	/** Parse a rendered note, and report text that the library lost on the way. */
 	private convert(file: MarkdownFile): LocalAdfFile {
-		const path = file.absoluteFilePath;
-		try {
-			const page = convertMDtoADF(file, librarySettings(this.settings));
-			// StructuredPublisher moves pages itself, so an update need not name a parent.
-			page.dontChangeParentPageId = true;
-			completePage(page.contents, file.contents, this.settings.confluenceBaseUrl, (kind, text) =>
-				this.recordDiagnostic(makeDiagnostic(kind, path, excerpt(text))),
-			);
-			return page;
-		} catch (error) {
-			throw new NoteNotConverted(path, error);
-		}
+		const page = convertMDtoADF(file, librarySettings(this.settings));
+		// StructuredPublisher moves pages itself, so an update need not name a parent.
+		page.dontChangeParentPageId = true;
+		completePage(page.contents, file.contents, this.settings.confluenceBaseUrl, (kind, text) =>
+			this.recordDiagnostic(makeDiagnostic(kind, file.absoluteFilePath, excerpt(text))),
+		);
+		return page;
 	}
 
 	/** Do everything to a note that comes before its upload, to find what is wrong with it. */
 	async checkNote(path: string): Promise<void> {
-		convertAdfToStorageFormat(this.convert(await this.loadMarkdownFile(path)).contents);
+		convertAdfToStorageFormat(this.convert((await this.renderPage(path)).file).contents);
 	}
 
 	// -- hashing / loading ---------------------------------------------------
@@ -446,23 +457,6 @@ export default class ObsidianAdaptor implements NoteLoader {
 			return `${path}:unreadable`;
 		});
 		return (await Promise.all(hashes)).sort();
-	}
-
-	/** Load the notes that are still to be published. The author may have changed some meanwhile. */
-	async loadPublished(paths: readonly string[]): Promise<MarkdownFile[]> {
-		const notes: MarkdownFile[] = [];
-		for (const path of paths) {
-			if (this.publishStatus(path) === "published") notes.push(await this.loadMarkdownFile(path));
-		}
-		return notes;
-	}
-
-	async loadMarkdownFile(path: string): Promise<MarkdownFile> {
-		try {
-			return (await this.renderPage(path)).file;
-		} catch (error) {
-			throw new NoteNotConverted(path, error);
-		}
 	}
 
 	/** A note with nothing in it but what identifies its page and where that page belongs. */
