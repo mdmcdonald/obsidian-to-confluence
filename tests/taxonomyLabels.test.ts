@@ -26,6 +26,7 @@ test("slugifyLabel: punctuation runs collapse to one hyphen ('&' dropped)", () =
 test("slugifyLabel: strips a leading namespace prefix", () => {
 	assert.equal(slugifyLabel("taxonomy:ai-ethics"), "ai-ethics");
 	assert.equal(slugifyLabel("kb:Machine Learning"), "machine-learning");
+	assert.equal(slugifyLabel("Radar: an overview"), "radar-an-overview");
 });
 
 test("slugifyLabel: already-slug and surrounding noise", () => {

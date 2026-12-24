@@ -49,6 +49,26 @@ test("a title from a heading is what a reader sees of the heading", () => {
 	assert.equal(title("2*3*4 my_file_name `a*b*c`"), "2*3*4 my_file_name a*b*c");
 });
 
+test("an emoji goes from the start of a title with all its parts, and text stays", () => {
+	const title = (heading: string) => resolveTitle("base", {}, `# ${heading}`, "first-heading").title;
+	assert.equal(title("⚠️ Warning"), "Warning");
+	assert.equal(title("👨🏽‍💻 → Dev"), "Dev");
+	assert.equal(title("⚠️"), "base");
+	for (const text of ["$HOME explained", "~/.bashrc", "+1 rule", "≤ 3 items", "€5"]) assert.equal(title(text), text);
+});
+
+test("a heading in a comment is neither the title nor removed", () => {
+	const body = "%%\n# Secret plan\n%%\n\n# Real title\n\nText";
+	assert.equal(resolveTitle("base", {}, body, "first-heading").title, "Real title");
+	assert.equal(resolveTitle("base", {}, "<!--\n# Secret\n-->\nText", "frontmatter").title, "base");
+	assert.equal(consumeFirstHeading(body, "Real title", "when-matching"), "%%\n# Secret plan\n%%\n\nText");
+	assert.equal(consumeFirstHeading("%%\n# Secret\n%%", "x", "always"), "%%\n# Secret\n%%");
+});
+
+test("a comment that starts in a heading stays whole when the heading goes", () => {
+	assert.equal(consumeFirstHeading("# Title %%a\nsecret%%\nText", "Title", "always"), "%%a\nsecret%%\nText");
+});
+
 test('titleSource "filename" ignores both the title field and the H1', () => {
 	const r = resolveTitle("base", { title: "From FM" }, "# Heading", "filename");
 	assert.equal(r.title, "base");

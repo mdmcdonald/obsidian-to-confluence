@@ -6,7 +6,7 @@ import type { LinkResolver } from "./linkResolver";
 import { parseWikilink, type LinkDestination, type ReportLink } from "./linkSyntax";
 import type { PublishIndex } from "./publishIndex";
 import type { MetaField, MetaValue } from "./sentinels";
-import { stringList, stripQuotes } from "./text";
+import { stringList, stripQuotes, withoutNamespace } from "./text";
 
 type Frontmatter = Readonly<Record<string, unknown>>;
 
@@ -42,11 +42,7 @@ const RELATIONSHIP_FIELDS: readonly [key: string, label: string][] = [
 export function humaniseTerm(term: string): string {
 	const value = stripQuotes(term);
 	if (/^https?:\/\//i.test(value)) return value;
-	return value
-		.replace(/^[a-z][a-z0-9]*:/i, "")
-		.replace(/--/g, " ")
-		.replace(/[_-]/g, " ")
-		.trim();
+	return withoutNamespace(value).replace(/--/g, " ").replace(/[_-]/g, " ").trim();
 }
 
 interface Reference {
@@ -96,7 +92,10 @@ export class Relationships {
 
 	/** The panel's rows for one note. Empty when there is nothing to show. */
 	panelFor(path: string, frontmatter: Frontmatter | undefined, links: LinkResolver, report: ReportLink): MetaField[] {
-		const terms = (value: unknown): MetaValue[] => stringList(value).map((term) => ({ text: humaniseTerm(term) }));
+		const terms = (value: unknown): MetaValue[] =>
+			stringList(value).map((term) => ({
+				text: term.startsWith("[[") ? parseReference(term).fallback : humaniseTerm(term),
+			}));
 		const related = (value: string): MetaValue => {
 			const reference = parseReference(value);
 			const { destination, byId } = this.find(reference.name, links);

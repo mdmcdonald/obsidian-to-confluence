@@ -94,10 +94,13 @@ themselves change. After that, unchanged notes really are skipped.
 * Folder display names: a path starts at "Folder to publish", as the setting says. It started
   at the deepest folder that holds every published note.
 * Take titles from headings in notes with Windows line endings, and ignore `#` lines inside
-  code blocks. A title taken from a heading no longer shows its formatting, links and comments
-  as they are written, such as `` `npm` install ``.
+  code blocks and comments. A title taken from a heading no longer shows its formatting, links
+  and comments as they are written, such as `` `npm` install ``. It keeps a sign that is part of
+  the text, as in `$HOME`, `+1` or `~/.zshrc`.
 * Metadata panel: show and check links in every relationship, and look up graph ids in
-  "Decomposed into".
+  "Decomposed into". Show a link under `subject` and the like by its text. Keep the start of
+  a value such as `Radar: an overview`, which was taken for the namespace of a graph id. The same
+  applies to labels.
 * Merge "First header page name" into "Page title source". An existing choice is carried over.
 
 ### Pages, folders and labels
@@ -181,6 +184,9 @@ Known limitations:
 * Read the text after a table like any other text. Before, every line of it became its own
   paragraph, and lists and bold text that went on in the next line were broken up.
 * Do not publish HTML comments (`<!-- ... -->`). Obsidian does not show them either.
+* Leave out the comments that Obsidian leaves out: also one with half a code block in it, and one
+  that never ends. A `%%` without a partner at the start of a line hides the rest of its list
+  item, quote or note, and is reported. A `%%` in code or maths is text.
 * Callouts: use the closest Confluence macro for every Obsidian type, so that `danger` is a
   warning and `success` is a tip. Show a link in a callout's title as a link.
 * Images: follow a width such as `![[a.png|300]]`, and keep an image inside its paragraph,
@@ -193,9 +199,16 @@ Known limitations:
 * Leave code in a list as it is. A `[ ]` or `[x]` in it became 🔲 or ✅.
 * Report a link to a heading that does not exist, an image that is not in the vault, and an
   embedded note, which is published as a link.
+* Show a link as text, and report it, when its address does not work in Confluence, such as
+  `obsidian://` or `file://`. Before, it became a link to `#`. A network path such as
+  `//server/share` is text too.
+* Accept every form of a link's title, such as `[a](b.md (title))`.
+* Publish a note that has an image without an address, `![]()`, and report the image. Before, the
+  whole note failed.
 * Show a file name such as `README.md` as text. It became a link to a website in Moldova.
 * Maths: leave amounts of money such as `$5k-$10k`, signs such as `$, $$ or $$$`, and addresses
-  with a dollar sign alone. Handle maths in lists, quotes and tables, and `\$` in a formula.
+  with a dollar sign alone. Handle maths in lists, quotes and tables, and `\$` in a formula. A
+  `$$` at the end of one list item is not joined to that of the next.
 * Table cells: show `> 3`, `2. Test`, `- none` and `# 1` as written, and `\|` in code and maths
   as `|`. A cell with nothing but `1)` stopped Obsidian from responding.
 * Keep the first letter of a table row that does not start with a `|`.

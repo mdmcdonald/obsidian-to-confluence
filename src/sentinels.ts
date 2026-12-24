@@ -46,6 +46,9 @@ export type Mark = {
 /** A character that the converter takes out, for a place that must not be empty. */
 export const INVISIBLE = "\u2060";
 
+/** Another one, a control character, which ends an address in the text. */
+export const ADDRESS_END = "\u001F";
+
 function encode(value: unknown): string {
 	return Buffer.from(JSON.stringify(value), "utf8").toString("hex");
 }
@@ -122,6 +125,8 @@ export function readable(text: string): string {
 		})
 		.join("")
 		.split(INVISIBLE)
+		.join("")
+		.split(ADDRESS_END)
 		.join("")
 		.trim();
 }

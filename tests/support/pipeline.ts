@@ -42,7 +42,11 @@ export function render(markdown: string, options?: StorageFormatOptions): Render
 	const problems: string[] = [];
 	const prepared = preprocessMarkdown(markdown, LINKS, (kind, target) => void problems.push(`${kind}: ${target}`));
 	const contents = parseMarkdownToADF(prepared, SERVER);
-	const lost = completePage(contents, prepared, SERVER);
+	const lost: string[] = [];
+	completePage(contents, prepared, SERVER, (kind, text) => {
+		if (kind === "content-dropped") lost.push(text);
+		else problems.push(`${kind}: ${text}`);
+	});
 	const node = {
 		file: { fileName: "Note.md", contents },
 		existingPageData: { adfContent: { type: "doc", content: [] } },

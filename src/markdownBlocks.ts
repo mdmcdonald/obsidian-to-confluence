@@ -4,8 +4,10 @@
  * to the version that the library depends on.
  */
 import MarkdownIt from "markdown-it";
+import { ADDRESS_END } from "./sentinels";
 
-const textParser = new MarkdownIt("commonmark", { html: false });
+const textParser = new MarkdownIt("commonmark", { html: false }).enable("strikethrough");
+textParser.normalizeLinkText = (address) => address; // "%20" as a space would end it
 const blockParser = new MarkdownIt("commonmark", { html: false }).enable("table");
 blockParser.core.ruler.enableOnly(["normalize", "block"]);
 
@@ -24,6 +26,8 @@ function linesOf(tokens: ReturnType<typeof blockParser.parse>, ...types: string[
 export interface QuoteLines extends LineRange {
 	/** How far the text of the list item around the quote is indented, or 0 outside a list. */
 	listIndent: number;
+	/** Whether the item starts with the quote, but has its marker on the line before. */
+	isBelowMarker: boolean;
 }
 
 /** The quotes and callouts that are not inside another one. */
@@ -31,17 +35,34 @@ export function outermostQuotes(markdown: string): QuoteLines[] {
 	if (!markdown.includes(">")) return [];
 	const lines = markdown.split("\n");
 	const quotes: QuoteLines[] = [];
-	const listIndents: number[] = [];
+	const items: number[] = [];
 	let depth = 0;
 	for (const { type, map } of blockParser.parse(markdown, {})) {
-		if (type === "list_item_open") listIndents.push(containerPrefix(lines[map![0]]).length);
-		if (type === "list_item_close") listIndents.pop();
+		if (type === "list_item_open") items.push(map![0]);
+		if (type === "list_item_close") items.pop();
 		if (type === "blockquote_close") depth--;
 		if (type === "blockquote_open" && depth++ === 0) {
-			quotes.push({ start: map![0], end: map![1], listIndent: listIndents.at(-1) ?? 0 });
+			const [start, end] = map!;
+			const item = items.at(-1);
+			const marker = item === undefined ? "" : lines[item];
+			quotes.push({
+				start,
+				end,
+				listIndent: containerPrefix(marker).length,
+				isBelowMarker: item === start - 1 && containerPrefix(`${marker} `) === `${marker} `,
+			});
 		}
 	}
 	return quotes;
+}
+
+/** Where the innermost list item or quote around a place ends, or else the text. */
+export function containerEnd(markdown: string, offset: number): number {
+	const line = markdown.slice(0, offset).split("\n").length - 1;
+	const around = linesOf(blockParser.parse(markdown, {}), "list_item_open", "blockquote_open")
+		.filter(({ start, end }) => start <= line && line < end)
+		.pop();
+	return around ? markdown.split("\n").slice(0, around.end).join("\n").length : markdown.length;
 }
 
 /** The addresses that `[name]: address` lines give, by name (see normaliseReference). */
@@ -123,6 +144,24 @@ export function missingFence(markdown: string): string | undefined {
 	return isClosed ? undefined : fence.markup;
 }
 
+/** Whether the library makes a link of an address. */
+export function isLinkable(address: string): boolean {
+	return textParser.validateLink(address);
+}
+
+/** The text without the addresses that the library would find in it. */
+export function withoutAddresses(text: string): string {
+	return (textParser.linkify.match(text) ?? []).reduceRight(
+		(rest, { index, lastIndex }) => rest.slice(0, index) + rest.slice(lastIndex),
+		text,
+	);
+}
+
+/** Whether there is an address in a word, also right after formatting such as "~~" or the border of a cell. */
+export function hasAddress(word: string): boolean {
+	return textParser.linkify.test(word.replace(/[\p{S}_]/gu, " "));
+}
+
 /** The first `# heading` that is not inside a list, a quote or code. */
 export function firstHeading(markdown: string): { line: number; text: string } | undefined {
 	const tokens = blockParser.parse(markdown, {});
@@ -157,16 +196,20 @@ export function visibleText(markdown: string): string[] {
 	return textParser.parse(markdown, {}).flatMap(({ type, content, info, children }) => {
 		if (type === "code_block" || type === "fence") return info.trim() === "adf" ? [] : [content];
 		if (type !== "inline") return [];
-		const text = (children ?? []).map(textOf).join("");
-		return isTable(content) ? text.split("\n") : [text.split("\n").join(" ")];
+		const lines = (children ?? []).map(textOf).join("").split("\n");
+		// An address does not go on in the next cell.
+		return isTable(content)
+			? lines.map((row) => row.replace(/\|/g, `${ADDRESS_END}$&${ADDRESS_END}`))
+			: [lines.join(" ")];
 	});
 }
 
 function textOf({ type, content, markup }: { type: string; content: string; markup: string }): string {
 	if (type.endsWith("break")) return "\n";
-	// Text can directly follow an address in <>.
+	if (type === "text" || type === "code_inline") return content;
 	if (markup === "autolink") return " ";
-	return type === "text" || type === "code_inline" ? content : "";
+	// An address does not go on in bold text, for example.
+	return /_(?:open|close)$/.test(type) ? ADDRESS_END : "";
 }
 
 /** List markers, up to a rule such as "- - -" that looks like more of them. */

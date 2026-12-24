@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parseMarkdownToADF } from "@markdown-confluence/lib/dist/MdToADF.js";
 import { missingText } from "../src/missingText";
 import { encodeMark } from "../src/sentinels";
 
@@ -45,6 +46,21 @@ test("text next to an address is told from it", () => {
 	assert.deepEqual(missingText("<https://example.com>text", card("https://example.com", "")), [
 		"https://example.com text",
 	]);
+});
+
+test("an address ends where the library ends it", () => {
+	for (const markdown of [
+		"詳細(https://example.com/a)を参照",
+		"https://example.com/a**b** c",
+		"~~https://example.com/a~~ b",
+		"|a|b|\n|---|---|\n|https://example.com/a|me@example.com|",
+		"<https://example.com/a%20b> c",
+		"https://example.com/a%\n2F%2Fexample.com%2Fb c",
+		"<tel:123> [example/path](https://github.com/example/path) github.com/a/b",
+	]) {
+		assert.deepEqual(missingText(markdown, parseMarkdownToADF(markdown, "https://confluence.example.test")), []);
+	}
+	assert.deepEqual(missingText("see https://example.com/a now", page("see")), ["see https://example.com/a now"]);
 });
 
 test("a change of form is not a loss", () => {

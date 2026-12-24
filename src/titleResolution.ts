@@ -9,9 +9,10 @@
  *
  * Pure (no Obsidian, no library) so it can be unit-tested.
  */
-import { withoutComments } from "./comments";
+import { overwriteComments } from "./comments";
 import { firstHeading } from "./markdownBlocks";
 import { plainText } from "./plainText";
+import { INVISIBLE } from "./sentinels";
 import { stripQuotes } from "./text";
 
 /** Where a page's title comes from, before `connie-title` overrides. */
@@ -41,9 +42,11 @@ export interface ResolvedTitle {
 	truncated: boolean;
 }
 
-// Leading decoration authors put in front of a heading: emoji, pictographs and
-// symbol characters (▪ → ★ ✅ …), plus any whitespace around them.
-const LEADING_DECORATION_RE = /^[\p{Extended_Pictographic}\p{S}\s]+/u;
+// Leading decoration authors put in front of a heading: emoji, pictographs, arrows and
+// other symbols (▪ → ★ ✅ …), plus any whitespace around them. An emoji can end in
+// characters that are invisible on their own. "$HOME", "+1" and "≤ 3" are text.
+const LEADING_DECORATION_RE =
+	/^(?:[\p{Extended_Pictographic}\p{So}\p{Emoji_Modifier}\u2190-\u21FF\u27F0-\u27FF\s]|[\uFE0E\uFE0F\u200D])+/u;
 
 /** Remove leading emoji / symbol decoration from a title or heading. */
 export function stripLeadingSymbols(value: string): string {
@@ -81,9 +84,27 @@ export function withTitleSuffix(title: string, suffix: string): string {
 	return (title.length <= room ? title : `${title.slice(0, room - 3)}...`) + suffix;
 }
 
-/** What a reader sees of a heading. */
-function headingText(markdown: string): string {
-	return collapseWhitespace(stripLeadingSymbols(plainText(withoutComments(markdown))));
+interface Heading {
+	line: number;
+	/** What a reader sees of it. */
+	text: string;
+	/** What is in comments on its line. One can go on in the next line. */
+	comments: string;
+}
+
+/** The first heading that is not in a comment. */
+function readFirstHeading(body: string): Heading | undefined {
+	const visible = overwriteComments(body);
+	const heading = firstHeading(visible);
+	if (!heading) return undefined;
+	const { line } = heading;
+	const visibleLine = visible.split("\n")[line];
+	const text = plainText(heading.text.split(INVISIBLE).join(""));
+	return {
+		line,
+		text: collapseWhitespace(stripLeadingSymbols(text)),
+		comments: body.split("\n")[line].replace(/[^]/g, (char, at: number) => (visibleLine[at] === INVISIBLE ? char : "")),
+	};
 }
 
 /**
@@ -114,7 +135,7 @@ export function resolveTitle(
 	}
 
 	if (titleSource !== "filename") {
-		const heading = headingText(firstHeading(body)?.text ?? "");
+		const heading = readFirstHeading(body)?.text;
 		if (heading) return finish(heading, "first-heading");
 	}
 
@@ -150,16 +171,17 @@ export function normaliseForHeadingMatch(value: string): string {
 export function consumeFirstHeading(body: string, title: string, mode: ConsumeFirstHeading): string {
 	if (mode === "never") return body;
 
-	const heading = firstHeading(body);
+	const heading = readFirstHeading(body);
 	if (!heading) return body;
 
 	if (mode === "when-matching") {
-		const shared = normaliseForHeadingMatch(headingText(heading.text));
+		const shared = normaliseForHeadingMatch(heading.text);
 		if (!shared || shared !== normaliseForHeadingMatch(title)) return body;
 	}
 
 	const lines = body.split("\n");
 	const blankAfter = lines[heading.line + 1]?.trim() === "";
-	lines.splice(heading.line, blankAfter ? 2 : 1);
+	if (heading.comments !== "") lines[heading.line] = heading.comments;
+	else lines.splice(heading.line, blankAfter ? 2 : 1);
 	return lines.join("\n");
 }

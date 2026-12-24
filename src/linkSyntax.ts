@@ -6,7 +6,7 @@
  * leads is decided by linkResolver.ts.
  */
 import type { DiagnosticKind } from "./diagnostics";
-import { linkReferences, normaliseReference } from "./markdownBlocks";
+import { isLinkable, linkReferences, normaliseReference } from "./markdownBlocks";
 import { escapeMarkdown, plainText } from "./plainText";
 import { decodeMark, encodeMark, splitAtMarks } from "./sentinels";
 import { decodeAddress } from "./text";
@@ -89,9 +89,12 @@ function slugOf(heading: string): string {
 		.replace(/^-|-$/g, "");
 }
 
-/** The text of the heading that a link names, by its text or its slug. */
-function findHeading(name: string, headings: readonly string[] | undefined): string | undefined {
-	const wanted = plainText(name);
+/**
+ * The text of the heading that a link names, by its text or its slug.
+ *
+ * @param wanted what a reader sees of the name.
+ */
+function findHeading(wanted: string, headings: readonly string[] | undefined): string | undefined {
 	if (!headings) return wanted; // nothing to check it against
 	const texts = headings.map(plainText);
 	// "C" and "C++" have the same slug.
@@ -110,7 +113,7 @@ function renderLink(
 	const display = read(label);
 	switch (destination.kind) {
 		case "page": {
-			const heading = anchor === undefined ? undefined : findHeading(anchor, destination.headings);
+			const heading = anchor === undefined ? undefined : findHeading(read(anchor), destination.headings);
 			if (anchor !== undefined && heading === undefined) report("heading-not-found", anchor, destination.title);
 			return encodeMark({ link: { kind: "page", title: destination.title, anchor: heading, display } });
 		}
@@ -125,7 +128,7 @@ function renderLink(
 
 /** A link to a heading on the same page. */
 function renderAnchor(anchor: string, label: string, { links, report, read }: LinkPass): string {
-	const heading = findHeading(anchor, links.headings);
+	const heading = findHeading(read(anchor), links.headings);
 	if (heading !== undefined) {
 		return encodeMark({ link: { kind: "anchor", anchor: heading, display: read(label) } });
 	}
@@ -218,8 +221,10 @@ export function rewriteEmbeds(text: string, pass: LinkPass): string {
 
 const LABEL = String.raw`((?:\\.|[^\][\\\n]|\n(?![ \t]*\n)|\[[^\]\n]*\])*)`;
 const ADDRESS = String.raw`(?:<([^<>\n]*)>|((?:[^\s()<]|\([^\s()]*\))+))`;
-const TITLE = String.raw`(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?`;
-const LINK_OR_IMAGE = new RegExp(String.raw`(?<!\\)(!?)\[${LABEL}\]\([ \t]*${ADDRESS}${TITLE}[ \t]*\)`, "g");
+const TITLE = String.raw`(?:[ \t]+(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\((?:\\.|[^()\\\n])*\)))?`;
+const LINK_OR_IMAGE = new RegExp(String.raw`(?<!\\)(!?)\[${LABEL}\]\([ \t]*(?:${ADDRESS}${TITLE})?[ \t]*\)`, "g");
+
+const CODE_OR_MARK = /\p{Co}/u;
 
 /** An address outside the vault: it has a scheme or names a server. */
 function isExternal(address: string): boolean {
@@ -227,17 +232,26 @@ function isExternal(address: string): boolean {
 }
 
 /** `[text][name]`, `[name][]` and `[name]`, for an address that is on a line `[name]: address`. */
-const REFERENCE = new RegExp(String.raw`(?<!\\)(!?)\[${LABEL}\](?:\[([^\]\n]*)\])?(?![(:[])`, "g");
+const REFERENCE = String.raw`\[${LABEL}\](?:\[([^\]\n]*)\])?(?![(:[])`;
+const LINK_REFERENCE = new RegExp(String.raw`(?<![\\!])${REFERENCE}`, "g");
+const IMAGE_REFERENCE = new RegExp(String.raw`(?<=(?<!\\)!)${REFERENCE}`, "g");
 
-/** Write the address into each link to a note and each image. The library knows what to do with other links. */
-export function resolveReferences(text: string): string {
-	const addresses = linkReferences(text);
+/**
+ * Write the address into each link and each image that has it elsewhere. The library would do
+ * so for links, but not in a table, which it reads on its own (see nestedBlocks.ts).
+ *
+ * @param reveal puts the code back into a piece of the text.
+ */
+export function resolveReferences(text: string, reveal: (piece: string) => string): string {
+	const keyOf = (name: string) => normaliseReference(reveal(name));
+	const addresses = new Map([...linkReferences(text)].map(([name, address]) => [keyOf(name), address]));
 	if (addresses.size === 0) return text;
-	return text.replace(REFERENCE, (whole, bang: string, label: string, name: string | undefined) => {
-		const address = addresses.get(normaliseReference(name || label));
-		if (address === undefined || (!bang && isExternal(address))) return whole;
-		return `${bang}[${label}](<${address}>)`;
-	});
+	const resolve = (whole: string, label: string, name: string | undefined) => {
+		const address = addresses.get(keyOf(name || label));
+		return address === undefined ? whole : `[${label}](<${address}>)`;
+	};
+	// Images first, because one can be the text of a link.
+	return text.replace(IMAGE_REFERENCE, resolve).replace(LINK_REFERENCE, resolve);
 }
 
 export function rewriteMarkdownLinks(text: string, pass: LinkPass): string {
@@ -245,16 +259,21 @@ export function rewriteMarkdownLinks(text: string, pass: LinkPass): string {
 		LINK_OR_IMAGE,
 		(whole, bang: string, label: string, bracketed: string | undefined, plain: string | undefined) => {
 			const address = (bracketed ?? plain ?? "").trim();
-			if (address === "" || (!bang && label.trim() === "")) return whole;
 			if (bang) return rewriteImage(label, address, pass);
+			if (address === "" || label.trim() === "") return whole;
 			const marks = splitAtMarks(label).flatMap((part) => decodeMark(part) ?? []);
 			// A link with an image in it. Only the image can be kept.
 			if (label.includes("![") || marks.some(({ image }) => image)) return rewriteMarkdownLinks(label, pass);
-			if (isExternal(address)) {
-				// Neither a page link nor a macro can be in a link.
-				return marks.length > 0 ? `[${escapeMarkdown(pass.read(label))}](<${address}>)` : whole;
+			if (!isExternal(address)) return rewriteLink(label, address, pass);
+			// Code in an address belongs to it.
+			const href = CODE_OR_MARK.test(address) ? pass.read(address) : address;
+			if (!isLinkable(href)) {
+				pass.report("address-not-supported", address, pass.read(label));
+				return label;
 			}
-			return rewriteLink(label, address, pass);
+			// Neither a page link nor a macro can be in a link.
+			if (marks.length > 0) return `[${escapeMarkdown(pass.read(label))}](<${href}>)`;
+			return href === address ? whole : `[${label}](<${href}>)`;
 		},
 	);
 }
@@ -275,6 +294,10 @@ function rewriteLink(label: string, address: string, pass: LinkPass): string {
 }
 
 function rewriteImage(label: string, address: string, pass: LinkPass): string {
+	if (address === "") {
+		pass.report("image-not-found", `![${label}]()`);
+		return label;
+	}
 	if (isExternal(address)) return renderImage(address, label, pass);
 	const target = decodeAddress(address);
 	if (isImage(target)) return renderImage(target, label, pass);

@@ -16,6 +16,14 @@ Each fact gives the date it was confirmed and where it shows. "The library" is `
 - **2026-12-24** It reads the start of a numbered list from `order`, but `markdown-it` calls it `start`. Every list therefore starts at 1. In the corpus that affects 624 of 2,885 lists, in 41 notes.
 - **2026-12-24** (`package-lock.json`) Its parser is `markdown-it` 12.3.2. It does not declare that dependency and gets it through `@atlaskit/editor-common`. The dependency tree also holds versions 13.0.2, 14.1.0 and 14.4.0, so an `npm install` can move the library to another one unless `package.json` pins it.
 
+## Obsidian
+
+Read from the code of the installed desktop app. None of it is documented by Obsidian.
+
+- **2026-12-24** (`src/comments.ts`) The reading view and the editor find comments by different rules. In the reading view, a `%%` in the middle of a line needs its partner on the same line. A line that starts with `%%` and has no other `%` starts a block, which ends at the next `%%`, even in code, or else with the list item, the quote or the note. In the editor, every `%%` switches the comment on or off, also across blank lines.
+- **2026-12-24** (`src/maths.ts`) A `$$` at the start of a line opens a block that can hold blank lines and ends at a line that ends in `$$`. In the middle of a line, `$$...$$` stays within its paragraph.
+- **2026-12-24** `vault.read` removes a byte order mark itself.
+
 ## Data Center
 
 - **2026-06-03** (`7df0c40`, `9e33df7`) The owner's server ignores `ancestors` when a page is created and when it is updated. `PUT /rest/api/content/{id}/move/append/{targetId}` is the only thing that nests pages there. Confirmed live.

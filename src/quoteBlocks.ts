@@ -36,8 +36,11 @@ export function unwrapQuotes(markdown: string): string {
 	const lines = text.split("\n");
 	const out: string[] = [];
 	let next = 0;
-	for (const { start, end, listIndent } of outermostQuotes(text)) {
-		out.push(...lines.slice(next, start), ...unwrapQuote(lines.slice(start, end), listIndent));
+	for (const { start, end, listIndent, isBelowMarker } of outermostQuotes(text)) {
+		const quote = lines.slice(start, end);
+		// An item that starts with two empty lines ends there.
+		if (isBelowMarker) quote[0] = `${lines[start - 1].trimEnd()} ${quote[0].trimStart()}`;
+		out.push(...lines.slice(next, isBelowMarker ? start - 1 : start), ...unwrapQuote(quote, listIndent));
 		next = end;
 	}
 	return [...out, ...lines.slice(next)].join("\n");
