@@ -17,10 +17,7 @@ This document is written so an implementing agent can work from it without the r
 
 ## 1. Vocabulary
 
-- **Publish set:** the files `isPublishable()` accepts. Today: inside `folderToPublish` and not `connie-publish: false`, or anywhere with `connie-publish: true`. F3 adds exclusion globs.
-- **Landing file:** the file promoted to a folder's page (`deriveStructure` in `folderTree.ts`): a file whose stem is `index` or `readme`, else a file named like its folder.
-- **Final title:** the title a page is published under after precedence and deduplication, held in `publishTitleByPath`.
-- **Container folder:** a folder with no landing file; today it gets a blank page holding a Page Tree macro (`FolderFile.js`).
+See [GLOSSARY.md](../GLOSSARY.md). This document says "landing file" for a landing note, "final title" for the title that a page is published under, and "container folder" for a folder without a landing note.
 
 ## 2. Current behaviour the features change
 

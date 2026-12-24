@@ -19,8 +19,8 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 - `src/publishRun.ts`: one publish, from the choice of notes to the clean-up after deleted ones. `src/publishState.ts` holds the rules for its records: which note owns a page, which pages have lost their note, and which labels are the plugin's.
 - `src/settings.ts`: `ObsidianPluginSettings`, its defaults and the migration of stored settings. `src/librarySettings.ts` makes what the library needs from them.
 - `src/adaptors/obsidian.ts`: `ObsidianAdaptor`, which reads notes and frontmatter from the vault, hands rendered Markdown to the library, and records diagnostics.
-- `src/publishIndex.ts`: the title of every note and folder page, worked out from the whole publish set. `src/linkResolver.ts` decides where each link goes, `src/metadataPanel.ts` chooses the rows of the metadata panel, `src/taxonomyLabels.ts` makes labels of frontmatter, `src/attachments.ts` names attached files, and `src/publishHash.ts` decides whether a note has changed.
-- `src/StructuredPublisher.ts`: publishes one batch and keeps the page tree, which `src/folderTree.ts` builds with or without folder pages. `src/pagePreflight.ts` decides which page every note is written to and makes the missing ones, so that one bad page cannot fail its batch and no note takes over a page that is not its own. `src/reparent.ts` plans the moves of pages that are not under their folder, `src/rootLanding.ts` decides whether the parent page may be written, and `src/orphanPages.ts` reports or trashes the pages of deleted notes.
+- `src/publishIndex.ts`: the title of every note and folder page, worked out from the whole publish set. `src/linkResolver.ts` decides where each link goes, `src/propertyLists.ts` reads the two settings that list properties, `src/metadataPanel.ts` makes the metadata panel and `src/taxonomyLabels.ts` the labels from them, `src/attachments.ts` names attached files, and `src/publishHash.ts` decides whether a note has changed.
+- `src/StructuredPublisher.ts`: publishes one batch and keeps the page tree, which `src/folderTree.ts` builds with a page for every folder. `src/pagePreflight.ts` decides which page every note is written to and makes the missing ones, so that one bad page cannot fail its batch and no note takes over a page that is not its own. `src/reparent.ts` plans the moves of pages that are not under their folder, `src/rootLanding.ts` decides whether the parent page may be written, and `src/orphanPages.ts` reports or trashes the pages of deleted notes.
 - `src/DataCenterClient.ts`: the Data Center HTTP client, with retries from `src/retry.ts` and errors from `src/httpError.ts`. `src/dataCenterRequest.ts` and `src/dataCenterResponse.ts` translate between Data Center and the Cloud shapes the library uses, and `src/connection.ts` checks the address and the token. `src/AdfToStorageFormat.ts` converts the library's ADF into storage format.
 - `src/obsidianPreprocess.ts`: the order of the passes that turn Obsidian syntax into Markdown the library reads correctly. The passes are in `src/comments.ts`, `src/quoteBlocks.ts` (quotes and callouts), `src/maths.ts`, `src/linkSyntax.ts` (links and embeds) and `src/nestedBlocks.ts` (tables, and headings and rules in lists).
 - `src/sentinels.ts`: how those passes tell `src/AdfToStorageFormat.ts` about links, images, code spans, maths and quotes, as marks in the text that the library lets through. `src/parsedPage.ts` completes the page after the library has parsed it, and `src/missingText.ts` finds text that the library lost.
@@ -36,12 +36,13 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 - Keep `markdown-it` at the exact version that `@markdown-confluence/lib` depends on. Other versions see different blocks in the same note.
 - Test what a page looks like through `render` in `tests/support/pipeline.ts`, which runs a note through every step up to storage format.
 - Put new logic in a module under `src/` that does not import `obsidian`, and test it in `tests/<module>.test.ts` with `node:test` and `node:assert/strict`, as `tests/folderTree.test.ts` does. Keep Obsidian-dependent code thin.
-- Test what a publish does to Confluence through `tests/support/pluginHarness.ts`, which runs the real plugin against an in-memory vault and a mock Data Center, as `tests/deletedNotes.test.ts` does.
-- Give every new setting a default in `DEFAULT_SETTINGS` in `src/settings.ts` that keeps the current behaviour, and expose it in `src/ConfluenceSettingTab.ts`. If it changes pages without changing their Markdown, add it to `RENDER_SETTINGS` in `src/publishHash.ts`.
+- Test what a publish does to Confluence through `tests/support/pluginHarness.ts`, which runs the real plugin against an in-memory vault and the simulated Data Center, as `tests/deletedNotes.test.ts` does.
+- Before you add a setting, look for a value that suits everyone. The settings page had 44 rows and has 18, which `tests/settingTab.test.ts` counts. A new setting needs a default in `DEFAULT_SETTINGS` in `src/settings.ts` that suits a new vault, a line in `carriedOver` there if a vault had another choice before, and a place in `src/ConfluenceSettingTab.ts`. If it changes pages without changing their Markdown, add it to `RENDER_SETTINGS` in `src/publishHash.ts`.
 - When a change alters the rendered output, bump `PUBLISH_HASH_SCHEMA_VERSION` in `src/publishHash.ts`, so that skip-unchanged republishes the affected pages.
 - Report anything the user must act on through `UploadResults` (`src/publishResults.ts`) and the completion modal, not only on the console.
 - No release process is documented. The version is in `manifest.json` and `package.json`, and `CHANGELOG.md` has an `## Unreleased` section.
-- Background: `docs/codebase-audit.md` (Data Center 9.2 risks) and `docs/navigation-publishing-spec.md` (navigation features F1 to F13).
+- This repository is public. Do not name the main corpus, its folders or its titles, or the server, in code, tests, documents or commit messages. Invent examples.
+- Background: `docs/settings-and-properties-spec.md` (the settings, and how properties become a panel, links and labels), `docs/navigation-publishing-spec.md` (navigation features F1 to F13) and `docs/codebase-audit.md` (Data Center 9.2 risks).
 
 ## Knowledge layer
 <!-- dotty:knowledge-layer -->
@@ -54,6 +55,6 @@ How these are used is set out in the global instructions. Paths are relative to 
 | Rules | `docs/knowledge/rules.md` |
 | Quality criteria | `docs/knowledge/quality-criteria.md` |
 | Decisions | `docs/decisions/YYYY-MM-DD-topic.md` |
-| Glossary | `GLOSSARY.md`; the navigation terms are defined in section 1 of `docs/navigation-publishing-spec.md` |
+| Glossary | `GLOSSARY.md` |
 | Reviews (system reviews, thermo-nuclear ledgers, preflight records) | `docs/reviews/`; the 11 July 2026 Data Center 9.2 audit is `docs/codebase-audit.md` |
 | Claude Code auto-memory | `~/dotty/claude/memory/obsidian-to-confluence/` |
