@@ -17,7 +17,7 @@
 
 import type { MarkdownFile } from "@markdown-confluence/lib";
 import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
-import { baseName, commonPathOf, parentOf, relativeTo, splitPath } from "./paths";
+import { baseName, commonPathOf, noteName, parentOf, relativeTo, splitPath } from "./paths";
 import { hasContent } from "./rootLanding";
 import { shortHash } from "./text";
 import { MAX_TITLE_LENGTH, titleKey, withTitleSuffix } from "./titleResolution";
@@ -32,10 +32,6 @@ export interface FolderTreeNode {
 	name: string;
 	file: LocalAdfFile;
 	children: FolderTreeNode[];
-}
-
-function stripExt(name: string): string {
-	return name.replace(/\.md$/i, "");
 }
 
 // --- Structure derivation ---------------------------------------------------
@@ -74,7 +70,7 @@ export interface DerivedStructure {
  * vault order") so a folder's page never changes identity between runs.
  */
 function landingRank(fileName: string, folderName: string): number {
-	const stem = stripExt(fileName).toLowerCase();
+	const stem = noteName(fileName).toLowerCase();
 	if (stem === "index") return 0;
 	if (stem === "readme") return 1;
 	if (stem === folderName.toLowerCase()) return 2;

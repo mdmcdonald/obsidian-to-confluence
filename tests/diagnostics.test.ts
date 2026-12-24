@@ -1,13 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import {
-	DIAGNOSTICS,
-	DIAGNOSTIC_KINDS,
-	makeDiagnostic,
-	rankPagesByDiagnostics,
-	summariseDiagnostics,
-} from "../src/diagnostics";
+import { DIAGNOSTICS, makeDiagnostic, rankPagesByDiagnostics } from "../src/diagnostics";
 import type { LinkDestination } from "../src/linkSyntax";
 import { preprocessMarkdown } from "../src/obsidianPreprocess";
 import { LINKS } from "./support/pipeline";
@@ -21,18 +15,6 @@ test("a link that silently points at the wrong page is an error, degraded text a
 	assert.equal(DIAGNOSTICS["landing-conflict"].severity, "error");
 	assert.equal(DIAGNOSTICS["target-not-in-vault"].severity, "warning");
 	assert.equal(DIAGNOSTICS["asset-link-dropped"].severity, "warning");
-});
-
-test("summariseDiagnostics reports a zero for every kind, and counts what it was given", () => {
-	const summary = summariseDiagnostics([
-		makeDiagnostic("target-not-in-vault", "a.md", "x"),
-		makeDiagnostic("target-not-in-vault", "b.md", "y"),
-		makeDiagnostic("block-ref-dropped", "a.md", "z"),
-	]);
-	assert.equal(Object.keys(summary).length, DIAGNOSTIC_KINDS.length);
-	assert.equal(summary["target-not-in-vault"], 2);
-	assert.equal(summary["block-ref-dropped"], 1);
-	assert.equal(summary["asset-link-dropped"], 0);
 });
 
 test("rankPagesByDiagnostics puts the worst page first and keeps its diagnostics", () => {

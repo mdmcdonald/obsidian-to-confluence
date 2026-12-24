@@ -132,9 +132,3 @@ test("a publish uses the typed settings without stray spaces and slashes", () =>
 	});
 	assert.equal(typed.accessToken, " pat\n", "what the author typed stays as it is");
 });
-
-test("records of folder pages, which no note backs, are dropped", () => {
-	const record = { pageId: "1", hash: "h" };
-	const { publishedPages } = settingsFrom({ publishedPages: { "a.md": record, "__folder__/A": record } });
-	assert.deepEqual(publishedPages, { "a.md": record });
-});

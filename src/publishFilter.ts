@@ -29,7 +29,7 @@ const REGEX_SPECIALS = new Set(["\\", "^", "$", ".", "|", "+", "(", ")", "{", "}
  *   a pattern with no other `/` matches at any depth (like .gitignore),
  *   a leading `/` anchors to the publish folder, and a leading `./` is ignored.
  */
-export function globToRegExpSource(glob: string): string {
+function globToRegExpSource(glob: string): string {
 	let pattern = glob.replace(/^\.\//, "");
 	const isDirectory = pattern.endsWith("/");
 	if (isDirectory) pattern = pattern.replace(/\/+$/, "");

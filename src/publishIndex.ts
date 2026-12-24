@@ -19,7 +19,7 @@ import {
 	type LandingConflict,
 } from "./folderTree";
 import { makeDiagnostic, type Diagnostic } from "./diagnostics";
-import { baseName, isPathInFolder, relativeTo, splitPath } from "./paths";
+import { baseName, isPathInFolder, noteName, relativeTo, splitPath } from "./paths";
 import type { ObsidianPluginSettings } from "./settings";
 import { stripQuotes } from "./text";
 import { resolveTitle, titleKey, withTitleSuffix, type ResolvedTitle } from "./titleResolution";
@@ -29,8 +29,6 @@ type Frontmatter = Readonly<Record<string, unknown>>;
 /** One publishable note, as read from the vault. */
 export interface NoteSource {
 	path: string;
-	/** File name without its extension. */
-	basename: string;
 	frontmatter: Frontmatter | undefined;
 	/** The note's text without its frontmatter. May be empty when titles never come from headings. */
 	body: string;
@@ -90,8 +88,8 @@ export class PublishIndex {
 		this.rootLanding = parentPageTitle === undefined ? undefined : this.structure.rootLandingFile;
 
 		const resolved = new Map<string, ResolvedTitle>();
-		for (const { path, basename, frontmatter, body } of notes) {
-			const own = resolveTitle(basename, frontmatter, body, settings.titleSource);
+		for (const { path, frontmatter, body } of notes) {
+			const own = resolveTitle(noteName(path), frontmatter, body, settings.titleSource);
 			resolved.set(path, own);
 			this.setTitle(path, own.title, own.title);
 		}
@@ -175,8 +173,8 @@ export class PublishIndex {
 
 	private indexForLinks(notes: readonly NoteSource[]): void {
 		const byPath = [...notes].sort((a, b) => (a.path < b.path ? -1 : 1));
-		for (const { path, basename, frontmatter } of byPath) {
-			const stem = basename.toLowerCase();
+		for (const { path, frontmatter } of byPath) {
+			const stem = noteName(path).toLowerCase();
 			this.pathsByStem.set(stem, [...(this.pathsByStem.get(stem) ?? []), path]);
 			const id = frontmatter?.id == null ? "" : stripQuotes(String(frontmatter.id));
 			if (id) this.pathsById.set(id, [...(this.pathsById.get(id) ?? []), path]);

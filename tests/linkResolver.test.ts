@@ -36,12 +36,7 @@ function linksWith(settings: Partial<ObsidianPluginSettings> = {}, parentTitle?:
 		headingsOf: (path) => (path.endsWith("Antenna.md") ? ["Gain"] : undefined),
 	};
 	const merged = { ...DEFAULT_SETTINGS, folderToPublish: "Docs", ...settings };
-	const notes = published.map((path) => ({
-		path,
-		basename: (path.split("/").pop() ?? "").replace(/\.md$/, ""),
-		frontmatter: undefined,
-		body: "",
-	}));
+	const notes = published.map((path) => ({ path, frontmatter: undefined, body: "" }));
 	const index = new PublishIndex(notes, merged, parentTitle);
 	return { links: new LinkResolver("Docs/radar/Antenna.md", index, vault, merged), index };
 }

@@ -36,7 +36,7 @@ interface Reply {
 }
 
 export const PARENT_ID = "100";
-export const SERVICE_ACCOUNT = "publisher";
+const SERVICE_ACCOUNT = "publisher";
 
 export class MockDataCenter {
 	readonly pages = new Map<string, MockPage>();

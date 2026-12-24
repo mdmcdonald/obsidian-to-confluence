@@ -3,7 +3,7 @@
  * Kept dependency-free (no mermaid/obsidian imports) so they can be unit-tested.
  */
 
-export function escapeXmlText(text: string): string {
+function escapeXmlText(text: string): string {
 	return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
@@ -14,7 +14,7 @@ export function escapeXmlText(text: string): string {
  * than as the literal text "&amp;". `&amp;` is decoded last so a sequence like
  * `&amp;lt;` resolves to `&lt;`, not `<`.
  */
-export function decodeHtmlEntities(text: string): string {
+function decodeHtmlEntities(text: string): string {
 	return text
 		.replace(/&lt;/g, "<")
 		.replace(/&gt;/g, ">")
@@ -32,7 +32,7 @@ export function decodeHtmlEntities(text: string): string {
  * remaining tags, and decodes HTML entities so e.g. `Line1<br/>R &amp; D`
  * becomes ["Line1", "R & D"].
  */
-export function extractLabelLines(inner: string): string[] {
+function extractLabelLines(inner: string): string[] {
 	const withBreaks = inner
 		.replace(/<br\s*\/?>/gi, "\n")
 		.replace(/<\/(?:div|p)>/gi, "\n")

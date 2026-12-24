@@ -1,63 +1,36 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import {
-	decodeHtmlEntities,
-	escapeXmlText,
-	extractLabelLines,
-	replaceForeignObjects,
-	stripBackgroundStyles,
-} from "../src/mermaidSvg";
+import { replaceForeignObjects, sizeSvg, stripBackgroundStyles } from "../src/mermaidSvg";
 
-test("decodeHtmlEntities decodes &amp; last (so &amp;lt; → &lt;)", () => {
-	assert.equal(decodeHtmlEntities("R &amp; D"), "R & D");
-	assert.equal(decodeHtmlEntities("&amp;lt;"), "&lt;");
-	assert.equal(decodeHtmlEntities("a &lt;b&gt; c"), "a <b> c");
-	assert.equal(decodeHtmlEntities("&#39;q&#39; &#x27;r&#x27;"), "'q' 'r'");
+/** What stands in an SVG in place of a label of Mermaid's with this HTML. */
+function labelOf(html: string): string {
+	const label = `<foreignObject x="10" y="10" width="20" height="20">${html}</foreignObject>`;
+	return replaceForeignObjects(`<svg>${label}</svg>`).slice("<svg>".length, -"</svg>".length);
+}
+/** The lines of that label, as they are in the SVG. */
+const linesOf = (html: string) => [...labelOf(html).matchAll(/>([^<]*)<\/(?:text|tspan)>/g)].map(([, line]) => line);
+
+test("a label becomes a text in the middle of its box", () => {
+	assert.match(
+		labelOf(`<div xmlns="http://www.w3.org/1999/xhtml"><span>Solo</span></div>`),
+		/^<text x="20" y="20" [^>]*>Solo<\/text>$/,
+	);
+	assert.equal(replaceForeignObjects("<svg><text>hi</text></svg>"), "<svg><text>hi</text></svg>");
 });
 
-test("extractLabelLines splits on <br> and block boundaries, decodes entities", () => {
-	assert.deepEqual(extractLabelLines("High-Fidelity Pulse<br/>Captures"), ["High-Fidelity Pulse", "Captures"]);
-	assert.deepEqual(extractLabelLines("R &amp; D"), ["R & D"]);
-	assert.deepEqual(extractLabelLines("<div>Line1</div><div>Line2</div>"), ["Line1", "Line2"]);
-	// <br> variants
-	assert.deepEqual(extractLabelLines("a<br>b<br />c<BR/>d"), ["a", "b", "c", "d"]);
-	// empty → one empty line (so a <text> is still emitted)
-	assert.deepEqual(extractLabelLines("<div></div>"), [""]);
+test("a label of several lines gets one tspan for each", () => {
+	assert.match(labelOf("Top<br/>Bottom"), /<tspan x="20" y="12">Top<\/tspan><tspan x="20" y="28">Bottom<\/tspan>/);
+	assert.deepEqual(linesOf("a<br>b<br />c<BR/>d"), ["a", "b", "c", "d"]);
+	assert.deepEqual(linesOf("<p>Line1</p><div>Line2</div>Line3"), ["Line1", "Line2", "Line3"]);
+	assert.deepEqual(linesOf("<div></div>"), [""]);
 });
 
-test("replaceForeignObjects: <br/> becomes multiple tspans (line breaks render)", () => {
-	const svg = `<svg><foreignObject x="0" y="0" width="100" height="40"><div xmlns="http://www.w3.org/1999/xhtml"><span>Top<br/>Bottom</span></div></foreignObject></svg>`;
-	const out = replaceForeignObjects(svg);
-	assert.ok(!out.includes("foreignObject"), out);
-	assert.ok(out.includes("<tspan"), "multi-line label should use tspans");
-	assert.ok(out.includes(">Top</tspan>"), out);
-	assert.ok(out.includes(">Bottom</tspan>"), out);
-});
-
-test("replaceForeignObjects: &amp; renders as a real ampersand, not literal &amp;", () => {
-	const svg = `<svg><foreignObject x="0" y="0" width="80" height="20"><div xmlns="http://www.w3.org/1999/xhtml"><span>R &amp; D</span></div></foreignObject></svg>`;
-	const out = replaceForeignObjects(svg);
-	// the text node carries a single XML-escaped ampersand (renders as "&"),
-	// NOT the double-escaped "&amp;amp;" that produced literal "&amp;" before.
-	assert.ok(out.includes("R &amp; D"), out);
-	assert.ok(!out.includes("&amp;amp;"), out);
-});
-
-test("replaceForeignObjects: single line uses <text> with a centre", () => {
-	const svg = `<svg><foreignObject x="10" y="10" width="20" height="20"><div>Solo</div></foreignObject></svg>`;
-	const out = replaceForeignObjects(svg);
-	assert.ok(out.includes(`<text x="20" y="20"`), out); // centre of the box
-	assert.ok(out.includes(">Solo</text>"), out);
-});
-
-test("SVGs without foreignObject are returned unchanged", () => {
-	const svg = `<svg><text>hi</text></svg>`;
-	assert.equal(replaceForeignObjects(svg), svg);
-});
-
-test("escapeXmlText escapes &/</> for the SVG text node", () => {
-	assert.equal(escapeXmlText("a & b < c > d"), "a &amp; b &lt; c &gt; d");
+test("the characters of a label are escaped once, however Mermaid wrote them", () => {
+	assert.deepEqual(linesOf("R &amp; D"), ["R &amp; D"]);
+	assert.deepEqual(linesOf("a &lt;b&gt; c<br>R &amp; D"), ["a &lt;b&gt; c", "R &amp; D"]);
+	assert.deepEqual(linesOf("&amp;lt;"), ["&amp;lt;"], "the text is &lt;");
+	assert.deepEqual(linesOf("&#39;q&#39; &#x27;r&#x27;"), ["'q' 'r'"]);
 });
 
 test("the background is taken out of a diagram's styles, and the rest stays", () => {
@@ -65,4 +38,14 @@ test("the background is taken out of a diagram's styles, and the rest stays", ()
 		stripBackgroundStyles('<svg style="max-width: 9px; background: white;">'),
 		'<svg style="max-width: 9px">',
 	);
+});
+
+test("an SVG gets its size in pixels on its own tag only", () => {
+	const { svg, width, height } = sizeSvg(
+		`<svg width="100%" style="max-width: 50px;" viewBox="0 0 50.5 20"><rect width="5" height="5"/></svg>`,
+		2,
+	);
+	assert.deepEqual([width, height], [101, 40]);
+	assert.match(svg, /<svg viewBox="0 0 50\.5 20" width="101" height="40"><rect width="5" height="5"\/>/);
+	assert.equal(sizeSvg("<svg></svg>", 1).width, 800);
 });

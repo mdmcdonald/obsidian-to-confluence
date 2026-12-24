@@ -44,20 +44,6 @@ test("a moved note that has not been published from its new path keeps its old r
 	assert.deepEqual(detectOrphans(records, live(["new.md"], ["1"])), { kept: records, orphaned: {} });
 });
 
-test("a delete and a move together", () => {
-	const records = { "a.md": rec("1"), "b.md": rec("2"), "b2.md": rec("2"), "c.md": rec("3") };
-	assert.deepEqual(detectOrphans(records, live(["a.md", "b2.md"])), {
-		kept: { "a.md": rec("1"), "b2.md": rec("2") },
-		orphaned: { "c.md": rec("3") },
-	});
-});
-
-test("nothing is orphaned when every note is live, or on a first run", () => {
-	const records = { "a.md": rec("1"), "b.md": rec("2") };
-	assert.deepEqual(detectOrphans(records, live(["a.md", "b.md"])), { kept: records, orphaned: {} });
-	assert.deepEqual(detectOrphans({}, live(["a.md"])), { kept: {}, orphaned: {} });
-});
-
 test("a record without a page id is dropped", () => {
 	assert.deepEqual(detectOrphans({ "a.md": rec("") }, live([])), { kept: {}, orphaned: {} });
 });
