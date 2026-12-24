@@ -1,125 +1,112 @@
 /**
- * The panel at the top of a page that shows the note's frontmatter: plain values
- * for taxonomy terms, links for relationships to other published notes (F12).
+ * The panel at the top of a page that shows properties of its note. Which ones is a
+ * setting. A value that names another published note is a link to its page (F12).
  */
 import type { LinkResolver } from "./linkResolver";
-import { parseWikilink, type LinkDestination, type ReportLink } from "./linkSyntax";
+import { wikilinkValue, type LinkDestination, type ReportLink } from "./linkSyntax";
+import { readableName, type PropertyLine } from "./propertyLists";
 import type { PublishIndex } from "./publishIndex";
 import type { MetaField, MetaValue } from "./sentinels";
-import { stringList, stripQuotes, withoutNamespace } from "./text";
+import { stringList } from "./text";
 
 type Frontmatter = Readonly<Record<string, unknown>>;
 
-/** Frontmatter fields shown as plain text, in display order. */
-const TERM_FIELDS: readonly [key: string, label: string][] = [
-	["id", "ID"],
-	["status", "Status"],
-	["lifecycle_phase", "Lifecycle"],
-	["domain", "Domain"],
-	["authorship", "Authorship"],
-	["subject", "Subject"],
-];
+/** `topic:machine-learning`, and the words in it. A web address or `doi:10.1000/1` is not one. */
+const NAMESPACED_ID = /^[a-z][a-z0-9_-]*:(\p{L}[\p{L}\p{N}]*(?:[-_ ]+[\p{L}\p{N}]+)*)$/iu;
+/** `in-progress` or `in_review`. Not `REQ-012` or `Read-Only`, where the hyphen belongs to the name. */
+const LOWER_CASE_TERM = /^\p{Ll}+(?:[-_]+\p{Ll}+)+$/u;
 
-/** Frontmatter fields that name other notes, in display order. */
-const RELATIONSHIP_FIELDS: readonly [key: string, label: string][] = [
-	["parent", "Parent"],
-	["specializationOf", "Specialisation of"],
-	["wasInfluencedBy", "Influenced by"],
-	["requires", "Requires"],
-	["references", "References"],
-	// SKOS/Dublin-Core style predicates for decomposition and conformance.
-	["is-part-of", "Part of"],
-	["has-part", "Has part"],
-	["conforms-to", "Conforms to"],
-	["replaces", "Replaces"],
-	["broader", "Broader"],
-	["related", "Related"],
-	["capabilities", "Capabilities"],
-	["external_interfaces", "External interfaces"],
-];
-
-/** Make a graph id or taxonomy term readable: drop its namespace and its hyphens. */
-export function humaniseTerm(term: string): string {
-	const value = stripQuotes(term);
-	if (/^https?:\/\//i.test(value)) return value;
-	return withoutNamespace(value).replace(/--/g, " ").replace(/[_-]/g, " ").trim();
+/** Make an id or a term of a taxonomy readable. Any other value is shown as it is. */
+export function readableValue(value: string): string {
+	const words = NAMESPACED_ID.exec(value)?.[1] ?? (LOWER_CASE_TERM.test(value) ? value : undefined);
+	return words?.replace(/[-_]+/g, " ") ?? value;
 }
 
-interface Reference {
-	name: string;
-	anchor?: string;
-	alias?: string;
-	/** Written as [[a link]], so it was meant to lead somewhere. */
-	isLink: boolean;
-	/** What to show when no page has this name. */
-	fallback: string;
-}
+/** The panels of all pages in one publish. */
+export class MetadataPanels {
+	/** Reverse property → page title → titles of the pages that name that page in the property. */
+	private readonly namedBy = new Map<string, Map<string, Set<string>>>();
 
-/** A relationship value: `[[Note#Heading|alias]]`, a file name, or a graph id such as `se:Radar`. */
-function parseReference(value: string): Reference {
-	const link = /^\[\[(.+?)\]\]$/.exec(value);
-	const { pageName, anchor, alias } = parseWikilink(link?.[1] ?? value);
-	const fallback = alias ?? humaniseTerm(link ? pageName : value);
-	return { name: pageName, anchor, alias, isLink: link !== null, fallback };
-}
+	constructor(
+		private readonly index: PublishIndex,
+		private readonly lines: readonly PropertyLine[],
+	) {
+		for (const { property, isReverse } of lines) if (isReverse) this.namedBy.set(property, new Map());
+	}
 
-/** Finds the page a relationship names: by file name, else by graph id. */
-export class Relationships {
-	/** Page title → titles of the pages whose `parent` names it. */
-	private readonly parts = new Map<string, Set<string>>();
-
-	constructor(private readonly index: PublishIndex) {}
-
-	/** Record that a note names its parent, so that the parent can list it. */
+	/** Record which pages a note names, so that those can list it. */
 	addNote(path: string, frontmatter: Frontmatter | undefined, links: LinkResolver): void {
 		const title = this.index.titleOf(path);
 		if (title === undefined) return;
-		for (const value of stringList(frontmatter?.["parent"])) {
-			const { destination } = this.find(parseReference(value).name, links);
-			if (destination.kind !== "page" || destination.title === title) continue;
-			this.parts.set(destination.title, (this.parts.get(destination.title) ?? new Set()).add(title));
+		for (const [property, namedBy] of this.namedBy) {
+			for (const value of stringList(frontmatter?.[property])) {
+				const { link } = this.valueOf(value, path, links);
+				if (link?.kind !== "page") continue;
+				namedBy.set(link.title, (namedBy.get(link.title) ?? new Set()).add(title));
+			}
 		}
-	}
-
-	private find(name: string, links: LinkResolver): { destination: LinkDestination; byId: boolean } {
-		const byName = links.note(name);
-		if (byName.kind === "page") return { destination: byName, byId: false };
-		const title = this.index.titleOfId(name);
-		return title === undefined
-			? { destination: byName, byId: false }
-			: { destination: { kind: "page", title }, byId: true };
 	}
 
 	/** The panel's rows for one note. Empty when there is nothing to show. */
 	panelFor(path: string, frontmatter: Frontmatter | undefined, links: LinkResolver, report: ReportLink): MetaField[] {
-		const terms = (value: unknown): MetaValue[] =>
-			stringList(value).map((term) => ({
-				text: term.startsWith("[[") ? parseReference(term).fallback : humaniseTerm(term),
-			}));
-		const related = (value: string): MetaValue => {
-			const reference = parseReference(value);
-			const { destination, byId } = this.find(reference.name, links);
-			// A bare value need not be a note: it can be a standard or a graph id
-			// defined elsewhere.
-			if (destination.problem && (destination.kind === "page" || reference.isLink)) {
-				report(destination.problem.kind, reference.name, destination.problem.detail ?? reference.alias);
-			}
-			if (destination.kind !== "page") return { text: reference.fallback };
-			const display = reference.alias ?? (byId ? destination.title : reference.name);
-			return { text: display, link: { kind: "page", title: destination.title, anchor: reference.anchor, display } };
-		};
-		const parts = [...(this.parts.get(this.index.titleOf(path) ?? "") ?? [])].sort((a, b) => a.localeCompare(b));
-
-		const type = frontmatter?.["type"] ?? frontmatter?.["document_type"];
-		const fields: MetaField[] = [
-			{ label: "Type", values: terms(type) },
-			...TERM_FIELDS.map(([key, label]) => ({ label, values: terms(frontmatter?.[key]) })),
-			...RELATIONSHIP_FIELDS.map(([key, label]) => ({ label, values: stringList(frontmatter?.[key]).map(related) })),
-			{
-				label: "Decomposed into",
-				values: parts.map((title) => ({ text: title, link: { kind: "page", title, display: title } })),
-			},
-		];
-		return fields.filter(({ values }) => values.length > 0);
+		const title = this.index.titleOf(path) ?? "";
+		const rows = new Map<string, MetaValue[]>();
+		for (const { property, text, isReverse } of this.lines) {
+			const label = text || (isReverse ? `Linked from (${readableName(property)})` : readableName(property));
+			// Properties with the same row name stand in for each other: the first one counts.
+			if (rows.has(label)) continue;
+			const values = isReverse
+				? this.pagesNaming(title, property)
+				: stringList(frontmatter?.[property]).map((value) => this.valueOf(value, path, links, report));
+			if (values.length > 0) rows.set(label, values);
+		}
+		return [...rows].map(([label, values]) => ({ label, values }));
 	}
+
+	private pagesNaming(title: string, property: string): MetaValue[] {
+		return [...(this.namedBy.get(property)?.get(title) ?? [])]
+			.sort((a, b) => a.localeCompare(b))
+			.map((other) => ({ text: other, link: { kind: "page", title: other, display: other } }));
+	}
+
+	/** One value, as a link when it is one or names a note. A page never links to itself. */
+	private valueOf(value: string, ownPath: string, links: LinkResolver, report?: ReportLink): MetaValue {
+		const ownTitle = this.index.titleOf(ownPath) ?? "";
+		const written = wikilinkValue(value);
+		if (written) {
+			const { pageName, anchor, alias } = written;
+			if (pageName === "") return { text: alias ?? anchor ?? value };
+			const destination = links.wikilink(pageName);
+			const { problem } = destination;
+			if (problem) report?.(problem.kind, pageName, problem.detail ?? alias);
+			return toValue(alias ?? pageName, destination, ownTitle, anchor);
+		}
+		if (/^https?:\/\/\S+$/i.test(value)) return { text: value, url: value };
+		const text = readableValue(value);
+		const withId = this.index.pathOfId(value);
+		// A number, such as a year, is not meant as the name of a note.
+		if (withId === ownPath || /^\d+$/.test(value)) return { text };
+		const named = links.note(value);
+		if (isCertain(named, value)) return toValue(value, named, ownTitle);
+		const title = withId === undefined ? undefined : this.index.titleOf(withId);
+		if (withId === undefined || title === undefined || title === ownTitle) return { text };
+		// Without what was added to make the title unique, which says nothing to a reader.
+		return toValue(this.index.plainTitleOf(withId) ?? title, { kind: "page", title }, ownTitle);
+	}
+}
+
+/** Whether a value that is not written as a link is the name of one published note. */
+function isCertain({ kind, problem }: LinkDestination, value: string): boolean {
+	if (kind !== "page") return false;
+	// Another note than Obsidian's choice, but the only published one with this name. For
+	// a value such as "input/output", that would be any note called "output".
+	return problem === undefined || (problem.kind === "ambiguous-stem-resolved" && !value.includes("/"));
+}
+
+function toValue(text: string, destination: LinkDestination, ownTitle: string, anchor?: string): MetaValue {
+	if (destination.kind === "attachment") {
+		return { text, link: { kind: "attachment", filename: destination.filename, display: text } };
+	}
+	if (destination.kind === "text" || destination.title === ownTitle) return { text };
+	return { text, link: { kind: "page", title: destination.title, anchor, display: text } };
 }

@@ -1,8 +1,7 @@
 import { Notice, PluginSettingTab, Setting, type App } from "obsidian";
 import { testConnection } from "./DataCenterClient";
 import type ConfluencePlugin from "./main";
-import { DEFAULT_SETTINGS, parseTextMap, type ObsidianPluginSettings } from "./settings";
-import { LABEL_FIELDS } from "./taxonomyLabels";
+import { DEFAULT_SETTINGS, type ObsidianPluginSettings } from "./settings";
 import { errorText } from "./text";
 
 /** The settings that hold a T. */
@@ -135,10 +134,11 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 
 	private showPageContent(): void {
 		this.addHeading("Page content");
-		this.addToggle(
-			"showMetadataPanel",
-			"Metadata panel",
-			"Start each page with a Page Properties table of the note's id, type, status, subject and relationships, such as parent and requires. Relationships link to their pages. Page Properties Reports in Confluence can use the table.",
+		this.addLines(
+			"panelProperties",
+			"Properties in the metadata panel",
+			'Each page starts with a Page Properties table of these properties of its note, one per line. Text after a colon is the name of the row. Lines with the same name stand in for each other. "<parent: Parts" lists the notes that name this one as their parent. A value that names another published note is a link to it. Leave this empty for no table.',
+			"status\nauthor: Written by\n<parent: Parts",
 		);
 		this.addChoice(
 			"latexRendering",
@@ -155,36 +155,17 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 
 	private showLabels(): void {
 		this.addHeading("Labels");
-		this.addToggle(
-			"mapTaxonomyToLabels",
-			"Taxonomy terms as labels",
-			'Turn each note\'s subject, type and other classification into Confluence labels, so that people can click them and find pages by them. "Machine Learning" becomes machine-learning. Labels that people add in Confluence are kept.',
-		);
-		this.addSetting(
+		this.addLines(
+			"labelProperties",
 			"Properties used as labels",
-			'Tags always follow this choice. The other properties become labels only when "Taxonomy terms as labels" is on.',
+			'The values of these properties become labels of the page, one property per line. "Machine Learning" becomes machine-learning. Text after a colon goes in front: with "type: type-", the type hub becomes type-hub. Labels that people add in Confluence are kept.',
+			"tags\ntype: type-",
 		);
-		for (const field of LABEL_FIELDS) {
-			const { labelSources } = this.plugin.settings;
-			const setting = this.addSetting(field, "").addToggle((toggle) =>
-				toggle.setValue(labelSources[field]).onChange(async (value) => {
-					labelSources[field] = value;
-					await this.plugin.saveSettings();
-				}),
-			);
-			setting.settingEl.style.paddingLeft = "2em";
-		}
 		this.addText(
 			"labelAllowlistFile",
-			"Label vocabulary file",
-			'A YAML file in the vault that lists the allowed terms, in one list or several. Other terms do not become labels, and "Check Confluence links and titles" lists them. Leave empty to allow every term.',
+			"Tag vocabulary file",
+			'A YAML file in the vault that lists the allowed tags, in one list or several. Other tags do not become labels, and "Check Confluence links and titles" lists them. Labels from other properties are not checked. Leave empty to allow every tag.',
 			"Settings/tags.yaml",
-		);
-		this.addJsonMap(
-			"labelPrefixes",
-			"Label prefixes",
-			"JSON that gives the labels of a property a prefix. With the prefix type-, the note type hub becomes type-hub, and stays apart from the tag hub. Tags never get a prefix.",
-			'{\n  "type": "type-"\n}',
 		);
 	}
 
@@ -272,42 +253,14 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		);
 	}
 
-	private addLines(
-		key: KeysOf<string[]>,
-		name: string,
-		description: string,
-		placeholder: string,
-		tidy = (lines: string[]) => lines,
-	): void {
+	private addLines(key: KeysOf<string[]>, name: string, description: string, placeholder: string): void {
 		this.addSetting(name, description).addTextArea((area) => {
 			area.inputEl.rows = 5;
 			area.inputEl.style.width = "100%";
 			area
 				.setPlaceholder(placeholder)
 				.setValue(this.plugin.settings[key].join("\n"))
-				.onChange((value) => this.save(key, tidy(value.split("\n"))));
-		});
-	}
-
-	/** JSON that maps texts to texts. While it is not valid it is not saved, and the reason is shown. */
-	private addJsonMap(key: "labelPrefixes", name: string, description: string, placeholder: string): void {
-		const setting = this.addSetting(name, description);
-		const showError = errorLine(setting);
-		setting.addTextArea((area) => {
-			area.inputEl.rows = 6;
-			area.inputEl.style.width = "100%";
-			area
-				.setPlaceholder(placeholder)
-				.setValue(JSON.stringify(this.plugin.settings[key], null, 2))
-				.onChange(async (value) => {
-					try {
-						const map = parseTextMap(value);
-						showError("");
-						await this.save(key, map);
-					} catch (error) {
-						showError(`This was not saved. ${errorText(error)}`);
-					}
-				});
+				.onChange((value) => this.save(key, value.split("\n")));
 		});
 	}
 }

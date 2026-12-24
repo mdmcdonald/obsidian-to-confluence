@@ -105,7 +105,7 @@ These properties control a single note:
 | `connie-title` | The title of the page. It overrides **Page title source**. |
 | `connie-page-id` | The number of the page. The plugin writes it after the first publish, so that a note which is moved or renamed keeps its page. Remove it from a copy of a note. |
 | `connie-dont-change-parent-page` | `true` leaves the page where someone moved it in Confluence. |
-| `tags` | The labels of the page. |
+| `tags` | The labels of the page. [Other properties](#show-the-properties-of-a-note) can give labels too. |
 
 ### Which pages can be overwritten
 
@@ -144,10 +144,40 @@ The plugin never overwrites these pages. It reports the note instead:
   that share one get the name of their parent folder in front.
 - **Publish the root landing note into the parent page** writes the landing note of the folder
   where the tree starts into the parent page itself.
-- **Taxonomy terms as labels** makes labels of `subject`, `type` and other properties. A
-  vocabulary file can limit them. Labels that people add in Confluence are kept.
-- **Attach linked files** attaches a script, PDF or other file to the page of the note that links
-  to it. Without it, only the text of the link is shown.
+
+## Show the properties of a note
+
+Two settings decide what happens with the properties at the top of a note. Each is a list with one
+property per line, with the name as you write it in the notes.
+
+**Properties in the metadata panel** puts a Page Properties table at the top of the page, which
+Confluence's Page Properties Report can collect. Text after a colon is the name of the row:
+
+```
+status
+author: Written by
+source
+<parent: Parts
+```
+
+- Without a text, the name is made readable: `due-date` becomes "Due date".
+- `<parent: Parts` lists the notes that name this one in their `parent`. It works for any property.
+- If two lines have the same row name, the first property that the note has is shown.
+- A value becomes a link when it is a `[[wikilink]]`, a web address, or the file name or `id` of
+  another published note. A number is never looked up.
+- `topic:machine-learning` is shown as "machine learning" and `in-progress` as "in progress". Other
+  values, such as `REQ-012`, are shown as you wrote them.
+
+An empty list means no table. The list that a new vault starts with is long, but a page only shows
+the properties that its note has.
+
+**Properties used as labels** makes a label of each value, so `Machine Learning` becomes
+`machine-learning`. Text after a colon goes in front: with `type: type-`, the type `hub` becomes
+`type-hub`, and stays apart from the tag `hub`. Labels that people add in Confluence are kept.
+
+**Tag vocabulary file** limits the labels that come from `tags` to the terms in a YAML file.
+"Check Confluence links and titles" lists the tags that are not in it. Labels from other properties
+are not checked.
 
 ## What is published, and how
 
@@ -165,7 +195,8 @@ The plugin never overwrites these pages. It reports the note instead:
 | Task lists | A list with 🔲 and ✅. The boxes cannot be ticked. |
 | `%% comments %%` and `<!-- comments -->` | Not published. A comment that never ends hides the rest of the note, list item or quote, as in Obsidian, and is reported. |
 | Footnotes | Not supported. The marks and the notes appear as text. |
-| Frontmatter | A Page Properties table, if **Metadata panel** is on. |
+| Properties at the top of the note | A Page Properties table and labels. See [Show the properties of a note](#show-the-properties-of-a-note). |
+| `[text](script.py)` and links to other files | The text of the link. With **Attach linked files** on, a link to the file, which is attached to the page. |
 
 ## Development
 

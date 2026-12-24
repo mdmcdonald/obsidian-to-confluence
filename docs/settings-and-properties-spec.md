@@ -91,7 +91,7 @@ A stored username and password are not carried over. They disappear from the set
 
 ### 3.1 The two lists
 
-Both lists are typed one property per line. Text after a colon is optional. Names have to be written as in the notes.
+Both lists are typed one property per line. Text after a colon is optional. Names have to be written as in the notes. As in YAML, the colon has a space behind it, because a name such as `dc:title` can hold one too.
 
 | List | `property` | `property: text` | `<property: text` |
 |---|---|---|---|
@@ -102,7 +102,7 @@ Both lists are typed one property per line. Text after a colon is optional. Name
 - **`<property`.** A child names its parent, and the parent should list its children. `<parent: Decomposed into` does that. It works for every property.
 - **Prefix.** `type: type-` turns the type `hub` into the label `type-hub`, which stays apart from the tag `hub`. Tags can have a prefix too.
 
-A line without a property name is ignored.
+Without a text, a reverse line such as `<uses` gets the row name "Linked from (Uses)". In a label, the text in front is written in lower case, and anything that a label cannot hold becomes a hyphen. A line without a property name is ignored.
 
 ### 3.2 The default panel
 
@@ -137,12 +137,12 @@ external_interfaces
 
 The same rules hold for every property. The first that fits is used.
 
-1. **`[[Note]]`, `[[Note#Heading]]` or `[[Note|text]]`** is a link to that note's page. If the note is not published, the text is shown and the link is reported.
+1. **`[[Note]]`, `[[Note#Heading]]` or `[[Note|text]]`** is a link to that note's page, or to an attached file, as in the text of a note. If it cannot be followed, its text is shown and the link is reported. A label is made from its text.
 2. **An address that starts with `https://` or `http://`** is a link to it.
-3. **The file name or the `id` of another published note** is a link to that note's page. Nothing is reported if there is no such note, because most values are not meant as links. A value of digits only is never looked up, so `year: 2024` does not lead to a note called `2024`. If several notes have the name, it is shown as text.
+3. **The file name or the `id` of another published note** is a link to that note's page. Nothing is reported if there is no such note, because most values are not meant as links. A value of digits only is never looked up, so `year: 2024` does not lead to a note called `2024`. If several notes have the name or the id, it is shown as text. A link by file name shows the value, and a link by `id` shows the title of the note.
 4. **Any other value** is text. Two kinds are made readable: an id with a namespace, such as `topic:machine-learning`, loses the part before the colon and its hyphens, and a term of lower-case words, such as `in-progress`, loses its hyphens. Everything else is shown as written, such as `REQ-012`, `2026-12-24` or `Read-Only Copy`.
 
-A value never links to its own page. Lists give one value after the other. Nested properties are left out, as before.
+A value never links to its own page, and a note's own `id` is never a link. Lists give one value after the other. Nested properties are left out, as before.
 
 ### 3.4 The vocabulary is for tags
 

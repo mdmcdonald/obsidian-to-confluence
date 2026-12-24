@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_SETTINGS, parseTextMap, type ObsidianPluginSettings } from "../src/settings";
+import { DEFAULT_SETTINGS, type ObsidianPluginSettings } from "../src/settings";
 import type { Plugin as StubPlugin, Setting } from "./support/obsidianStub";
 import { shown, startPlugin } from "./support/pluginHarness";
 
@@ -15,9 +15,6 @@ async function openSettings(settings: Partial<ObsidianPluginSettings> = {}) {
 	return { plugin, setting };
 }
 
-/** Kept by the plugin itself, or shown one property at a time. */
-const NOT_SHOWN = ["publishedPages", "labelSources"];
-
 test("every setting can be changed in the settings tab", async () => {
 	const changed = new Set<string>();
 	const { plugin } = await openSettings();
@@ -29,7 +26,8 @@ test("every setting can be changed in the settings tab", async () => {
 		},
 	});
 	for (const { control } of [...shown.settings]) await control.change(control.value);
-	const expected = Object.keys(DEFAULT_SETTINGS).filter((key) => !NOT_SHOWN.includes(key));
+	// The plugin keeps this one itself.
+	const expected = Object.keys(DEFAULT_SETTINGS).filter((key) => key !== "publishedPages");
 	assert.deepEqual(
 		expected.filter((key) => !changed.has(key)),
 		[],
@@ -70,18 +68,16 @@ test("a number that is not valid is not saved, and the tab says which one is in 
 	assert.deepEqual([plugin.settings.batchSize, batchSize.problem], [50, ""]);
 });
 
-test("a map that is not valid JSON is not saved, and the reason is shown", async () => {
-	const { plugin, setting } = await openSettings({ labelPrefixes: { type: "t-" } });
-	const prefixes = setting("Label prefixes");
-	await prefixes.control.change('{ "type": ');
-	assert.deepEqual(plugin.settings.labelPrefixes, { type: "t-" });
-	assert.match(prefixes.problem, /^This was not saved\. /);
-	await prefixes.control.change("");
-	assert.deepEqual([plugin.settings.labelPrefixes, prefixes.problem], [{}, ""]);
+test("a list has one entry for each line", async () => {
+	const { plugin, setting } = await openSettings({ labelProperties: ["tags", "type: type-"] });
+	const { control } = setting("Properties used as labels");
+	assert.equal(control.value, "tags\ntype: type-");
+	await control.change("tags\narea");
+	assert.deepEqual(plugin.settings.labelProperties, ["tags", "area"]);
 });
 
-test("a map takes texts only", () => {
-	assert.deepEqual(parseTextMap('{"a": "b"}'), { a: "b" });
-	assert.throws(() => parseTextMap('{"a": 1}'), /"a" must be a text/);
-	assert.throws(() => parseTextMap('["a"]'), /JSON object/);
+test("the page has 18 rows for a new vault", async () => {
+	await openSettings();
+	assert.equal(shown.settings.filter(({ isHeading, isShown }) => !isHeading && isShown).length, 18);
+	assert.equal(shown.settings.filter(({ isHeading }) => isHeading).length, 6);
 });

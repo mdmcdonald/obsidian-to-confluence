@@ -1,14 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { DEFAULT_SETTINGS } from "../src/settings";
-import {
-	derivePageLabels,
-	MAX_LABEL_LENGTH,
-	slugifyLabel,
-	vocabularyOf,
-	type LabelPolicy,
-} from "../src/taxonomyLabels";
+import { parsePropertyLines } from "../src/propertyLists";
+import { derivePageLabels, MAX_LABEL_LENGTH, slugifyLabel, vocabularyOf } from "../src/taxonomyLabels";
 
 // ---------------------------------------------------------------------------
 // slugifyLabel
@@ -69,71 +63,67 @@ test("a label is capped at 255 characters without a trailing hyphen", () => {
 // derivePageLabels
 // ---------------------------------------------------------------------------
 
-function derive(frontmatter: Record<string, unknown>, policy: Partial<LabelPolicy> = {}, vocabulary?: string[]) {
-	return derivePageLabels(
-		frontmatter,
-		{ ...DEFAULT_SETTINGS, mapTaxonomyToLabels: true, ...policy },
-		new Set(vocabulary),
-	);
+function derive(frontmatter: Record<string, unknown>, properties: string[], vocabulary?: string[]) {
+	return derivePageLabels(frontmatter, parsePropertyLines(properties), new Set(vocabulary));
 }
 const labelsOf = (...args: Parameters<typeof derive>) => derive(...args).labels;
 
-test("labels come from the chosen fields, tags first, each value on its own", () => {
-	const note = { type: ["Concept", "Hub"], domain: "Radar", subject: ["Machine Learning", "R&D"], tags: ["DO-178C"] };
-	assert.deepEqual(labelsOf(note), ["do-178c", "machine-learning", "r-d", "concept", "hub"]);
-	assert.deepEqual(labelsOf(note, { labelSources: { ...DEFAULT_SETTINGS.labelSources, type: false, domain: true } }), [
+test("labels come from the listed properties, each value on its own", () => {
+	const note = {
+		type: ["Concept", "Hub"],
+		area: "Radar",
+		"main topic": ["Machine Learning", "R&D"],
+		tags: ["DO-178C"],
+	};
+	assert.deepEqual(labelsOf(note, ["tags", "main topic", "type"]), [
 		"do-178c",
 		"machine-learning",
 		"r-d",
-		"radar",
+		"concept",
+		"hub",
 	]);
+	assert.deepEqual(labelsOf(note, ["area", "Type", "missing"]), ["radar"]);
+	assert.deepEqual(labelsOf(note, []), []);
 });
 
 test("a single value counts as a list of one, and an empty one as none", () => {
-	assert.deepEqual(labelsOf({ tags: "solo", subject: "Data Mesh", type: null }), ["solo", "data-mesh"]);
-	assert.deepEqual(labelsOf({ tags: ["", "&&&", null] }), []);
-	assert.deepEqual(labelsOf({}), []);
+	const properties = ["tags", "subject", "type"];
+	assert.deepEqual(labelsOf({ tags: "solo", subject: "Data Mesh", type: null }, properties), ["solo", "data-mesh"]);
+	assert.deepEqual(labelsOf({ tags: ["", "&&&", null] }, properties), []);
+	assert.deepEqual(labelsOf({}, properties), []);
 });
 
-test("type falls back to document_type", () => {
-	assert.deepEqual(labelsOf({ document_type: "Decision Record" }), ["decision-record"]);
-	assert.deepEqual(labelsOf({ document_type: "Hub Page" }, { labelPrefixes: { type: "type-" } }), ["type-hub-page"]);
+test("a value that is a link counts as its text", () => {
+	const note = { area: ["[[Signal processing]]", "[[Topics/Radar#Gain]]", "[[x|Data Mesh]]"] };
+	assert.deepEqual(labelsOf(note, ["area"]), ["signal-processing", "radar", "data-mesh"]);
 });
 
 test("equal labels appear once", () => {
-	assert.deepEqual(labelsOf({ tags: ["ai"], subject: ["AI", "Ai", "A.I."] }), ["ai", "a-i"]);
+	assert.deepEqual(labelsOf({ tags: ["ai"], subject: ["AI", "Ai", "A.I."] }, ["tags", "subject"]), ["ai", "a-i"]);
 });
 
-test("without the taxonomy mapping only tags become labels", () => {
-	const note = { tags: ["a"], subject: "b", type: "c" };
-	assert.deepEqual(labelsOf(note, { mapTaxonomyToLabels: false }), ["a"]);
-	const labelSources = { ...DEFAULT_SETTINGS.labelSources, tags: false };
-	assert.deepEqual(labelsOf(note, { mapTaxonomyToLabels: false, labelSources }), []);
+test("the text after the colon goes in front, in a form that Confluence accepts", () => {
+	const note = { tags: ["hub"], type: "hub" };
+	assert.deepEqual(labelsOf(note, ["tags", "type: type-"]), ["hub", "type-hub"]);
+	assert.deepEqual(labelsOf(note, ["tags: t_", "type: Type: "]), ["t_hub", "type-hub"]);
 });
 
-test("a prefix keeps a field's labels apart from tags, which never take one", () => {
-	const labelPrefixes = { type: "type-", tags: "tag-" };
-	assert.deepEqual(labelsOf({ tags: ["hub"], type: "hub", subject: "radar" }, { labelPrefixes }), [
-		"hub",
-		"radar",
-		"type-hub",
-	]);
+test("a line about the notes that name this one gives no labels", () => {
+	assert.deepEqual(labelsOf({ parent: "Radar" }, ["<parent"]), []);
 });
 
-test("terms outside the vocabulary are dropped and reported", () => {
-	assert.deepEqual(derive({ tags: ["radar", "ad hoc", "hub"] }, {}, ["radar", "hub"]), {
-		labels: ["radar", "hub"],
+test("tags outside the vocabulary are dropped and reported, and other values are not checked", () => {
+	const note = { tags: ["radar", "ad hoc", "hub"], type: "Report", status: "ad hoc" };
+	assert.deepEqual(derive(note, ["tags", "type"], ["radar", "hub"]), {
+		labels: ["radar", "hub", "report"],
 		dropped: ["ad-hoc"],
 	});
+	assert.deepEqual(derive(note, ["tags", "status"], ["radar", "hub"]).dropped, [], "it is a label after all");
 });
 
-test("the vocabulary can list a term with or without its prefix", () => {
-	const policy = { labelPrefixes: { type: "type-" } };
-	assert.deepEqual(labelsOf({ type: "hub" }, policy, ["hub"]), ["type-hub"]);
-	assert.deepEqual(labelsOf({ type: "hub" }, policy, ["type-hub"]), ["type-hub"]);
-	assert.deepEqual(derive({ type: "other" }, policy, ["hub"]).dropped, ["type-other"]);
-	// A tag has no prefix to leave out.
-	assert.deepEqual(derive({ tags: ["type-hub"] }, policy, ["hub"]).dropped, ["type-hub"]);
+test("the vocabulary can list a tag with or without the text in front", () => {
+	assert.deepEqual(labelsOf({ tags: ["hub", "x"] }, ["tags: t-"], ["hub"]), ["t-hub"]);
+	assert.deepEqual(labelsOf({ tags: ["hub", "x"] }, ["tags: t-"], ["t-hub"]), ["t-hub"]);
 });
 
 // ---------------------------------------------------------------------------

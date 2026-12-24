@@ -10,10 +10,10 @@ import type { ObsidianPluginSettings } from "./settings";
  * Raise this when a change to the plugin alters the pages it writes, so that
  * notes which have not changed are published again.
  *
- * v4: titles, links and the metadata panel follow stricter rules, and the hash
- * no longer covers what publishing itself writes into a note.
+ * v5: any property can be a link, only ids and terms are made readable, and an
+ * `adf` code block is shown as code.
  */
-const PUBLISH_HASH_SCHEMA_VERSION = "dc-storage-v4";
+const PUBLISH_HASH_SCHEMA_VERSION = "dc-storage-v5";
 
 /** Settings that change a page without changing its note or its links. */
 const RENDER_SETTINGS = [

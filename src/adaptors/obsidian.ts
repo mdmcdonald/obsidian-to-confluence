@@ -17,7 +17,7 @@ import { makeDiagnostic, type Diagnostic } from "../diagnostics";
 import { librarySettings } from "../librarySettings";
 import { LinkResolver, type VaultLinks } from "../linkResolver";
 import { isImage, type ReportLink } from "../linkSyntax";
-import { Relationships } from "../metadataPanel";
+import { MetadataPanels } from "../metadataPanel";
 import { preprocessMarkdown } from "../obsidianPreprocess";
 import { completePage, NoteNotConverted } from "../parsedPage";
 import { baseName, commonFolderOf, isPathInFolder, parentOf } from "../paths";
@@ -31,6 +31,7 @@ import {
 	type PublishScope,
 	type PublishStatus,
 } from "../publishFilter";
+import { parsePropertyLines } from "../propertyLists";
 import { publishHash } from "../publishHash";
 import { PublishIndex, type NoteSource } from "../publishIndex";
 import { encodeBlock, METADATA_LANGUAGE } from "../sentinels";
@@ -82,7 +83,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 	private labelAllowlist: Set<string> = new Set();
 	/** Titles, folders and link targets of the whole publish set, once computePublishContext has run. */
 	index = new PublishIndex([], DEFAULT_SETTINGS);
-	private relationships = new Relationships(this.index);
+	private panels = new MetadataPanels(this.index, []);
 	/** Problems with the run as a whole, or that the publisher found. */
 	private runDiagnostics: Diagnostic[] = [];
 	/** The latest rendering of each page in this run. */
@@ -216,7 +217,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 			this.labelAllowlist = vocabularyOf(parseYaml(await this.readSettingsFile(path)));
 			if (this.labelAllowlist.size === 0) throw new Error("it lists no terms. Write them as a YAML list");
 		} catch (e) {
-			this.recordDiagnostic(makeDiagnostic("setting-unusable", "(settings)", `Label vocabulary ${path}`, errorText(e)));
+			this.recordDiagnostic(makeDiagnostic("setting-unusable", "(settings)", `Tag vocabulary ${path}`, errorText(e)));
 		}
 	}
 
@@ -305,10 +306,8 @@ export default class ObsidianAdaptor implements NoteLoader {
 		if (this.settings.publishRootLanding && paths.length > 0 && !this.index.structure.rootLandingFile) {
 			this.recordDiagnostic(makeDiagnostic("root-landing-refused", "(publish root)", this.whyNoRootLanding(paths)));
 		}
-		this.relationships = new Relationships(this.index);
-		for (const { path, frontmatter } of notes) {
-			this.relationships.addNote(path, frontmatter, this.linksOn(path));
-		}
+		this.panels = new MetadataPanels(this.index, parsePropertyLines(this.settings.panelProperties));
+		for (const { path, frontmatter } of notes) this.panels.addNote(path, frontmatter, this.linksOn(path));
 		return paths;
 	}
 
@@ -511,15 +510,17 @@ export default class ObsidianAdaptor implements NoteLoader {
 		let contents = this.settings.removeRepeatedHeading ? removeRepeatedHeading(body, plainTitle) : body;
 		contents = preprocessMarkdown(contents, links, report);
 
-		if (this.settings.showMetadataPanel) {
-			const fields = this.relationships.panelFor(path, frontmatter, links, report);
-			if (fields.length > 0) contents = `${encodeBlock(METADATA_LANGUAGE, fields)}\n\n${contents}`;
-		}
+		const fields = this.panels.panelFor(path, frontmatter, links, report);
+		if (fields.length > 0) contents = `${encodeBlock(METADATA_LANGUAGE, fields)}\n\n${contents}`;
 		// The library removes a frontmatter block, and would take a horizontal rule
 		// at the start of the text for one. Give it an empty block to remove.
 		if (/^\s*---\n/.test(contents)) contents = `---\n\n---\n${contents}`;
 
-		const { labels, dropped } = derivePageLabels(frontmatter, this.settings, this.labelAllowlist);
+		const { labels, dropped } = derivePageLabels(
+			frontmatter,
+			parsePropertyLines(this.settings.labelProperties),
+			this.labelAllowlist,
+		);
 		const page: RenderedPage = {
 			// The library publishes whatever is in `tags` as labels.
 			file: this.markdownFile(path, contents, { ...frontmatter, tags: labels }),

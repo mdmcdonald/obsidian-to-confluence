@@ -77,6 +77,12 @@ export function parseWikilink(inner: string): ParsedWikilink {
 	};
 }
 
+/** Read the value of a property that is one wikilink and nothing else. */
+export function wikilinkValue(value: string): ParsedWikilink | undefined {
+	const inner = /^\[\[([^[\]]+)\]\]$/.exec(value)?.[1];
+	return inner === undefined ? undefined : parseWikilink(inner);
+}
+
 // -- Headings ---------------------------------------------------------------
 
 /** The form of a heading in an address on GitHub, which Markdown editors also write. */

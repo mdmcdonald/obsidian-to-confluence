@@ -179,7 +179,8 @@ export class PublishIndex {
 			const stem = basename.toLowerCase();
 			this.pathsByStem.set(stem, [...(this.pathsByStem.get(stem) ?? []), path]);
 			const id = frontmatter?.id == null ? "" : stripQuotes(String(frontmatter.id));
-			if (id) this.pathById.set(id, path);
+			// An id that several notes have names none of them.
+			if (id) this.pathById.set(id, this.pathById.has(id) ? "" : path);
 		}
 	}
 
@@ -198,9 +199,9 @@ export class PublishIndex {
 		return this.pathsByStem.get(stem.toLowerCase()) ?? [];
 	}
 
-	/** The page of the published note whose frontmatter `id` is this graph id. */
-	titleOfId(id: string): string | undefined {
-		return this.titles.get(this.pathById.get(id) ?? "");
+	/** The one published note whose frontmatter `id` this is. */
+	pathOfId(id: string): string | undefined {
+		return this.pathById.get(id) || undefined;
 	}
 
 	folderTitles(): FolderTitle[] {

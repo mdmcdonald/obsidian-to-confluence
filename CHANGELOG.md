@@ -34,6 +34,19 @@
   than the title, whatever the case, an emoji in front, or a colon or dash between words. A
   heading with an identifier that the title does not have stays. The choice "Always" is gone,
   because it also removed other headings.
+* The metadata panel is a list of properties now, "Properties in the metadata panel". It can show any
+  property, under any name, and list the notes that name this one in a property of theirs. It starts
+  with the properties that the panel had. If "Metadata panel" was off, the list is empty.
+* Every property in the panel can be a link: a `[[wikilink]]`, a web address, or the file name or
+  `id` of another published note. Before, only the relationships were, so `subject` links to the
+  page on that subject now, if there is one.
+* The panel only removes hyphens from ids such as `topic:machine-learning` and from terms such as
+  `in-progress`. Before, `REQ-012` was shown as "REQ 012".
+* "Taxonomy terms as labels", "Properties used as labels" and "Label prefixes" are one list now, with
+  any properties. Your choices are carried over.
+* The vocabulary file limits the labels from `tags` only. Before, a vocabulary without the types of
+  notes removed all labels made from `type` without a word. If you see labels that you do not want,
+  take their property out of "Properties used as labels".
 * A new vault takes titles from the `title` property, or else the first heading or the file name,
   and leaves out a first heading that repeats the title. A vault that has used the plugin keeps
   what it has.

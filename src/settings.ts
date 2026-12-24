@@ -3,7 +3,7 @@ import type { LatexRendering } from "./AdfToStorageFormat";
 import { vaultPath } from "./paths";
 import type { DeletedNoteAction } from "./publishResults";
 import { migrateRecords, type PublishRecord } from "./publishState";
-import type { LabelSources } from "./taxonomyLabels";
+import { DEFAULT_PANEL_PROPERTIES } from "./propertyLists";
 import type { TitleSource } from "./titleResolution";
 
 export interface ObsidianPluginSettings {
@@ -15,10 +15,10 @@ export interface ObsidianPluginSettings {
 	folderToPublish: string;
 	batchSize: number;
 	debugLogging: boolean;
-	/** Emit a Page Properties panel from each note's frontmatter. */
-	showMetadataPanel: boolean;
-	/** Project taxonomy frontmatter (subject, type) onto Confluence labels. */
-	mapTaxonomyToLabels: boolean;
+	/** The properties in the panel at the top of each page (see propertyLists.ts). Without any, there is no panel. */
+	panelProperties: string[];
+	/** The properties whose values become labels, in the same form. */
+	labelProperties: string[];
 	/** What to do with a Confluence page whose source note was deleted/unpublished. */
 	onDeletedNote: DeletedNoteAction;
 	/**
@@ -43,12 +43,8 @@ export interface ObsidianPluginSettings {
 	excludeListFile: string;
 	/** Attach the files that a note links to. Without this, only the text of such a link is shown. */
 	attachLinkedFiles: boolean;
-	/** Which frontmatter fields feed the Confluence label set. */
-	labelSources: LabelSources;
-	/** Vault-relative YAML vocabulary; labels outside it are dropped. */
+	/** Vault-relative YAML vocabulary; tags outside it do not become labels. */
 	labelAllowlistFile: string;
-	/** Per-source label prefixes, e.g. { type: "type-" }. */
-	labelPrefixes: Record<string, string>;
 	/** Publish the root folder's landing file into the configured parent page. */
 	publishRootLanding: boolean;
 	/** LaTeX rendering strategy (Appfire macros, or a readable code fallback). */
@@ -67,8 +63,8 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	folderToPublish: "",
 	batchSize: 20,
 	debugLogging: false,
-	showMetadataPanel: true,
-	mapTaxonomyToLabels: false,
+	panelProperties: [...DEFAULT_PANEL_PROPERTIES],
+	labelProperties: ["tags"],
 	onDeletedNote: "off",
 	maxDeletePerPublish: 25,
 	publishedPages: {},
@@ -77,9 +73,7 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	excludeGlobs: [],
 	excludeListFile: "",
 	attachLinkedFiles: false,
-	labelSources: { tags: true, subject: true, type: true, domain: false, status: false, lifecycle_phase: false },
 	labelAllowlistFile: "",
-	labelPrefixes: {},
 	publishRootLanding: false,
 	latexRendering: "appfire",
 };
@@ -110,7 +104,25 @@ function carriedOver(stored: StoredSettings): Partial<ObsidianPluginSettings> {
 	if (stored.consumeFirstHeading != null) carried.removeRepeatedHeading = stored.consumeFirstHeading !== "never";
 	// "base-url" linked to the files somewhere else, so they were not meant to be uploaded.
 	if (stored.assetLinkMode === "attach") carried.attachLinkedFiles = true;
+	if (stored.showMetadataPanel === false) carried.panelProperties = [];
+	if (stored.labelSources != null || stored.mapTaxonomyToLabels != null) carried.labelProperties = labelLines(stored);
 	return carried;
+}
+
+/** The labels were a switch for each of these, one switch for all but the tags, and a JSON map with prefixes. */
+function labelLines({ labelSources, mapTaxonomyToLabels, labelPrefixes }: StoredSettings): string[] {
+	const isOn: Record<string, unknown> = { tags: true, subject: true, type: true, ...(labelSources as object) };
+	const prefixes: Record<string, unknown> = { ...(labelPrefixes as object) };
+	const lines = isOn.tags ? ["tags"] : [];
+	if (mapTaxonomyToLabels !== true) return lines;
+	for (const field of ["subject", "type", "domain", "status", "lifecycle_phase"]) {
+		if (!isOn[field]) continue;
+		const prefix = prefixes[field] ? `: ${prefixes[field]}` : "";
+		lines.push(`${field}${prefix}`);
+		// It stood in for a type that a note did not have.
+		if (field === "type") lines.push(`document_type${prefix}`);
+	}
+	return lines;
 }
 
 /** Whether a stored setting still exists, and has a value. An earlier version stored null for "not set". */
@@ -129,7 +141,6 @@ export function settingsFrom(stored: StoredSettings | null | undefined): Obsidia
 		...carriedOver(stored ?? {}),
 		...Object.fromEntries(Object.entries(stored ?? {}).filter(isCurrent)),
 	};
-	settings.labelSources = { ...DEFAULT_SETTINGS.labelSources, ...settings.labelSources };
 	settings.publishedPages = migrateRecords(settings.publishedPages, settings.confluenceParentId.trim());
 
 	// Without folder pages it had no effect, and must not start to replace the parent page.
@@ -157,17 +168,4 @@ export function runSettings(settings: ObsidianPluginSettings): ObsidianPluginSet
 	run.excludeListFile = vaultPath(run.excludeListFile);
 	run.labelAllowlistFile = vaultPath(run.labelAllowlistFile);
 	return run;
-}
-
-/** Read a setting that is typed as JSON and maps texts to texts. Throws when it is anything else. */
-export function parseTextMap(json: string): Record<string, string> {
-	if (json.trim() === "") return {};
-	const map: unknown = JSON.parse(json);
-	if (typeof map !== "object" || map === null || Array.isArray(map)) {
-		throw new Error('It must be a JSON object, such as {"name": "text"}.');
-	}
-	for (const [key, value] of Object.entries(map)) {
-		if (typeof value !== "string") throw new Error(`The value of "${key}" must be a text in quotation marks.`);
-	}
-	return map as Record<string, string>;
 }
