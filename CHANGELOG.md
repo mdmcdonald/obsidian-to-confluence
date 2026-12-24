@@ -210,6 +210,7 @@
 * Root landing page: fill an empty parent page that someone else made. Do not overwrite
   a parent page that someone has edited since the last publish. Say so when there is no
   landing note where the page tree starts.
+* A mention such as `[Ann](mention:key)` works on the parent page too. It was a dead link there.
 * Report files that could not be attached and pages that could not be moved, and try them
   again on the next publish. Do the same for the page of a folder.
 * Leave a page where it is when its note has `connie-dont-change-parent-page: true`, unless
