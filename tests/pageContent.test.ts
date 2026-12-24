@@ -29,7 +29,7 @@ test("a folder with two landing notes is reported after a publish", async () => 
 test("a note saved on Windows gets its title from its heading, and loses the heading once", async () => {
 	const h = await startPlugin(
 		{ "Docs/a.md": "# Radar basics\r\n\r\nText\r\n", "Docs/b.md": "B" },
-		{ titleSource: "first-heading", consumeFirstHeading: "when-matching" },
+		{ titleSource: "first-heading" },
 	);
 	await h.publish();
 	assert.equal(h.dc.page("Radar basics").body, "<p>Text</p>");
@@ -49,7 +49,7 @@ test("maths follows the LaTeX setting", async () => {
 test("a heading that repeats the title goes, though the title had to be made unique", async () => {
 	const h = await startPlugin(
 		{ "Docs/x/a.md": "# Overview\n\nOne", "Docs/y/b.md": "# Overview\n\nTwo" },
-		{ titleSource: "first-heading", consumeFirstHeading: "when-matching" },
+		{ titleSource: "first-heading" },
 	);
 	const results = await h.publish();
 	for (const { renamedTitle } of results.renamedFiles) assert.doesNotMatch(h.dc.page(renamedTitle).body, /<h1>/);

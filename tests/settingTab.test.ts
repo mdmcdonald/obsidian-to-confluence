@@ -43,6 +43,21 @@ test("every choice has the stored value among its options", async () => {
 	}
 });
 
+test("the limit on removed pages is shown only while pages go to the trash", async () => {
+	const { setting } = await openSettings();
+	const limit = setting("Max pages to remove per publish");
+	assert.equal(limit.isShown, false);
+	for (const [action, isShown] of [
+		["trash", true],
+		["report", false],
+	]) {
+		await setting("When a note is deleted").control.change(action);
+		assert.equal(limit.isShown, isShown, String(action));
+	}
+	const opened = await openSettings({ onDeletedNote: "trash" });
+	assert.equal(opened.setting("Max pages to remove per publish").isShown, true);
+});
+
 test("a number that is not valid is not saved, and the tab says which one is in force", async () => {
 	const { plugin, setting } = await openSettings();
 	const batchSize = setting("Batch size");

@@ -4,8 +4,7 @@
  * The Confluence page title IS the navigation label a reader clicks, so it must
  * come from the author's frontmatter wherever one exists rather than from the
  * filename. This module owns the precedence chain, the normalisation applied to
- * a raw title, and the optional consumption of the body's first heading (so the
- * page doesn't repeat its own title).
+ * a raw title, and the removal of a first heading that repeats the title.
  *
  * Pure (no Obsidian, no library) so it can be unit-tested.
  */
@@ -17,9 +16,6 @@ import { stripQuotes } from "./text";
 
 /** Where a page's title comes from, before `connie-title` overrides. */
 export type TitleSource = "frontmatter" | "first-heading" | "filename";
-
-/** Whether the body's first `# heading` is removed after it became the title. */
-export type ConsumeFirstHeading = "never" | "when-matching" | "always";
 
 /**
  * What Confluence tells titles in a space apart by. "Radar" and "radar" cannot both
@@ -142,42 +138,31 @@ export function resolveTitle(
 	return finish(collapseWhitespace(basename) || basename, "filename");
 }
 
-// A corpus identifier prefix an author repeats in the H1 but that the final
-// title may render differently (or omit): "L3-01-01:", "DO-178C-01", "L2-06".
-const IDENTIFIER_PREFIX_RE = /^[A-Z]{1,3}\d?[A-Z]?-\d{2}(-\d{2})?:?\s*/;
-// A disambiguating qualifier the author added to one of the two, such as "(Radar)".
-const TRAILING_QUALIFIER_RE = /\s*\([^()]*\)\s*$/;
+/** A remark that the author put behind a title, such as "(draft)". */
+const REMARK_RE = /\([^()]*\)$/;
 
 /**
- * Fold a title / heading down to the text they must share for the heading to be
- * considered a restatement of the title: leading emoji, a repeated identifier
- * prefix, a trailing parenthetical qualifier and case are all ignored.
+ * What a title and a heading that repeats it share: not their case, an emoji in front, or
+ * a colon or dash between words. A file name cannot have a colon, so authors leave it out.
  */
-export function normaliseForHeadingMatch(value: string): string {
-	return stripLeadingSymbols(value)
-		.replace(IDENTIFIER_PREFIX_RE, "")
-		.replace(TRAILING_QUALIFIER_RE, "")
-		.replace(/\s+/g, " ")
-		.trim()
+function sharedText(value: string): string {
+	return collapseWhitespace(stripLeadingSymbols(value))
+		.replace(/ ?[:–—-] /g, " ")
 		.toLowerCase();
 }
 
 /**
- * Remove the body's first ATX heading (and one blank line after it) when the
- * mode calls for it, so a page whose title already says "Radar architecture"
- * doesn't open by repeating it. `title` is the page's title before anything was
- * added to make it unique, because that is what the author's heading repeats.
+ * Remove a note's first heading, and one blank line after it, when it says nothing that
+ * the page's title does not say. Confluence shows the title above the text.
+ *
+ * @param title the title before anything was added to make it unique, because that is
+ *   what the author's heading repeats.
  */
-export function consumeFirstHeading(body: string, title: string, mode: ConsumeFirstHeading): string {
-	if (mode === "never") return body;
-
+export function removeRepeatedHeading(body: string, title: string): string {
 	const heading = readFirstHeading(body);
-	if (!heading) return body;
-
-	if (mode === "when-matching") {
-		const shared = normaliseForHeadingMatch(heading.text);
-		if (!shared || shared !== normaliseForHeadingMatch(title)) return body;
-	}
+	const text = sharedText(heading?.text ?? "");
+	if (!heading || text === "") return body;
+	if (![title, title.replace(REMARK_RE, "")].some((candidate) => sharedText(candidate) === text)) return body;
 
 	const lines = body.split("\n");
 	const blankAfter = lines[heading.line + 1]?.trim() === "";

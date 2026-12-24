@@ -27,10 +27,10 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.containerEl.empty();
 		this.showConnection();
 		this.showPublishSet();
-		this.showTitlesAndFolders();
+		this.showTitles();
 		this.showPageContent();
 		this.showLabels();
-		this.showSpeedAndErrors();
+		this.showPublishing();
 	}
 
 	// -- Sections -------------------------------------------------------------
@@ -91,38 +91,40 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 			"excludeListFile",
 			"Exclusion list file",
 			"A file in the vault with more exclusion patterns. A .yaml or .yml file has them in a list called exclude. Any other file has one per line, with # for comments. If the file is missing or cannot be read, nothing is published.",
-			"Governance/confluence-exclusions.yaml",
+			"Settings/not-published.yaml",
 		);
 		this.addChoice(
 			"onDeletedNote",
 			"When a note is deleted",
 			'With "Publish All", what to do with a page whose note was deleted, excluded by a pattern, or set to connie-publish: false. A note that is only outside "Folder to publish" keeps its page. The plugin does not check who created a page, so before you choose trash, make sure no note has the connie-page-id of a page you want to keep. The page of a renamed or empty folder that has no landing note is not tracked: remove it in Confluence.',
 			{ off: "Do nothing (default)", report: "List the page in the results", trash: "Move the page to the trash" },
+			() => showLimit(),
 		);
-		this.addNumber(
+		const limit = this.addNumber(
 			"maxDeletePerPublish",
 			"Max pages to remove per publish",
 			'If one publish would trash more pages than this, it trashes none and lists them instead. This protects you from a mistake in "Folder to publish". 0 means no limit.',
 		);
+		const showLimit = () => limit.settingEl.toggle(this.plugin.settings.onDeletedNote === "trash");
+		showLimit();
 	}
 
-	private showTitlesAndFolders(): void {
-		this.addHeading("Titles and folders");
+	private showTitles(): void {
+		this.addHeading("Titles and first page");
 		this.addChoice(
 			"titleSource",
 			"Page title source",
 			"Where a page's title comes from. A connie-title in the note's properties always wins.",
 			{
-				filename: "File name (default)",
+				frontmatter: "Title property, or else the first heading or the file name (default)",
 				"first-heading": "First heading, or else the file name",
-				frontmatter: "Title property, or else the first heading or the file name",
+				filename: "File name",
 			},
 		);
-		this.addChoice(
-			"consumeFirstHeading",
-			"Remove the first heading",
-			"Confluence shows the title above the text, so a note that starts with its own title shows it twice. The comparison ignores case, emoji, an identifier in front, and a remark in brackets at the end.",
-			{ never: "Never (default)", "when-matching": "When it is the same as the title", always: "Always" },
+		this.addToggle(
+			"removeRepeatedHeading",
+			"Remove a first heading that repeats the title",
+			"Confluence shows the title above the text, so a note that starts with its own title would show it twice. A heading that says more than the title stays.",
 		);
 		this.addToggle(
 			"publishRootLanding",
@@ -176,7 +178,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 			"labelAllowlistFile",
 			"Label vocabulary file",
 			'A YAML file in the vault that lists the allowed terms, in one list or several. Other terms do not become labels, and "Check Confluence links and titles" lists them. Leave empty to allow every term.',
-			"Governance/tag-vocabulary.yaml",
+			"Settings/tags.yaml",
 		);
 		this.addJsonMap(
 			"labelPrefixes",
@@ -186,8 +188,8 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		);
 	}
 
-	private showSpeedAndErrors(): void {
-		this.addHeading("Speed and errors");
+	private showPublishing(): void {
+		this.addHeading("Publishing");
 		this.addNumber("batchSize", "Batch size", "How many notes to publish at the same time.", 1, 100);
 		this.addToggle(
 			"debugLogging",
@@ -253,10 +255,10 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 	}
 
 	/** A whole number. One that is not valid is not saved, and the reason is shown. */
-	private addNumber(key: KeysOf<number>, name: string, description: string, min = 0, max = Infinity): void {
+	private addNumber(key: KeysOf<number>, name: string, description: string, min = 0, max = Infinity): Setting {
 		const setting = this.addSetting(name, `${description} Default ${DEFAULT_SETTINGS[key]}.`);
 		const showError = errorLine(setting);
-		setting.addText((text) =>
+		return setting.addText((text) =>
 			text.setValue(String(this.plugin.settings[key])).onChange(async (value) => {
 				const number = /^\s*\d+\s*$/.test(value) ? Number(value) : NaN;
 				if (number >= min && number <= max) {

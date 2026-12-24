@@ -136,8 +136,10 @@ The plugin never overwrites these pages. It reports the note instead:
 - The plugin does not keep track of the page of a folder without a landing note. When you rename
   or empty such a folder, delete its old page in Confluence yourself. Before you choose another
   parent page in the same space, move the old pages below it.
-- Titles come from the file name, the first heading or the `title` property (**Page title
+- Titles come from the `title` property, the first heading or the file name (**Page title
   source**). The page of a folder with a landing note has the title of that note.
+- Confluence shows the title above the text, so a first heading that only repeats it is left out
+  (**Remove a first heading that repeats the title**). A heading that says more stays.
 - Titles are unique in a Confluence space. Notes that share one get a short code, and folders
   that share one get the name of their parent folder in front.
 - **Publish the root landing note into the parent page** writes the landing note of the folder

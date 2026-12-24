@@ -37,7 +37,7 @@ import { encodeBlock, METADATA_LANGUAGE } from "../sentinels";
 import { DEFAULT_SETTINGS, type ObsidianPluginSettings } from "../settings";
 import { derivePageLabels, vocabularyOf } from "../taxonomyLabels";
 import { errorText, excerpt, noteBody } from "../text";
-import { consumeFirstHeading } from "../titleResolution";
+import { removeRepeatedHeading } from "../titleResolution";
 
 type Frontmatter = Readonly<Record<string, unknown>>;
 
@@ -507,12 +507,8 @@ export default class ObsidianAdaptor implements NoteLoader {
 		const report: ReportLink = (kind, target, detail) =>
 			void diagnostics.push(makeDiagnostic(kind, path, target, detail));
 
-		// Drop the note's own first heading when it only repeats the page title (F1).
-		let contents = consumeFirstHeading(
-			noteBody(await this.vault.cachedRead(file)),
-			plainTitle,
-			this.settings.consumeFirstHeading,
-		);
+		const body = noteBody(await this.vault.cachedRead(file));
+		let contents = this.settings.removeRepeatedHeading ? removeRepeatedHeading(body, plainTitle) : body;
 		contents = preprocessMarkdown(contents, links, report);
 
 		if (this.settings.showMetadataPanel) {

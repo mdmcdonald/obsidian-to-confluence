@@ -334,3 +334,12 @@ test("a pinned landing page stays where it is when its note cannot be converted"
 	await h.publish();
 	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "z", "Sub", "a"]);
 });
+
+test("the results of a publish do not keep the text of its pages", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
+	const { filesUploadResult } = await h.publish();
+	assert.deepEqual(
+		filesUploadResult.map(({ adfFile }) => adfFile.contents.content),
+		[[], []],
+	);
+});

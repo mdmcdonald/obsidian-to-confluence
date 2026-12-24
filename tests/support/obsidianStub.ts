@@ -86,7 +86,9 @@ export class Setting {
 	control = new Control();
 	/** The text on the line below the description. */
 	problem = "";
-	settingEl = { style: {} };
+	isHeading = false;
+	isShown = true;
+	settingEl = { style: {}, toggle: (show: boolean) => void (this.isShown = show) };
 	descEl = { createDiv: () => ({ style: {}, setText: (text: string) => void (this.problem = text) }) };
 	constructor() {
 		shown.settings.push(this);
@@ -96,7 +98,10 @@ export class Setting {
 		return this;
 	}
 	setDesc = () => this;
-	setHeading = () => this;
+	setHeading(): this {
+		this.isHeading = true;
+		return this;
+	}
 	private add = (configure: (control: Control) => unknown): this => {
 		configure(this.control);
 		return this;

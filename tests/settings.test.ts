@@ -19,13 +19,29 @@ test("stored settings win, and what is missing or null takes the default", () =>
 	assert.deepEqual(settings.labelSources, { ...DEFAULT_SETTINGS.labelSources, domain: true, tags: false });
 });
 
-test('the old "First header page name" switch becomes the title source, and still removes the heading', () => {
-	const { titleSource, consumeFirstHeading } = settingsFrom({ firstHeadingPageTitle: true });
-	assert.deepEqual([titleSource, consumeFirstHeading], ["first-heading", "when-matching"]);
+/** What becomes of stored settings that are about titles. */
+function titlesFrom(stored: object) {
+	const { titleSource, removeRepeatedHeading } = settingsFrom({ ...stored });
+	return [titleSource, removeRepeatedHeading];
+}
 
-	const chosen = settingsFrom({ firstHeadingPageTitle: true, titleSource: "frontmatter" });
-	assert.deepEqual([chosen.titleSource, chosen.consumeFirstHeading], ["frontmatter", "never"]);
-	assert.equal(settingsFrom({ firstHeadingPageTitle: false }).titleSource, "filename");
+test('the old "First header page name" switch becomes the title source, and still removes the heading', () => {
+	const old = { firstHeadingPageTitle: true };
+	assert.deepEqual(titlesFrom(old), ["first-heading", true]);
+	const besideDefaults = { ...old, titleSource: "filename", consumeFirstHeading: "never" };
+	assert.deepEqual(titlesFrom(besideDefaults), ["first-heading", true]);
+	const besideChoice = { ...old, titleSource: "frontmatter", consumeFirstHeading: "never" };
+	assert.deepEqual(titlesFrom(besideChoice), ["frontmatter", false]);
+	assert.deepEqual(titlesFrom({ firstHeadingPageTitle: false }), ["filename", false]);
+});
+
+test("the choice for the first heading becomes on or off", () => {
+	const removes = (stored: object) => titlesFrom(stored)[1];
+	assert.deepEqual(
+		["never", "when-matching", "always", null].map((consumeFirstHeading) => removes({ consumeFirstHeading })),
+		[false, true, true, true],
+	);
+	assert.equal(removes({ consumeFirstHeading: "always", removeRepeatedHeading: false }), false, "the present one wins");
 });
 
 test("files that were attached still are, and files that are kept elsewhere are not", () => {
@@ -43,9 +59,11 @@ test("a root landing note that had no effect, because folders had no pages, does
 	assert.equal(settingsFrom({ ...stored, preserveFolderStructure: true }).publishRootLanding, true);
 });
 
-test("the unsupported archive action becomes a report", () => {
-	assert.equal(settingsFrom({ onDeletedNote: "archive" }).onDeletedNote, "report");
-	assert.equal(settingsFrom({ onDeletedNote: "trash" }).onDeletedNote, "trash");
+test("a choice that does not exist any more takes the default", () => {
+	const gone = { onDeletedNote: "archive", titleSource: "path", latexRendering: "katex" };
+	assert.deepEqual(settingsFrom(gone), DEFAULT_SETTINGS);
+	const chosen = { onDeletedNote: "trash", titleSource: "filename", latexRendering: "fallback" } as const;
+	assert.deepEqual(settingsFrom(chosen), { ...DEFAULT_SETTINGS, ...chosen });
 });
 
 test("only known settings are kept, so the name and password of an earlier version are not", () => {

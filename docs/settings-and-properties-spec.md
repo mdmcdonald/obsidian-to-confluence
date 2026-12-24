@@ -79,7 +79,7 @@ Obsidian stores every setting, also the ones nobody changed. So a vault that has
 | `assetLinkMode` | `attachLinkedFiles`: on for `attach`, off for the other two |
 | `labelSources`, `mapTaxonomyToLabels`, `labelPrefixes` | `labelProperties`, one line for each property that became labels, with its prefix. `type` gives two lines, because `document_type` stood in for it |
 | `publishRootLanding: true` with `preserveFolderStructure: false` | off. It had no effect without folder pages, and must not start to replace the parent page |
-| `firstHeadingPageTitle: true`, from before "Page title source" | `titleSource: "first-heading"` and `removeRepeatedHeading` on, as before |
+| `firstHeadingPageTitle`, from before "Page title source" | On: `titleSource: "first-heading"` and `removeRepeatedHeading` on, as before. Off: `titleSource: "filename"` and `removeRepeatedHeading` off, as before |
 | A choice that no longer exists, such as `archive` for deleted notes | the default |
 | Anything else that is not in 2.1 | dropped |
 
@@ -203,6 +203,7 @@ It reads properties with a real YAML parser. Diagrams are left as code, because 
 Every page is written once more, because what decides whether a note has changed is different now. In the main corpus, with the settings that it is meant to be published with, the pages themselves change only where:
 
 - a heading says more than the title, and now stays;
+- a heading repeats a title that has two remarks in brackets, and now goes;
 - a value was made readable that should not have been, such as a code with a hyphen in it;
 - a label from a property other than `tags` was left out because the vocabulary does not list it;
 - a file is linked whose extension was not in the list, and is now attached.

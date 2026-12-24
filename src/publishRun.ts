@@ -347,6 +347,8 @@ export class PublishRun {
 		this.published.add(path);
 		this.results.filesUploadResult.push(successfulUploadResult);
 		const isComplete = this.reportDiagrams(path, adfFile.contents) && !publisher.incomplete.has(path);
+		// The results are kept until the end, and the converted pages of a large vault take hundreds of megabytes.
+		adfFile.contents = { ...adfFile.contents, content: [] };
 		recordPublished(store.records, path, {
 			pageId,
 			server: settings.confluenceBaseUrl,

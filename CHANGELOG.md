@@ -30,8 +30,18 @@
   * The report of the check is `_confluence-check.md`.
 * The page of a folder always has the title of its landing note, if it has one. Before, that was a
   choice, and the default was the name of the folder.
+* "Remove the first heading" is a switch now. It removes the heading only when that says no more
+  than the title, whatever the case, an emoji in front, or a colon or dash between words. A
+  heading with an identifier that the title does not have stays. The choice "Always" is gone,
+  because it also removed other headings.
+* A new vault takes titles from the `title` property, or else the first heading or the file name,
+  and leaves out a first heading that repeats the title. A vault that has used the plugin keeps
+  what it has.
+* The settings are in six groups, and "Max pages to remove per publish" is only shown when pages of
+  deleted notes go to the trash.
 * The buttons "Clear cache" and "Reset publish cache" are commands now: "Clear the cache of Mermaid
   diagrams" and "Forget what has been published to Confluence".
+* A publish of thousands of notes needs hundreds of megabytes less memory.
 * Show an `adf` code block, which put Confluence Cloud's page format into a page, as code.
 * Leave Atlassian's client for feature flags out of the plugin. It was never set up and never
   connected to anything, but the file held the addresses of Atlassian's services.
