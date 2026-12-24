@@ -60,6 +60,11 @@ export function commonPathOf(paths: string[]): string {
 	return first.slice(0, len).join("/");
 }
 
+/** The deepest folder that holds all of these notes. "" is the vault. */
+export function commonFolderOf(paths: string[]): string {
+	return commonPathOf(paths.map((path) => splitPath(path).slice(0, -1).join("/")));
+}
+
 /** Path of `full` relative to directory `base` (both segment-aligned). */
 export function relativeTo(base: string, full: string): string {
 	const b = splitPath(base);
@@ -578,6 +583,11 @@ const FOLDER_PAGE_PREFIX = "__folder__/";
 /** Whether this is the made-up path of a folder page that no note stands behind. */
 export function isFolderPagePath(path: string): boolean {
 	return path.startsWith(FOLDER_PAGE_PREFIX);
+}
+
+/** The path of a note, or the name of a folder page, for a message to the author. */
+export function readablePath(path: string): string {
+	return isFolderPagePath(path) ? `(folder "${path.slice(FOLDER_PAGE_PREFIX.length)}")` : path;
 }
 
 function makeFolderFile(title: string, ctx: Pick<BuildTreeContext, "folderFileAdf">): Any {

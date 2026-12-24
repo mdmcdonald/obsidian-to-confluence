@@ -327,8 +327,8 @@ The file and function names above are those of September 2026. `AGENTS.md` descr
 - **Ground rule 4.** The schema version is in `src/publishHash.ts` and is now `dc-storage-v4`.
 - **F1.** Notes that share a title each get a suffix, also when the title comes from `connie-title`. A changed title is not written into the first heading.
 - **F2.** A folder title that clashes is preceded by the title its parent folder would like, not by the parent's final one, so that one clash does not spread to every folder below.
-- **F3.** `drafts/` matches at any depth, and `/drafts` only at the top of the publish folder. If the list file is missing or cannot be read, nothing is published.
-- **F4a.** See the amendment in the text. A link with a path is never looked up by its name alone.
+- **F3.** `drafts/` matches at any depth, and `/drafts` only at the top of the publish folder. If the list file is missing or cannot be read, or a pattern makes no sense, "Publish All" publishes nothing. "Publish Current File" still works, and reports it.
+- **F4a.** See the amendment in the text.
 - **F4c.** Attachments do not go through the library's image pipeline, because it measures every file as an image and fails on a script. `StructuredPublisher` uploads them. `[[file.pdf]]` is treated like a Markdown link.
 - **F5.** There is no `onWarning` and no `diagnosticSummary`: the window with the results counts the diagnostics itself. There are more kinds than the list above; `src/linkDiagnostics.ts` has all of them.
 - **F6.** The report also lists notes that a pattern matches but `connie-publish: true` keeps, and notes that cannot be converted.
@@ -336,4 +336,5 @@ The file and function names above are those of September 2026. `AGENTS.md` descr
 - **F8.** `labelsToPreserve` in `src/publishState.ts` takes the place of `planLabelChanges`. The labels to keep are read before the library's publish and passed to it, so that it never removes them.
 - **F9.** See the text for the wait. An attachment is only sent again after a 429.
 - **F10.** Maths is handled in `src/maths.ts`. `LatexPreprocessor.ts` is gone.
+- **F13.** There is no log of applied, ignored and failed moves. A page that could not be moved is reported in the results. An update of a note's page does not name a parent; that of a folder page without a landing note does.
 - **"Preserve folder structure" off.** Every note is published directly below the parent page. In September the library still made folder pages from each batch.

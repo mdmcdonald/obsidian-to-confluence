@@ -123,16 +123,14 @@ const PageDiagnostics: React.FC<{ page: PageDiagnosticCount }> = ({ page }) => (
 
 const PAGES_SHOWN = 10;
 
-/** Problems in the text of the pages. They never fail a publish. */
+/** What the author has to look at. A page with a problem is usually published all the same. */
 const Diagnostics: React.FC<{ diagnostics: LinkDiagnostic[] }> = ({ diagnostics }) => {
 	const summary = summariseDiagnostics(diagnostics);
 	const pages = rankPagesByDiagnostics(diagnostics);
 	const errors = diagnostics.filter(({ severity }) => severity === "error").length;
 	return (
-		<Box colour={PURPLE} title={`${diagnostics.length} problem(s) on published pages — ${errors} error(s)`}>
-			<p style={SMALL}>
-				The pages were published. &quot;Check Confluence links and titles&quot; finds most of these before a publish.
-			</p>
+		<Box colour={PURPLE} title={`${diagnostics.length} problem(s) found — ${errors} error(s)`}>
+			<p style={SMALL}>&quot;Check Confluence links and titles&quot; finds most of these before a publish.</p>
 			<table style={{ ...SMALL, marginBottom: "8px" }}>
 				<tbody>
 					{DIAGNOSTIC_KINDS.filter((kind) => summary[kind] > 0).map((kind) => (
@@ -177,54 +175,17 @@ const Renames: React.FC<{ renames: TitleRename[] }> = ({ renames }) => (
 	</Box>
 );
 
-type Published = UploadResults["filesUploadResult"];
-
-/** What was sent. The library calls the images of every page updated, so they are left out. */
-const Updates: React.FC<{ published: Published }> = ({ published }) => {
-	const updated = (type: "contentResult" | "labelResult") => published.filter((page) => page[type] === "updated");
-	const rows = [
-		["Content", updated("contentResult")],
-		["Labels", updated("labelResult")],
-	] as const;
-	return (
-		<>
-			<table>
-				<thead>
-					<tr>
-						<th>Type</th>
-						<th>Same</th>
-						<th>Updated</th>
-					</tr>
-				</thead>
-				<tbody>
-					{rows.map(([label, pages]) => (
-						<tr key={label}>
-							<td>{label}</td>
-							<td>{published.length - pages.length}</td>
-							<td>{pages.length}</td>
-						</tr>
-					))}
-				</tbody>
-			</table>
-			<Expandable label="Updated pages">
-				{rows
-					.filter(([, pages]) => pages.length > 0)
-					.map(([label, pages]) => (
-						<div key={label}>
-							<h4>{label}</h4>
-							<ul>
-								{pages.map(({ adfFile }) => (
-									<li key={adfFile.absoluteFilePath}>
-										<a href={adfFile.pageUrl}>{adfFile.absoluteFilePath}</a>
-									</li>
-								))}
-							</ul>
-						</div>
-					))}
-			</Expandable>
-		</>
-	);
-};
+/** The library cannot say which text changed, because Data Center has no ADF to compare with. */
+export const PublishedPages: React.FC<{ pages: UploadResults["filesUploadResult"] }> = ({ pages }) => (
+	<ul>
+		{pages.map(({ adfFile, labelResult }) => (
+			<li key={adfFile.absoluteFilePath}>
+				<a href={adfFile.pageUrl}>{adfFile.absoluteFilePath}</a>
+				{labelResult === "updated" && " (labels changed)"}
+			</li>
+		))}
+	</ul>
+);
 
 // -- The modal --------------------------------------------------------------------
 
@@ -263,7 +224,11 @@ export const CompletedView: React.FC<{ results: UploadResults }> = ({ results })
 					</p>
 				</Box>
 			)}
-			{published > 0 && <Updates published={filesUploadResult} />}
+			{published > 0 && (
+				<Expandable label="Published pages">
+					<PublishedPages pages={filesUploadResult} />
+				</Expandable>
+			)}
 		</>
 	);
 };

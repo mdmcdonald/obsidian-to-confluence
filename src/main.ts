@@ -1,5 +1,4 @@
 import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
-import { ConfluencePageConfig } from "@markdown-confluence/lib";
 import ObsidianAdaptor from "./adaptors/obsidian";
 import { CompletedModal } from "./CompletedModal";
 import { ConfluencePerPageForm } from "./ConfluencePerPageForm";
@@ -136,7 +135,7 @@ export default class ConfluencePlugin extends Plugin {
 		};
 	}
 
-	/** Run one publish or check at a time, and show an error that ends it. */
+	/** Run one publish or check at a time, and show an error that ends a publish. */
 	private async runExclusive(task: () => Promise<void>): Promise<void> {
 		if (this.isBusy) {
 			new Notice("Confluence: a publish or check is already running.");
@@ -183,6 +182,9 @@ export default class ConfluencePlugin extends Plugin {
 						`✗${errors} ⚠${diagnostics.length - errors}`,
 					5000,
 				);
+			} catch (error) {
+				console.error("[Confluence] The check failed:", error);
+				new Notice(`Could not check the links and titles: ${errorText(error)}`, 10_000);
 			} finally {
 				notice.hide();
 			}
@@ -249,10 +251,6 @@ export default class ConfluencePlugin extends Plugin {
 		this.adaptor = this.createAdaptor();
 		// The exclusion list file can only be read once the vault has loaded.
 		this.app.workspace.onLayoutReady(() => void this.adaptor.loadExclusionRules());
-
-		// Default to keeping pages in place on republish.
-		// Users can set `connie-dont-change-parent-page: false` to opt into moving.
-		ConfluencePageConfig.conniePerPageConfig.dontChangeParentPageId.default = true;
 
 		this.setupStatusBar();
 

@@ -24,6 +24,12 @@ function withoutComments(text: string): string {
 	});
 }
 
+/**
+ * The mark of a footnote's text. The library knows no footnotes, takes `[^1]: word`
+ * for the address of a link, and leaves it out.
+ */
+const FOOTNOTE = /(?<!\\)\[(?=\^[^\]\n]+\]:)/g;
+
 const TABLE_ROW = /^.*\|.*\|.*$/gm;
 /** What starts a quote, a list, a heading or a rule at the start of a line, and so in the library also in a cell. */
 const CELL_START = /((?<!\\)\|[\t ]*)(>|#{1,6}(?=\s)|[-+*](?=\s|\|)|-{3}|\d{1,9}(?=[.)]\s))/g;
@@ -45,7 +51,7 @@ export function preprocessMarkdown(markdown: string, links: PageLinks, report: R
 	// Comments go first, so that nothing in them is published or reported, and maths
 	// goes before links, because `x[i](t)` looks like one.
 	let text = withoutComments(note.text);
-	text = markMaths(text);
+	text = markMaths(text.replace(FOOTNOTE, "\\["));
 	text = rewriteEmbeds(text, pass);
 	text = rewriteWikilinks(text, pass);
 	text = rewriteMarkdownLinks(text, pass);

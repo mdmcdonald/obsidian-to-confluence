@@ -9,6 +9,7 @@ import { MermaidRendererPlugin, SettingsLoader, type LoaderAdaptor } from "@mark
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import { publishProblem } from "./connection";
 import type { DataCenterClient } from "./DataCenterClient";
+import { readablePath } from "./folderTree";
 import { makeDiagnostic } from "./linkDiagnostics";
 import type { MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
 import { handleOrphanPages } from "./orphanPages";
@@ -102,9 +103,10 @@ export class PublishRun {
 		const canWriteParent = settings.publishRootLanding && refusal === undefined;
 		const allPaths = await adaptor.computePublishContext(canWriteParent ? parentPage.title : undefined);
 		if (refusal) adaptor.recordDiagnostic(makeDiagnostic("root-landing-refused", "(publish root)", refusal));
-		if (!onlyPath && adaptor.exclusionListProblem) {
+		if (!onlyPath && adaptor.exclusionProblem) {
+			const { setting, reason } = adaptor.exclusionProblem;
 			throw new Error(
-				`${adaptor.exclusionListProblem}. Nothing was published, because the notes it excludes would have been published too.`,
+				`${setting}: ${reason}. Nothing was published, because notes that should be left out would have been published too.`,
 			);
 		}
 		this.results.renamedFiles = adaptor.getTitleRenames();
@@ -135,7 +137,10 @@ export class PublishRun {
 			}
 		}
 
-		this.results.failedFiles = [...this.failures].map(([fileName, { reason }]) => ({ fileName, reason }));
+		this.results.failedFiles = [...this.failures].map(([path, { reason }]) => ({
+			fileName: readablePath(path),
+			reason,
+		}));
 		this.results.diagnostics = adaptor.getDiagnostics();
 		return this.results;
 	}

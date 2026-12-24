@@ -31,8 +31,9 @@ export interface DryRunInput {
 	counts: {
 		publishablePages: number;
 		folderPages: number;
-		excludedByGlob: number;
-		excludedByFrontmatter: number;
+		excludedByPattern: number;
+		/** Notes with `connie-publish: false`. */
+		optedOut: number;
 	};
 	/** Notes a pattern matches that `connie-publish: true` publishes anyway. */
 	overruledExclusions: string[];
@@ -52,7 +53,7 @@ export interface DryRunInput {
 	};
 }
 
-/** Everything `plugin.runDryRun()` hands back, for a test harness or the modal. */
+/** Everything `plugin.runDryRun()` hands back. */
 export interface DryRunResult extends DryRunInput {
 	/** Vault path the report was written to (empty if writing failed). */
 	reportPath: string;
@@ -93,8 +94,8 @@ export async function checkNotes(adaptor: ObsidianAdaptor, settings: ObsidianPlu
 		counts: {
 			publishablePages: paths.length,
 			folderPages: folderTitles.length,
-			excludedByGlob: excluded,
-			excludedByFrontmatter: optedOut,
+			excludedByPattern: excluded,
+			optedOut,
 		},
 		overruledExclusions: overruled,
 		// Whether it may be written there takes the network to find out.
@@ -120,9 +121,9 @@ function renderSummary(input: DryRunInput, summary: Record<LinkDiagnosticKind, n
 	const lines: string[] = ["## Summary", "", "| Measure | Count |", "| --- | ---: |"];
 	lines.push(`| Publishable pages | ${input.counts.publishablePages} |`);
 	lines.push(`| Folder pages | ${input.counts.folderPages} |`);
-	lines.push(`| Excluded by glob | ${input.counts.excludedByGlob} |`);
-	lines.push(`| Excluded by glob, but published anyway | ${input.overruledExclusions.length} |`);
-	lines.push(`| Excluded by frontmatter | ${input.counts.excludedByFrontmatter} |`);
+	lines.push(`| Excluded by a pattern | ${input.counts.excludedByPattern} |`);
+	lines.push(`| Excluded by a pattern, but published anyway | ${input.overruledExclusions.length} |`);
+	lines.push(`| Excluded by connie-publish: false | ${input.counts.optedOut} |`);
 	lines.push(`| Title renames | ${input.renames.length} |`);
 	lines.push(`| Landing conflicts | ${input.landingConflicts.length} |`);
 	for (const kind of DIAGNOSTIC_KINDS) {
@@ -140,9 +141,9 @@ function renderOverruledExclusions(input: DryRunInput): string[] {
 	}
 	lines.push(
 		"An exclusion pattern matches these notes, but `connie-publish: true` in their",
-		"frontmatter publishes them anyway. Earlier versions of this plugin wrote that key",
-		"into every note they published, so it may not be your choice. Remove it to exclude",
-		"the note.",
+		"properties publishes them anyway. Earlier versions of this plugin wrote that",
+		"property into every note they published, so it may not be your choice. Remove it to",
+		"exclude the note.",
 		"",
 	);
 	for (const path of input.overruledExclusions) lines.push(`- \`${path}\``);
@@ -157,10 +158,10 @@ function renderRenames(input: DryRunInput): string[] {
 		return lines;
 	}
 	lines.push(
-		"Several notes resolved to the same Confluence title, so each was given a",
-		"stable hash suffix. Give them distinct titles to remove the suffixes.",
+		"Several notes have the same title, so each gets a short code that is made from its",
+		"path. Give them different titles to remove the codes.",
 		"",
-		"| Note | Resolved title | Published as |",
+		"| Note | Title | Published as |",
 		"| --- | --- | --- |",
 	);
 	for (const r of input.renames) {
@@ -173,13 +174,13 @@ function renderRenames(input: DryRunInput): string[] {
 function renderLandingConflicts(input: DryRunInput): string[] {
 	const lines: string[] = ["## Landing conflicts", ""];
 	if (input.landingConflicts.length === 0) {
-		lines.push("None — every folder has at most one landing-page candidate.", "");
+		lines.push("None — every folder has at most one landing note.", "");
 		return lines;
 	}
 	lines.push(
-		"These folders contain more than one file that qualifies as the folder page",
-		"(`index.md`, then `README.md`, then a file named like the folder). The first",
-		"candidate wins; remove or rename the others.",
+		"These folders have more than one note that can be the page of the folder",
+		"(`index.md`, then `README.md`, then a note with the name of the folder). The first",
+		"one is used. Remove or rename the others.",
 		"",
 	);
 	for (const c of input.landingConflicts) {
@@ -193,11 +194,11 @@ function renderLandingConflicts(input: DryRunInput): string[] {
 }
 
 const ORIGIN_LABEL: Record<FolderTitleOrigin, string> = {
-	landing: "landing file",
-	"display-map": "display map",
+	landing: "landing note",
+	"display-map": "folder display names",
 	segment: "folder name",
-	qualified: "qualified (collision)",
-	hash: "hash suffix (collision)",
+	qualified: "parent folder added, because the title is not unique",
+	hash: "short code added, because the title is not unique",
 };
 
 function renderFolderTitles(input: DryRunInput): string[] {
@@ -210,7 +211,7 @@ function renderFolderTitles(input: DryRunInput): string[] {
 		);
 	}
 	if (input.folderTitles.length === 0) {
-		lines.push("No folder pages — the publish set is flat.", "");
+		lines.push("No folder pages.", "");
 		return lines;
 	}
 	lines.push("| Folder | Page title | Source |", "| --- | --- | --- |");
@@ -259,11 +260,11 @@ function renderLabels(input: DryRunInput): string[] {
 	const lines: string[] = ["## Label preview", ""];
 	lines.push(`Distinct labels: **${input.labels.distinct}**`, "");
 	if (input.labels.dropped.length > 0) {
-		lines.push(`Dropped by the vocabulary allowlist (${input.labels.dropped.length}):`, "");
+		lines.push(`Not in the label vocabulary, so not used (${input.labels.dropped.length}):`, "");
 		for (const d of input.labels.dropped) lines.push(`- \`${cell(d.label)}\` × ${d.count}`);
 		lines.push("");
 	} else {
-		lines.push("No labels were dropped by the vocabulary allowlist.", "");
+		lines.push("The label vocabulary left out no labels.", "");
 	}
 	if (input.labels.top.length > 0) {
 		lines.push("| Label | Pages |", "| --- | ---: |");

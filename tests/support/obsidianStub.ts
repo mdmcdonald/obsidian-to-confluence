@@ -110,6 +110,7 @@ export class Setting {
 
 export interface StubCommand {
 	id: string;
+	callback?: () => unknown;
 	checkCallback?: (checking: boolean) => boolean | void;
 	editorCheckCallback?: (checking: boolean, editor: unknown, view: unknown) => boolean | void;
 	editorCallback?: (editor: unknown, view: unknown) => unknown;

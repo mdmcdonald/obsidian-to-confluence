@@ -46,8 +46,9 @@
   otherwise exclude.
 * A note that is outside "Folder to publish" and has no `connie-publish: true` is no longer
   published. Its page is left alone, not reported or trashed.
-* Publish nothing when the exclusion list file is missing or cannot be read. Before, every
-  note it named was published. Report a missing label vocabulary file in the results.
+* "Publish All" publishes nothing when the exclusion list file is missing or cannot be read, or
+  when a pattern makes no sense, such as `[z-a]*`. Before, the notes that it should have left
+  out were published. Report a missing label vocabulary file in the results.
 * Keep a note published when its page was deleted in Confluence. Before, it was set to
   `connie-publish: false`. The page is created again.
 * Exclusion patterns: `drafts/` now matches at any depth, `/drafts` matches only at the top
@@ -83,6 +84,8 @@ themselves change. After that, unchanged notes really are skipped.
   of them failed. If "Deduplicate page titles" is off, both are reported.
 * Do not add a suffix to the title of a root README, or of any landing note.
 * Shorten a folder title that would exceed 255 characters once it is made unique.
+* Folder display names: a path starts at "Folder to publish", as the setting says. It started
+  at the deepest folder that holds every published note.
 * Take titles from headings in notes with Windows line endings, and ignore `#` lines inside
   code blocks.
 * Metadata panel: show and check links in every relationship, and look up graph ids in
@@ -105,7 +108,8 @@ themselves change. After that, unchanged notes really are skipped.
 * Write each folder page and the parent page once per publish, not once per batch, and count
   each note once in the results. Publishing one note leaves its folder's landing page alone.
 * Root landing page: fill an empty parent page that someone else made. Do not overwrite
-  a parent page that someone has edited since the last publish.
+  a parent page that someone has edited since the last publish. Say so when there is no
+  landing note where the page tree starts.
 * Report files that could not be attached and pages that could not be moved, and try them
   again on the next publish.
 * A note with several values under `type` gets a label for each. Before, they were joined
@@ -128,7 +132,7 @@ themselves change. After that, unchanged notes really are skipped.
   files, labels added in Confluence and page ownership now work as they do with folder pages.
   Folder pages from before stay in Confluence, without the notes.
 
-Known limitation: the page of a folder without a README or index note is not tracked. When
+Known limitation: the page of a folder without a landing note is not tracked. When
 such a folder is renamed or emptied, its old page stays in Confluence.
 
 ### What a page looks like
@@ -136,7 +140,8 @@ such a folder is renamed or emptied, its old page stays in Confluence.
 * Keep content that used to disappear without a word:
   * a quote or callout with a table, code, a heading or a rule in it;
   * a list item with a table, a heading or a rule in it;
-  * the paragraph of a second image, when the first one had text next to it.
+  * the paragraph of a second image, when the first one had text next to it;
+  * the text of a footnote that is a single word.
 * Report text that is still missing from a page in the results and in the dry run.
 * A callout with an image in it no longer stops Obsidian from responding.
 * Read the text after a table like any other text. Before, every line of it became its own
@@ -188,10 +193,12 @@ such a folder is renamed or emptied, its old page stays in Confluence.
 * "Update Confluence Page Settings": open on a note without properties or with values of an
   unexpected type, keep every edit, save `false`, and remove a property when its text is
   emptied. Say so when the note cannot be changed.
-* Results: show every page that has a problem. Remove the "Images" row, which counted every
-  page as updated. Do not say that there was nothing to publish when all notes were unchanged.
-* "Check Confluence links and titles": report notes that cannot be converted, and name the
-  note that would replace the text of the parent page.
+  `connie-dont-change-parent-page` is no longer shown as `true` in a note without it.
+* Results: show every page that has a problem. List the published pages, instead of a table that
+  counted every page as updated. Do not say that there was nothing to publish when all notes
+  were unchanged. Give a folder page that failed the name of its folder.
+* "Check Confluence links and titles": report notes that cannot be converted, name the note
+  that would replace the text of the parent page, and use the words of the settings.
 
 ### Connection and errors
 
@@ -216,12 +223,11 @@ such a folder is renamed or emptied, its old page stays in Confluence.
 ### Data Center 9.2 audit and hardening
 
 * Declare Confluence Data Center 9.2 LTS as the compatibility baseline.
-* Validate PAT and Basic authentication with a Data Center-specific settings loader.
+* Validate PAT and Basic authentication for Data Center, without the library's Cloud checks.
 * Convert both page creation and update payloads to storage format and fail closed when
   local conversion fails.
 * Use documented Data Center trash behavior; remove the unsupported page-archive path.
-* Correct storage output for task lists, mentions, status colours, ordered-list starts,
-  and CDATA terminators.
+* Correct storage output for mentions, status colours and CDATA terminators.
 * Preserve context paths, use segment-aware publishing scope, and retain relative link
   paths during resolution.
 * Add regression tests and test-source type checking, restore ESLint 9 and Prettier
