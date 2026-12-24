@@ -93,15 +93,15 @@ export default class ConfluencePlugin extends Plugin {
 		});
 		try {
 			const results = await run.publish(onlyPath, force);
-			const { filesUploadResult, failedFiles, orphansHandled, skipped } = results;
+			const { published, failedFiles, orphansHandled, skipped } = results;
 			this.settings.lastPublishedAt = Date.now();
-			this.settings.lastPublishSucceeded = filesUploadResult.length;
+			this.settings.lastPublishSucceeded = published.length;
 			this.settings.lastPublishFailed = failedFiles.length;
 			await this.publishStore().save();
 			new Notice(
 				[
 					this.isUnloaded ? "Confluence publish stopped —" : "Confluence publish done —",
-					`✓${filesUploadResult.length} ✗${failedFiles.length}`,
+					`✓${published.length} ✗${failedFiles.length}`,
 					skipped ? `⏭${skipped}` : "",
 					orphansHandled?.removed.length ? `🗑${orphansHandled.removed.length}` : "",
 				]
@@ -132,7 +132,7 @@ export default class ConfluencePlugin extends Plugin {
 		};
 	}
 
-	/** Run one publish or check at a time, and show an error that ends a publish. */
+	/** Run one publish or check at a time. */
 	private async runExclusive(task: () => Promise<void>): Promise<void> {
 		if (this.isBusy) {
 			new Notice("Confluence: a publish or check is already running.");
@@ -141,25 +141,19 @@ export default class ConfluencePlugin extends Plugin {
 		this.isBusy = true;
 		try {
 			await task();
-		} catch (error) {
-			console.error("[Confluence]", error);
-			this.showResults({
-				errorMessage: errorText(error),
-				failedFiles: [],
-				filesUploadResult: [],
-				renamedFiles: [],
-			});
 		} finally {
 			this.isBusy = false;
 		}
 	}
 
-	private showResults(results: UploadResults): void {
-		if (!this.isUnloaded) new CompletedModal(this.app, results).open();
-	}
-
 	private publishAndReport(onlyPath?: string, force = false): Promise<void> {
-		return this.runExclusive(async () => this.showResults(await this.doPublish(onlyPath, force)));
+		return this.runExclusive(async () => {
+			const outcome = await this.doPublish(onlyPath, force).catch((error) => {
+				console.error("[Confluence]", error);
+				return error instanceof Error ? error : new Error(errorText(error));
+			});
+			if (!this.isUnloaded) new CompletedModal(this.app, outcome).open();
+		});
 	}
 
 	private publishCurrentFile(): void {

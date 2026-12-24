@@ -16,7 +16,7 @@ import { handleOrphanPages } from "./orphanPages";
 import type { RefusedNote } from "./pagePreflight";
 import { codeBlocks, type AdfNode } from "./parsedPage";
 import { NOT_PUBLISHED_REASON } from "./publishFilter";
-import type { OrphanSummary, UploadResults } from "./publishResults";
+import type { PublishedNote, UploadResults } from "./publishResults";
 import {
 	detectOrphans,
 	isOnServer,
@@ -51,24 +51,21 @@ export interface PublishRunParts {
 	isStopped(): boolean;
 }
 
+/** What the end of a publish has to say about the pages of deleted notes. */
+type CleanUp = Pick<UploadResults, "orphansHandled" | "warning">;
+
 function pageUrl(baseUrl: string, pageId: string): string {
 	return `${baseUrl}/pages/viewpage.action?pageId=${encodeURIComponent(pageId)}`;
 }
 
 export class PublishRun {
-	private readonly results: UploadResults = {
-		errorMessage: null,
-		failedFiles: [],
-		filesUploadResult: [],
-		renamedFiles: [],
-		skipped: 0,
-		orphansHandled: null,
-	};
 	/** The notes that were not published, by path. A later success removes one. */
 	private readonly failures = new Map<string, RefusedNote>();
 	private readonly hashes = new Map<string, string>();
-	/** Notes whose page this run has written. */
-	private readonly published = new Set<string>();
+	/** The notes whose page this run has written, by path. */
+	private readonly published = new Map<string, PublishedNote>();
+	/** The number of notes that were left out because they have not changed. */
+	private skipped = 0;
 	/** The notes this run has to publish. */
 	private due: ReadonlySet<string> = new Set();
 
@@ -97,7 +94,6 @@ export class PublishRun {
 				`${setting}: ${reason}. Nothing was published, because the plugin cannot tell which notes to leave out.`,
 			);
 		}
-		this.results.renamedFiles = adaptor.index.renames;
 		if (!onlyPath) this.reportNotIndexed();
 
 		const owners = this.settleOwnership(allPaths);
@@ -111,21 +107,24 @@ export class PublishRun {
 
 		// Only a full publish knows every live note, so only it can tell which pages
 		// have lost theirs.
+		let cleanUp: CleanUp = { orphansHandled: null };
 		if (!onlyPath && !this.parts.isStopped()) {
 			try {
-				this.results.orphansHandled = await this.removeDeletedNotes(allPaths, publisher);
+				cleanUp = await this.removeDeletedNotes(allPaths, publisher);
 				await store.save();
 			} catch (error) {
 				console.error("[Confluence] Could not check for pages whose note is gone:", error);
 			}
 		}
 
-		this.results.failedFiles = [...this.failures.values()].map(({ path, reason }) => ({
-			fileName: readablePath(path),
-			reason,
-		}));
-		this.results.diagnostics = adaptor.getDiagnostics();
-		return this.results;
+		return {
+			published: [...this.published.values()],
+			failedFiles: [...this.failures.values()].map(({ path, reason }) => ({ fileName: readablePath(path), reason })),
+			renamedFiles: adaptor.index.renames,
+			skipped: this.skipped,
+			diagnostics: adaptor.getDiagnostics(),
+			...cleanUp,
+		};
 	}
 
 	/** Read the parent page and the account. Without them no note can be published. */
@@ -202,7 +201,7 @@ export class PublishRun {
 				const hash = await this.parts.adaptor.computePublishHash(path);
 				this.hashes.set(path, hash);
 				if (owners && this.isUnchanged(path, hash, owners)) {
-					this.results.skipped = (this.results.skipped ?? 0) + 1;
+					this.skipped++;
 					continue;
 				}
 			} catch {
@@ -258,7 +257,7 @@ export class PublishRun {
 		if (!now) return;
 		const skipped = left.filter((path) => !this.due.has(path));
 		this.due = new Set([...this.due, ...skipped]);
-		this.results.skipped = (this.results.skipped ?? 0) - skipped.length;
+		this.skipped -= skipped.length;
 		await this.publishInBatches(skipped, publisher);
 	}
 
@@ -266,9 +265,9 @@ export class PublishRun {
 		const size = Math.max(1, this.parts.settings.batchSize || 20);
 		for (let start = 0; start < paths.length; start += size) {
 			if (this.parts.isStopped()) return;
-			const { filesUploadResult, skipped } = this.results;
+			const { failures, published, skipped } = this;
 			this.parts.onProgress(
-				`${start} of ${paths.length} (✓${filesUploadResult.length} ✗${this.failures.size}${skipped ? ` ⏭${skipped}` : ""})`,
+				`${start} of ${paths.length} (✓${published.size} ✗${failures.size}${skipped ? ` ⏭${skipped}` : ""})`,
 			);
 			await this.publishBatch(paths.slice(start, start + size), publisher);
 		}
@@ -321,14 +320,11 @@ export class PublishRun {
 			return;
 		}
 
-		const { adfFile } = upload;
+		const { adfFile, labelResult } = upload;
 		const pageId = String(adfFile.pageId);
-		adfFile.pageUrl = pageUrl(settings.confluenceBaseUrl, pageId);
-		this.published.add(path);
-		this.results.filesUploadResult.push(upload);
+		const url = pageUrl(settings.confluenceBaseUrl, pageId);
+		this.published.set(path, { path, url, labelsChanged: labelResult === "updated" });
 		const isComplete = this.reportDiagrams(path, adfFile.contents) && !publisher.incomplete.has(path);
-		// The results are kept until the end, and the converted pages of a large vault take hundreds of megabytes.
-		adfFile.contents = { ...adfFile.contents, content: [] };
 		recordPublished(store.records, path, {
 			pageId,
 			server: settings.confluenceBaseUrl,
@@ -380,14 +376,14 @@ export class PublishRun {
 	 * Find pages whose note is gone, report or trash them as the settings say, and
 	 * forget the ones that are gone.
 	 */
-	private async removeDeletedNotes(livePaths: string[], publisher: StructuredPublisher): Promise<OrphanSummary | null> {
+	private async removeDeletedNotes(livePaths: string[], publisher: StructuredPublisher): Promise<CleanUp> {
 		const { adaptor, client, settings, store } = this.parts;
 		const tracked = Object.keys(store.records).length;
 		// Nothing to publish but pages tracked is far more likely to be a wrong
 		// "Folder to publish" than the deletion of every note.
 		if (livePaths.length === 0 && tracked > 0) {
-			this.results.warning = `No note is published now, but ${tracked} were before. Their pages were left alone, because this looks like a wrong "Folder to publish". If it is intended, use the command "Forget what has been published to Confluence".`;
-			return null;
+			const warning = `No note is published now, but ${tracked} were before. Their pages were left alone, because this looks like a wrong "Folder to publish". If it is intended, use the command "Forget what has been published to Confluence".`;
+			return { orphansHandled: null, warning };
 		}
 
 		const paths = [...livePaths, ...adaptor.heldBackNotes()];
@@ -405,7 +401,7 @@ export class PublishRun {
 		const ids = [...new Set(Object.values(orphaned).map((record) => record.pageId))];
 		if (ids.length === 0 || action === "off") {
 			store.records = kept;
-			return null;
+			return { orphansHandled: null };
 		}
 
 		const summary = await handleOrphanPages(ids, action, settings.maxDeletePerPublish, client);
@@ -416,6 +412,6 @@ export class PublishRun {
 			...kept,
 			...Object.fromEntries(Object.entries(orphaned).filter(([, record]) => !gone.has(record.pageId))),
 		};
-		return summary;
+		return { orphansHandled: summary };
 	}
 }

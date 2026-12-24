@@ -249,7 +249,7 @@ export async function startPlugin(
 
 /** The vault paths a publish reported as written, in order. */
 export function publishedPaths(results: UploadResults): string[] {
-	return results.filesUploadResult.map((r) => r.adfFile.absoluteFilePath);
+	return results.published.map(({ path }) => path);
 }
 
 /** Those it could not publish. */
@@ -258,6 +258,6 @@ export function failedPaths(results: UploadResults): string[] {
 }
 
 /** `kind: note` of every problem that a publish or a check reported, in order. */
-export function problemsOf({ diagnostics = [] }: Pick<UploadResults, "diagnostics">): string[] {
+export function problemsOf({ diagnostics }: Pick<UploadResults, "diagnostics">): string[] {
 	return diagnostics.map(({ kind, sourcePath }) => `${kind}: ${sourcePath}`);
 }

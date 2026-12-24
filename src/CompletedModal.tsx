@@ -4,7 +4,7 @@ import React, { useState, type ReactNode } from "react";
 import { DIAGNOSTICS, DIAGNOSTIC_KINDS, isError, rankPagesByDiagnostics, summariseDiagnostics } from "./diagnostics";
 import type { Diagnostic, PageDiagnosticCount } from "./diagnostics";
 import type { TitleRename } from "./publishIndex";
-import type { FailedFile, OrphanSummary, UploadResults } from "./publishResults";
+import type { FailedFile, OrphanSummary, PublishedNote, UploadResults } from "./publishResults";
 
 // -- Building blocks ------------------------------------------------------------
 
@@ -178,12 +178,12 @@ const Renames: React.FC<{ renames: readonly TitleRename[] }> = ({ renames }) => 
 );
 
 /** The library cannot say which text changed, because Data Center has no ADF to compare with. */
-export const PublishedPages: React.FC<{ pages: UploadResults["filesUploadResult"] }> = ({ pages }) => (
+export const PublishedPages: React.FC<{ notes: PublishedNote[] }> = ({ notes }) => (
 	<ul>
-		{pages.map(({ adfFile, labelResult }) => (
-			<li key={adfFile.absoluteFilePath}>
-				<a href={adfFile.pageUrl}>{adfFile.absoluteFilePath}</a>
-				{labelResult === "updated" && " (labels changed)"}
+		{notes.map(({ path, url, labelsChanged }) => (
+			<li key={path}>
+				<a href={url}>{path}</a>
+				{labelsChanged && " (labels changed)"}
 			</li>
 		))}
 	</ul>
@@ -191,24 +191,26 @@ export const PublishedPages: React.FC<{ pages: UploadResults["filesUploadResult"
 
 // -- The modal --------------------------------------------------------------------
 
-export const CompletedView: React.FC<{ results: UploadResults }> = ({ results }) => {
-	const { diagnostics = [], errorMessage, failedFiles, filesUploadResult, orphansHandled, renamedFiles } = results;
-	const { skipped = 0, warning } = results;
-	const published = filesUploadResult.length;
-	if (errorMessage) {
-		return (
-			<>
-				<h1>Confluence Publish</h1>
-				<Box colour={RED} title="Publish failed">
-					<p style={{ ...CODE, whiteSpace: "pre-wrap" }}>{errorMessage}</p>
-					<p style={SMALL}>The developer console has more details.</p>
-				</Box>
-			</>
-		);
-	}
+/** @param outcome what the publish did, or the error that ended it. */
+export const CompletedView: React.FC<{ outcome: UploadResults | Error }> = ({ outcome }) => (
+	<>
+		<h1>Confluence Publish</h1>
+		{outcome instanceof Error ? <PublishFailed error={outcome} /> : <Results results={outcome} />}
+	</>
+);
+
+const PublishFailed: React.FC<{ error: Error }> = ({ error }) => (
+	<Box colour={RED} title="Publish failed">
+		<p style={{ ...CODE, whiteSpace: "pre-wrap" }}>{error.message}</p>
+		<p style={SMALL}>The developer console has more details.</p>
+	</Box>
+);
+
+const Results: React.FC<{ results: UploadResults }> = ({ results }) => {
+	const { diagnostics, failedFiles, orphansHandled, renamedFiles, skipped, warning } = results;
+	const published = results.published.length;
 	return (
 		<>
-			<h1>Confluence Publish</h1>
 			{warning && <p style={{ color: `rgb(${ORANGE})` }}>{warning}</p>}
 			{failedFiles.length > 0 && <Failures files={failedFiles} published={published} />}
 			{published > 0 && (
@@ -228,7 +230,7 @@ export const CompletedView: React.FC<{ results: UploadResults }> = ({ results })
 			)}
 			{published > 0 && (
 				<Expandable label="Published pages">
-					<PublishedPages pages={filesUploadResult} />
+					<PublishedPages notes={results.published} />
 				</Expandable>
 			)}
 		</>
@@ -240,14 +242,14 @@ export class CompletedModal extends Modal {
 
 	constructor(
 		app: App,
-		readonly results: UploadResults,
+		private readonly outcome: UploadResults | Error,
 	) {
 		super(app);
 	}
 
 	override onOpen() {
 		this.root = createRoot(this.contentEl);
-		this.root.render(<CompletedView results={this.results} />);
+		this.root.render(<CompletedView outcome={this.outcome} />);
 	}
 
 	override onClose() {

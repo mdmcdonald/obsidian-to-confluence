@@ -31,14 +31,15 @@ function readVault(folder: string, vaultPath: string): Record<string, string> {
 	return files;
 }
 
-function countKinds({ diagnostics = [] }: UploadResults): Record<string, number> {
+function countKinds({ diagnostics }: UploadResults): Record<string, number> {
 	const counts: Record<string, number> = {};
 	for (const { kind } of diagnostics) counts[kind] = (counts[kind] ?? 0) + 1;
 	return counts;
 }
 
-function pagesOf({ dc }: Harness, { filesUploadResult }: UploadResults): PublishedPage[] {
-	const notes = new Map(filesUploadResult.map(({ adfFile }) => [String(adfFile.pageId), adfFile.absoluteFilePath]));
+function pagesOf({ dc, plugin }: Harness): PublishedPage[] {
+	const records = Object.entries(plugin.settings.publishedPages);
+	const notes = new Map(records.map(([path, { pageId }]) => [pageId, path]));
 	return dc.live().map(({ id, title, labels, attachments, body }) => {
 		const place = dc.breadcrumb(title).slice(0, -1).join(" > ");
 		return {
@@ -70,14 +71,12 @@ async function main(): Promise<number> {
 	const harness = await startPlugin(files, { folderToPublish, batchSize: 50, ...settings });
 
 	const first = await harness.publish();
-	const pages = pagesOf(harness, first);
+	const pages = pagesOf(harness);
 	const second = await harness.publish();
 	const sentAgain = harness.dc.requests.filter(({ method }) => method !== "GET");
 
-	const { failedFiles, filesUploadResult, renamedFiles } = first;
-	console.log(
-		`Notes published: ${filesUploadResult.length}, failed: ${failedFiles.length}, renamed: ${renamedFiles.length}`,
-	);
+	const { failedFiles, published, renamedFiles } = first;
+	console.log(`Notes published: ${published.length}, failed: ${failedFiles.length}, renamed: ${renamedFiles.length}`);
 	console.log(`Pages: ${pages.length}, with ${new Set(pages.flatMap(({ labels }) => labels)).size} different labels`);
 	console.log(`Second publish: ${second.skipped} skipped, ${sentAgain.length} requests that change something`);
 	console.log("Problems reported:", countKinds(first));
@@ -87,7 +86,7 @@ async function main(): Promise<number> {
 	if (values.save) writeFileSync(values.save, JSON.stringify(pages));
 	if (values.compare) console.log(comparePages(JSON.parse(readFileSync(values.compare, "utf8")), pages));
 	console.log(`${Math.round((Date.now() - started) / 1000)} seconds`);
-	return failedFiles.length > 0 || sentAgain.length > 0 || filesUploadResult.length === 0 ? 1 : 0;
+	return failedFiles.length > 0 || sentAgain.length > 0 || published.length === 0 ? 1 : 0;
 }
 
 main().then(

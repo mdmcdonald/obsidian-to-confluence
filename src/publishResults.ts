@@ -1,4 +1,3 @@
-import type { UploadAdfFileResult } from "@markdown-confluence/lib";
 import type { TitleRename } from "./publishIndex";
 import type { Diagnostic } from "./diagnostics";
 
@@ -25,17 +24,24 @@ export interface OrphanSummary {
 	blockedByLimit?: number;
 }
 
+/** A note whose page was written. */
+export interface PublishedNote {
+	path: string;
+	/** The address of its page. */
+	url: string;
+	labelsChanged: boolean;
+}
+
 export interface UploadResults {
-	errorMessage: string | null;
+	published: PublishedNote[];
 	failedFiles: FailedFile[];
-	filesUploadResult: UploadAdfFileResult[];
 	renamedFiles: readonly TitleRename[];
 	/** Count of notes skipped as unchanged. */
-	skipped?: number;
+	skipped: number;
 	/** Something about the whole publish that looks wrong, though it did not fail. */
 	warning?: string;
-	/** Result of handling pages whose source note was removed, if any. */
-	orphansHandled?: OrphanSummary | null;
+	/** Result of handling pages whose source note was removed. Null when there is nothing to say about them. */
+	orphansHandled: OrphanSummary | null;
 	/** Everything the author has to look at that is not the failure of one note (F5). */
-	diagnostics?: Diagnostic[];
+	diagnostics: Diagnostic[];
 }
