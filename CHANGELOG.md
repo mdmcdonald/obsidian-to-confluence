@@ -49,7 +49,8 @@ themselves change. After that, unchanged notes really are skipped.
 * Publish a note again when its parent page, or a setting that affects its page, changes.
   The notes of a retitled folder now move with it, instead of being split between the old
   page and the new one.
-* Publish a note again when its last publish failed, or when you change its `connie-page-id`.
+* Publish a note again when its last publish failed, when you change its `connie-page-id`, or
+  when an image on it has changed.
 * Send a relative link such as `../index.md` to the file it names. It could end up at any
   other page called "index".
 * When several published notes share a link's file name and Obsidian's own choice is not
@@ -70,8 +71,9 @@ themselves change. After that, unchanged notes really are skipped.
 ### Pages, folders and labels
 
 * One page that cannot be published no longer fails the rest of its batch. This applies to
-  a page deleted in Confluence (it is made again), a title that is taken, and a note whose
-  properties are not valid YAML (it is reported and left alone).
+  a page deleted in Confluence (it is made again), a title that is taken, a note whose
+  properties are not valid YAML (it is reported and left alone), and a property with a
+  value that Confluence cannot use, such as `connie-content-type: wiki`.
 * A note never takes over another note's page:
   * a new note under the old name of a renamed one gets a page of its own;
   * a copied note that still has the original's `connie-page-id` is refused, with advice;
@@ -99,8 +101,11 @@ themselves change. After that, unchanged notes really are skipped.
 * Stop at once, with one message, when the parent page or the account cannot be read.
 * Accept stray slashes and backslashes in the folder and file settings, and report a label
   vocabulary file that lists no terms.
-* With "Preserve folder structure" off, linked files become plain text and the parent page is
-  not written. Both needed the folder structure and failed silently.
+* With "Preserve folder structure" off, publish every note directly under the parent page, as
+  the setting says. Before, each batch still made folder pages of its own, some of which
+  replaced notes with the same title, and a README at the top was not published. Attached
+  files, labels added in Confluence and page ownership now work as they do with folder pages.
+  Folder pages from before stay in Confluence, without the notes.
 
 Known limitation: the page of a folder without a README or index note is not tracked. When
 such a folder is renamed or emptied, its old page stays in Confluence.

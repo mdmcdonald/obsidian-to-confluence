@@ -161,10 +161,7 @@ export function runSettings(settings: ObsidianPluginSettings): ObsidianPluginSet
 	run.excludeListFile = vaultPath(run.excludeListFile);
 	run.labelAllowlistFile = vaultPath(run.labelAllowlistFile);
 	run.dryRunReportPath = vaultPath(run.dryRunReportPath) || DEFAULT_SETTINGS.dryRunReportPath;
-	// Both are the work of StructuredPublisher, which only runs with folder pages.
-	if (!run.preserveFolderStructure) {
-		run.publishRootLanding = false;
-		if (run.assetLinkMode === "attach") run.assetLinkMode = "text";
-	}
+	// A README is only the page of its folder where folders have pages.
+	if (!run.preserveFolderStructure) run.publishRootLanding = false;
 	return run;
 }

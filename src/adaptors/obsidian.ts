@@ -1,6 +1,5 @@
 import { Vault, MetadataCache, App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
 import {
-	ConfluenceUploadSettings,
 	BinaryFile,
 	FilesToUpload,
 	LoaderAdaptor,
@@ -9,10 +8,13 @@ import {
 	convertMDtoADF,
 } from "@markdown-confluence/lib";
 import { folderFile } from "@markdown-confluence/lib/dist/FolderFile.js";
+import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
 import { lookup } from "mime-types";
 import SparkMD5 from "spark-md5";
+import { convertAdfToStorageFormat } from "../AdfToStorageFormat";
 import type { AttachmentRequest } from "../attachments";
 import {
+	buildFlatTree,
 	buildTree,
 	isPathInFolder,
 	relativeTo,
@@ -25,7 +27,7 @@ import { LinkResolver, type VaultLinks } from "../linkResolver";
 import { isImage, type ReportLink } from "../linkSyntax";
 import { Relationships } from "../metadataPanel";
 import { preprocessMarkdown } from "../obsidianPreprocess";
-import { completePage } from "../parsedPage";
+import { completePage, NoteNotConverted } from "../parsedPage";
 import {
 	compileExcludes,
 	excludeFileFormat,
@@ -52,10 +54,18 @@ interface RenderedPage {
 	diagnostics: LinkDiagnostic[];
 	/** Files that must be attached to the page before its content is published. */
 	attachments: AttachmentRequest[];
+	/** Vault paths. The library uploads these. */
+	images: string[];
 	/** The labels the plugin derived for the page, which make up its owned label set. */
 	labels: string[];
 	/** Labels the vocabulary rejected. */
 	droppedLabels: string[];
+}
+
+/** A note with nothing in it but what identifies its page. */
+function withoutContent(file: MarkdownFile): MarkdownFile {
+	const { "connie-title": title, "connie-page-id": pageId } = file.frontmatter;
+	return { ...file, contents: "", frontmatter: { "connie-title": title, "connie-page-id": pageId } };
 }
 
 function countBy(values: Iterable<string>): Map<string, number> {
@@ -78,6 +88,11 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	 * ignored until this publish has found or made the page on this one.
 	 */
 	readonly foreignPageIds: Set<string> = new Set();
+	/**
+	 * Notes that `convert` failed on in this publish. One that is the page of a
+	 * folder still gives the notes below it their place.
+	 */
+	readonly notConverted: Set<string> = new Set();
 	/** Vocabulary allowlist for labels; empty means "no vocabulary configured". */
 	private labelAllowlist: Set<string> = new Set();
 	/** Titles, folders and link targets of the whole publish set (see computePublishContext). */
@@ -284,6 +299,11 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		return this.index.rootLanding;
 	}
 
+	/** The note that is the landing page of the whole publish folder, if there is one. */
+	get rootLandingCandidate(): string | undefined {
+		return this.index.structure?.rootLandingFile;
+	}
+
 	getTitleRenames(): TitleRename[] {
 		return [...this.index.renames];
 	}
@@ -340,16 +360,18 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	}
 
 	/**
-	 * Build the library's page tree for a batch of files, preserving the global
-	 * folder hierarchy (see folderTree.ts). Used by StructuredPublisher in place
-	 * of the library's batch-collapsing createFolderStructure.
+	 * Build the page tree for a batch of files (see folderTree.ts). Used by
+	 * StructuredPublisher in place of the library's createFolderStructure, whose
+	 * hierarchy depends on the batch.
 	 */
-	async buildLocalAdfTree(
-		markdownFiles: MarkdownFile[],
-		settings: ConfluenceUploadSettings.ConfluenceSettings,
-	): Promise<FolderTreeNode> {
+	async buildLocalAdfTree(markdownFiles: MarkdownFile[]): Promise<FolderTreeNode> {
 		const { structure, rootLanding } = this.index;
-		if (!structure) throw new Error("The publish set has no folder structure to build a page tree from.");
+		const conversion = {
+			folderFileAdf: folderFile,
+			convertFile: (file: MarkdownFile) =>
+				this.convert(this.notConverted.has(file.absoluteFilePath) ? withoutContent(file) : file),
+		};
+		if (!structure) return buildFlatTree(markdownFiles, conversion);
 
 		// The page of a folder is that of its landing note. Load the landing notes
 		// this batch leaves out as well, or their folders would look as if they had
@@ -377,54 +399,61 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 			commonPath: structure.commonPath,
 			folderTitle: this.index.folderTitleMap(),
 			indexFileByFolder: structure.indexFileByFolder,
-			folderFileAdf: folderFile,
-			convertFile: (file) => this.convert(file, settings),
+			...conversion,
 			childrenMacro: this.settings.childrenMacro,
 			...(rootLanding ? { rootLandingFile: rootLanding, rootPageTitle: this.index.titleOf(rootLanding) } : {}),
 		});
 	}
 
 	/** Parse a rendered note, and report text that the library lost on the way. */
-	private convert(file: MarkdownFile, settings: ConfluenceUploadSettings.ConfluenceSettings) {
-		const page = convertMDtoADF(file, settings);
-		for (const text of completePage(page.contents, file.contents, settings.confluenceBaseUrl)) {
-			this.recordDiagnostic(makeDiagnostic("content-dropped", file.absoluteFilePath, excerpt(text)));
+	private convert(file: MarkdownFile): LocalAdfFile {
+		const path = file.absoluteFilePath;
+		try {
+			const page = convertMDtoADF(file, this.settings);
+			// The library puts an error where the value of an invalid property should be.
+			const invalid = Object.values(page).find((value: unknown) => value instanceof Error);
+			if (invalid) throw invalid;
+			for (const text of completePage(page.contents, file.contents, this.settings.confluenceBaseUrl)) {
+				this.recordDiagnostic(makeDiagnostic("content-dropped", path, excerpt(text)));
+			}
+			return page;
+		} catch (error) {
+			throw new NoteNotConverted(path, error);
 		}
-		return page;
 	}
 
-	/** Render and convert a note without publishing it, to find what is wrong with it. */
+	/** Do everything to a note that comes before its upload, to find what is wrong with it. */
 	async checkNote(path: string): Promise<void> {
-		this.convert(await this.loadMarkdownFile(path), this.settings);
+		convertAdfToStorageFormat(this.convert(await this.loadMarkdownFile(path)).contents);
 	}
 
 	// -- hashing / loading ---------------------------------------------------
 
 	/** The fingerprint skip-unchanged compares (see publishHash.ts). */
 	async computePublishHash(path: string): Promise<string> {
-		const { file, attachments } = await this.renderPage(path);
+		const { file, attachments, images } = await this.renderPage(path);
 		return publishHash(
 			{
 				title: file.pageTitle,
 				contents: file.contents,
 				frontmatter: file.frontmatter,
 				parents: this.index.parentChainOf(path),
-				attachments: await this.hashAttachments(attachments),
+				files: await this.hashFiles([...attachments.map(({ vaultPath }) => vaultPath), ...images]),
 			},
 			this.settings,
 		);
 	}
 
-	/** Name and content hash of every file a page links to, in stable order. */
-	private async hashAttachments(attachments: AttachmentRequest[]): Promise<string[]> {
-		const hashes = attachments.map(async ({ vaultPath, filename }) => {
+	/** Path and content hash of each file, in stable order. */
+	private async hashFiles(paths: string[]): Promise<string[]> {
+		const hashes = paths.map(async (path) => {
 			try {
-				const binary = await this.readAttachment(vaultPath);
-				if (binary) return `${filename}:${new SparkMD5.ArrayBuffer().append(binary.contents).end()}`;
+				const binary = await this.readAttachment(path);
+				if (binary) return `${path}:${new SparkMD5.ArrayBuffer().append(binary.contents).end()}`;
 			} catch {
 				// Reported when the publisher tries to upload it.
 			}
-			return `${filename}:unreadable`;
+			return `${path}:unreadable`;
 		});
 		return (await Promise.all(hashes)).sort();
 	}
@@ -490,6 +519,7 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 			},
 			diagnostics,
 			attachments: links.attachments,
+			images: [...links.images],
 			labels,
 			droppedLabels: dropped,
 		};

@@ -562,6 +562,18 @@ export function buildTree(markdownFiles: Any[], ctx: BuildTreeContext): FolderTr
 	return finalize(root, "", true);
 }
 
+/** The tree without folder pages: every note directly below the configured parent page. */
+export function buildFlatTree(
+	markdownFiles: Any[],
+	ctx: Pick<BuildTreeContext, "convertFile" | "folderFileAdf">,
+): FolderTreeNode {
+	return {
+		name: "",
+		file: makeFolderFile("", ctx),
+		children: markdownFiles.map((file) => ({ name: file.fileName, file: ctx.convertFile(file), children: [] })),
+	};
+}
+
 function findPromotedSource(markdownFiles: Any[], path: string): Any | undefined {
 	return markdownFiles.find((f) => f.absoluteFilePath === path);
 }
@@ -573,7 +585,7 @@ export function isFolderPagePath(path: string): boolean {
 	return path.startsWith(FOLDER_PAGE_PREFIX);
 }
 
-function makeFolderFile(title: string, ctx: BuildTreeContext): Any {
+function makeFolderFile(title: string, ctx: Pick<BuildTreeContext, "folderFileAdf">): Any {
 	return {
 		folderName: title,
 		absoluteFilePath: `${FOLDER_PAGE_PREFIX}${title}`,

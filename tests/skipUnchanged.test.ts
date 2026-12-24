@@ -33,6 +33,16 @@ test("only the changed note is published again", async () => {
 	assert.equal(results.skipped, 3);
 });
 
+test("a changed image publishes the note that shows it", async () => {
+	const drawing = (width: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="9"></svg>`;
+	const h = await startPlugin({ "Docs/a.md": "![[a.svg]]", "Docs/b.md": "Text", "Docs/a.svg": drawing(9) });
+	await h.publish();
+	assert.deepEqual(publishedPaths(await h.publish()), []);
+	h.write("Docs/a.svg", drawing(5));
+	assert.deepEqual(publishedPaths(await h.publish()), ["Docs/a.md"]);
+	assert.match(h.dc.page("a").body, /ac:width="5"/);
+});
+
 test("renaming a link's target publishes the pages that link to it", async () => {
 	const h = await startPlugin({ "Docs/a.md": "To [[b]]", "Docs/b.md": "B", "Docs/c.md": "C" });
 	await h.publish();

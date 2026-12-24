@@ -9,7 +9,7 @@ const PAGE: HashedPage = {
 	contents: "Body",
 	frontmatter: { id: "se:Radar", tags: ["hub"] },
 	parents: ["r/index.md"],
-	attachments: ["run.py:abc"],
+	files: ["run.py:abc"],
 };
 const hash = (page: Partial<HashedPage> = {}, settings: Partial<ObsidianPluginSettings> = {}) =>
 	publishHash({ ...PAGE, ...page }, { ...DEFAULT_SETTINGS, ...settings });
@@ -26,7 +26,7 @@ test("everything that decides the page or its place changes the hash", () => {
 		{ frontmatter: { ...PAGE.frontmatter, tags: [] } },
 		{ frontmatter: { ...PAGE.frontmatter, "connie-dont-change-parent-page": true } },
 		{ parents: ["folder:Radar"] },
-		{ attachments: ["run.py:def"] },
+		{ files: ["run.py:def"] },
 	];
 	const settings: Partial<ObsidianPluginSettings>[] = [
 		{ confluenceBaseUrl: "https://other.example.com" },

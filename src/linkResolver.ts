@@ -45,6 +45,8 @@ function text(kind: LinkDiagnosticKind, detail?: string): LinkDestination {
 export class LinkResolver implements PageLinks {
 	/** Attachment name → vault path, for every file this page links to so far. */
 	private readonly attachmentNames = new Map<string, string>();
+	/** Vault path of every image on this page. Complete once its links have been resolved. */
+	readonly images = new Set<string>();
 
 	constructor(
 		private readonly sourcePath: string,
@@ -63,8 +65,10 @@ export class LinkResolver implements PageLinks {
 	}
 
 	image(target: string): string | undefined {
-		const path = resolveRelativePath(this.sourcePath, target);
-		return this.vault.kindOf(path) === "file" ? path : this.vault.targetOf(target, this.sourcePath);
+		const relative = resolveRelativePath(this.sourcePath, target);
+		const path = this.vault.kindOf(relative) === "file" ? relative : this.vault.targetOf(target, this.sourcePath);
+		if (path !== undefined) this.images.add(path);
+		return path;
 	}
 
 	wikilink(target: string): LinkDestination {
