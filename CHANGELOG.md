@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fewer settings, any properties
+
+* Show an `adf` code block, which put Confluence Cloud's page format into a page, as code.
+* Leave Atlassian's client for feature flags out of the plugin. It was never set up and never
+  connected to anything, but the file held the addresses of Atlassian's services.
+
 ### New since 5.8.0
 
 * Folder pages: publish the folder hierarchy as nested pages, with the README or index note as

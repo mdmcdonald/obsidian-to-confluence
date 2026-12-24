@@ -48,6 +48,18 @@ test("Obsidian syntax inside code is shown as it is", () => {
 	assert.equal(pageOf("```a `$x$` b"), "<p>```a <code>$x$</code> b</p>", "not the start of a block");
 });
 
+test("a block in Confluence Cloud's page format is code like any other", () => {
+	const panel = `{"type":"panel","attrs":{"panelType":"info"},"content":[]}`;
+	assert.equal(render("```adf\n" + panel + "\n```").page, code(panel, "json"));
+	assert.equal(render("~~~ adf \n" + panel + "\n~~~").page, code(panel, "json"));
+	assert.equal(
+		render("- a\n\n  ```adf\n  " + panel + "\n  ```").page,
+		`<ul><li><p>a</p>${code(panel, "json")}</li></ul>`,
+	);
+	assert.deepEqual(render("```adf\n" + panel + "\n```").lost, []);
+	assert.equal(render("```adfx\nadf\n```").page, code("adf", "adfx"));
+});
+
 test("bold and other formatting goes on across code", () => {
 	assert.equal(pageOf("**see `x` now**"), "<p><strong>see <code>x</code> now</strong></p>");
 	assert.equal(

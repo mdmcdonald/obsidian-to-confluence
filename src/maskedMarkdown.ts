@@ -20,7 +20,7 @@ export class MaskedMarkdown {
 		for (const { start, end, content } of codeRanges(markdown)) {
 			const source = markdown.slice(start, end);
 			text += `${markdown.slice(done, start)}\uE000${this.code.length}\uE001`;
-			this.code.push({ source, mark: content === undefined ? source : encodeMark({ code: content }) });
+			this.code.push({ source, mark: content === undefined ? withoutAdf(source) : encodeMark({ code: content }) });
 			done = end;
 		}
 		this.text = text + markdown.slice(done);
@@ -38,6 +38,11 @@ export class MaskedMarkdown {
 	revealWithMarks(text: string): string {
 		return text.replace(PLACEHOLDER, (placeholder, index: string) => this.code[Number(index)]?.mark ?? placeholder);
 	}
+}
+
+/** The library puts the content of an `adf` block, which is Confluence Cloud's page format, into the page. Show it as code. */
+function withoutAdf(codeBlock: string): string {
+	return codeBlock.replace(/^([`~]{3,}[ \t]*)adf(?=[ \t]*(?:\n|$))/, "$1json");
 }
 
 /** Change a note everywhere but in its code. */

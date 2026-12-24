@@ -68,5 +68,4 @@ test("a change of form is not a loss", () => {
 	assert.deepEqual(missingText("a **b**\nc -- d", page("a ", "b", " c – d")), []);
 	assert.deepEqual(missingText("see https://example.com/a now", page("see ", " now")), []);
 	assert.deepEqual(missingText("[[mention:12|Ann]]", page("@Ann Other")), []);
-	assert.deepEqual(missingText("```adf\n{}\n```", page()), []);
 });
