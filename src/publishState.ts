@@ -241,15 +241,6 @@ export function detectOrphans(records: Record<string, PublishRecord>, live: Live
 	return { kept, orphaned };
 }
 
-/**
- * Safety valve for destructive deletion: a single publish removing more than
- * `cap` pages is treated as a likely misconfiguration (e.g. a "Folder to
- * publish" typo) and blocked. `cap` of 0 disables the limit.
- */
-export function exceedsRemovalCap(orphanCount: number, cap: number): boolean {
-	return cap > 0 && orphanCount > cap;
-}
-
 // ---------------------------------------------------------------------------
 // Label ownership (F8)
 // ---------------------------------------------------------------------------

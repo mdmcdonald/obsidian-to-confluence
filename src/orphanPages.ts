@@ -3,7 +3,6 @@
  * those are is decided by `detectOrphans` in publishState.ts.
  */
 import { isPageNotFound } from "./httpError";
-import { exceedsRemovalCap } from "./publishState";
 import type { OrphanSummary } from "./publishResults";
 
 /** The part of the Confluence client this module needs. */
@@ -20,7 +19,12 @@ export interface OrphanPageClient {
  */
 const LOOKUP_LIMIT = 100;
 
-/** Report or trash orphaned pages. In "trash" mode, `limit` caps one publish (0 = no limit). */
+/**
+ * Report or trash orphaned pages.
+ *
+ * @param limit how many pages one publish may trash, with 0 for no limit. More than that at
+ *   once usually means a wrong setting, such as "Folder to publish", so none is trashed then.
+ */
 export async function handleOrphanPages(
 	ids: string[],
 	action: OrphanSummary["action"],
@@ -28,6 +32,7 @@ export async function handleOrphanPages(
 	client: OrphanPageClient,
 ): Promise<OrphanSummary> {
 	const summary: OrphanSummary = { action, ids, removed: [], alreadyGone: [], blogPosts: [], failed: [] };
+	const isOverLimit = (count: number) => limit > 0 && count > limit;
 	/** Whether this is a page that is still there. What needs no decision is noted in the summary. */
 	const isPage = async (id: string): Promise<boolean> => {
 		try {
@@ -43,13 +48,13 @@ export async function handleOrphanPages(
 
 	// Pages someone has already removed need no decision, so they are neither
 	// reported again nor counted against the limit.
-	if (action === "report" || exceedsRemovalCap(ids.length, limit)) {
+	if (action === "report" || isOverLimit(ids.length)) {
 		for (const id of ids.slice(0, LOOKUP_LIMIT)) await isPage(id).catch(() => undefined);
 	}
 	if (action === "report") return summary;
 	const settled = new Set([...summary.alreadyGone, ...summary.blogPosts]);
 	const remaining = ids.filter((id) => !settled.has(id));
-	if (exceedsRemovalCap(remaining.length, limit)) return { ...summary, blockedByLimit: limit };
+	if (isOverLimit(remaining.length)) return { ...summary, blockedByLimit: limit };
 
 	for (const id of remaining) {
 		// Page ids are positive integers. Refuse anything else, so a corrupted

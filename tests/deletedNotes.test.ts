@@ -216,6 +216,29 @@ test("a removal over the safety limit is blocked, and is not called a failure", 
 	assert.deepEqual(h.dc.trashedTitles().sort(), ["b", "c"]);
 });
 
+test("a page that is gone already does not count against the limit", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/c.md": "C" },
+		{ ...TRASH, maxDeletePerPublish: 1 },
+	);
+	await h.publish();
+	const pages = ["b", "c"].map((title) => h.dc.page(title));
+	h.dc.trash(pages[0]);
+	for (const path of ["Docs/b.md", "Docs/c.md"]) h.remove(path);
+
+	const { orphansHandled } = await h.publish();
+
+	assert.partialDeepStrictEqual(orphansHandled, { alreadyGone: [pages[0].id], removed: [pages[1].id] });
+});
+
+test("a limit of 0 is none", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, { ...TRASH, maxDeletePerPublish: 0 });
+	await h.publish();
+	h.remove("Docs/b.md");
+	await h.publish();
+	assert.deepEqual(h.dc.trashedTitles(), ["b"]);
+});
+
 test("nothing is trashed when the publish folder matches no notes", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
 	await h.publish();
