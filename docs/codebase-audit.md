@@ -290,10 +290,6 @@ Important missing coverage:
 - scale tests for hundreds or thousands of notes and attachments;
 - rendered-page visual acceptance fixtures.
 
-The three unreferenced `docs/screenshots/*.png` files still depict the obsolete Cloud
-settings UI. Replace them with Data Center 9.2 screenshots when a test instance is
-available, or remove them in the next documentation-assets pass.
-
 ## Recommended implementation order
 
 1. Add a typed server-info/capability probe and record the 9.2.x patch in every run.
