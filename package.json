@@ -11,7 +11,8 @@
         "test": "node esbuild.test.mjs && node --test \"dist-tests/*.cjs\"",
         "fmt": "prettier --write src/ tests/ \"*.mjs\"",
         "lint": "eslint src/ tests/",
-        "prettier-check": "prettier --check src/ tests/ \"*.mjs\""
+        "prettier-check": "prettier --check src/ tests/ \"*.mjs\"",
+        "check:corpus": "node check-corpus.mjs"
     },
     "keywords": [
         "obsidian",
@@ -36,7 +37,8 @@
         "mermaid": "^11.10.0",
         "obsidian": "1.8.7",
         "prettier": "^3.4.2",
-        "typescript": "^5.9.2"
+        "typescript": "^5.9.2",
+        "yaml": "1.10.2"
     },
     "dependencies": {
         "@markdown-confluence/lib": "5.5.2",

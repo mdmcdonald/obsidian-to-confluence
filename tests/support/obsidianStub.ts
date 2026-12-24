@@ -155,7 +155,7 @@ export class Plugin {
 	}
 }
 
-const FRONTMATTER = /^---\n([\s\S]*?\n)?---(?:\n|$)/;
+const FRONTMATTER = /^---\r?\n([\s\S]*?\n)?---(?:\r?\n|$)/;
 
 export function getFrontMatterInfo(content: string) {
 	const match = FRONTMATTER.exec(content);
@@ -166,21 +166,8 @@ export function getFrontMatterInfo(content: string) {
 	};
 }
 
-/**
- * Frontmatter in the tests is one `key: <JSON>` per line, which is also valid
- * YAML. Like the real parser, this returns null for an empty block and throws on
- * anything else it cannot read.
- */
-export function parseYaml(yaml: string): Record<string, unknown> | null {
-	const lines = yaml.split("\n").filter((line) => line.trim() && !line.startsWith("#"));
-	if (lines.length === 0) return null;
-	return Object.fromEntries(
-		lines.map((line) => {
-			const colon = line.indexOf(": ");
-			return [line.slice(0, colon), JSON.parse(line.slice(colon + 2))];
-		}),
-	);
-}
+/** Obsidian's own parser only exists in the app. Like that one, this keeps dates as text, and throws on invalid YAML. */
+export { parse as parseYaml } from "yaml";
 
 let mermaid: unknown;
 

@@ -15,13 +15,25 @@ export { shown } from "./obsidianStub";
 
 type Frontmatter = Record<string, unknown>;
 type Note = string | { frontmatter?: Frontmatter; body?: string };
-/** The stub's TFile, plus the raw text the in-memory vault holds for it. */
-type VaultFile = TFile & { raw: string };
+/** The stub's TFile, plus the raw text the in-memory vault holds for it, and what Obsidian knows of that text. */
+type VaultFile = TFile & { raw: string; cache?: object };
 
 /** Throws when the frontmatter is not valid, as `processFrontMatter` does. */
 function parseNote(raw: string): { frontmatter: Frontmatter | undefined; body: string } {
 	const { exists, frontmatter, contentStart } = getFrontMatterInfo(raw);
 	return { frontmatter: exists ? (parseYaml(frontmatter) ?? {}) : undefined, body: raw.slice(contentStart) };
+}
+
+/** What Obsidian's metadata cache holds for a note. */
+function metadataOf(raw: string): object {
+	const sections = getFrontMatterInfo(raw).exists ? [{ type: "yaml" }] : [];
+	try {
+		const { frontmatter, body } = parseNote(raw);
+		const headings = [...body.matchAll(/^#+ (.+)$/gm)].map(([, heading]) => ({ heading }));
+		return { frontmatter, sections, headings };
+	} catch {
+		return { sections };
+	}
 }
 
 function serialiseNote(frontmatter: Frontmatter | undefined, body: string): string {
@@ -40,6 +52,8 @@ export class Harness {
 	readonly unreadable = new Set<string>();
 	readonly readOnly = new Set<string>();
 	private readonly files = new Map<string, VaultFile>();
+	/** File name, with and without its extension → the files called that, oldest first. */
+	private readonly named = new Map<string, Set<VaultFile>>();
 
 	constructor(readonly dc: MockDataCenter) {}
 
@@ -50,15 +64,24 @@ export class Harness {
 	}
 
 	private put(path: string, raw: string): void {
-		const file = this.files.get(path) ?? (new TFile() as VaultFile);
+		const file = this.files.get(path) ?? this.newFile(path);
+		file.raw = raw;
+		file.cache = undefined;
+	}
+
+	private newFile(path: string): VaultFile {
+		const file = new TFile() as VaultFile;
 		file.path = path;
 		file.name = path.split("/").pop() ?? "";
 		const dot = file.name.lastIndexOf(".");
 		file.extension = file.name.slice(dot + 1);
 		file.basename = file.name.slice(0, dot);
 		file.parent = { name: path.split("/").at(-2) ?? "" } as TFile["parent"];
-		file.raw = raw;
 		this.files.set(path, file);
+		for (const name of [file.name, file.basename]) {
+			this.named.set(name, (this.named.get(name) ?? new Set()).add(file));
+		}
+		return file;
 	}
 
 	private file(path: string): VaultFile {
@@ -73,14 +96,15 @@ export class Harness {
 	}
 
 	remove(path: string): void {
-		this.file(path);
+		const file = this.file(path);
 		this.files.delete(path);
+		for (const name of [file.name, file.basename]) this.named.get(name)?.delete(file);
 	}
 
 	/** Move a note. Its frontmatter, and so its connie-page-id, travels with it. */
 	move(from: string, to: string): void {
 		const { raw } = this.file(from);
-		this.files.delete(from);
+		this.remove(from);
 		this.put(to, raw);
 	}
 
@@ -188,19 +212,12 @@ export class Harness {
 				getCache: (path: string) => {
 					const file = this.files.get(path);
 					if (!file || this.unindexed.has(path)) return null;
-					const sections = getFrontMatterInfo(file.raw).exists ? [{ type: "yaml" }] : [];
-					try {
-						const { frontmatter, body } = parseNote(file.raw);
-						const headings = [...body.matchAll(/^#+ (.+)$/gm)].map(([, heading]) => ({ heading }));
-						return { frontmatter, sections, headings };
-					} catch {
-						return { sections };
-					}
+					return (file.cache ??= metadataOf(file.raw));
 				},
 				getFirstLinkpathDest: (link: string) =>
 					this.files.get(link) ??
 					this.files.get(`${link}.md`) ??
-					[...this.files.values()].find(
+					[...(this.named.get(link.split("/").at(-1) ?? "") ?? [])].find(
 						(f) => f.basename === link || f.path.endsWith(`/${link}.md`) || f.path.endsWith(`/${link}`),
 					) ??
 					null,
