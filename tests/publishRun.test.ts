@@ -84,15 +84,76 @@ test("a file that could not be attached is reported and tried again", async () =
 	);
 });
 
-test("without folder pages, files are not linked as attachments and the parent page is not touched", async () => {
-	const h = await startPlugin(
-		{ "Docs/README.md": "[script](run.py)", "Docs/run.py": "print(1)", "Docs/Sub/b.md": "B" },
-		{ preserveFolderStructure: false, assetLinkMode: "attach", publishRootLanding: true },
-	);
-	const results = await h.publish();
-	assert.ok(kinds(results).includes("asset-link-dropped: Docs/README.md"));
-	assert.equal(h.dc.page("Home").body, "");
+test("without folder pages, every note is directly under the parent page, in any batch size", async () => {
+	for (const batchSize of [1, 20]) {
+		const h = await startPlugin(
+			{
+				"Docs/README.md": "[script](run.py)",
+				"Docs/run.py": "print(1)",
+				"Docs/Sub/b.md": "B",
+				"Docs/Sub/c.md": "C",
+				"Docs/Other/Sub.md": "A note with the name of a folder",
+			},
+			{ preserveFolderStructure: false, assetLinkMode: "attach", publishRootLanding: true, batchSize },
+		);
+		const results = await h.publish();
+		assert.deepEqual([results.failedFiles, results.diagnostics], [[], []]);
+		const titles = h.dc.live().map(({ title }) => title);
+		assert.deepEqual(titles.sort(), ["Home", "README", "Sub", "b", "c"]);
+		for (const title of ["README", "Sub", "b", "c"]) assert.deepEqual(h.dc.breadcrumb(title), ["Home", title]);
+		assert.equal(h.dc.page("Home").body, "");
+		assert.match(h.dc.page("Sub").body, /name of a folder/);
+		assert.equal(h.dc.page("README").attachments.length, 1);
+	}
 });
+
+test("without folder pages, a page has everything that it has with them", async () => {
+	const notes = {
+		"Docs/README.md": "Start",
+		"Docs/a.md": [
+			"See [[b#Part]] and ![[dot.svg]]",
+			"| a | b |\n|---|---|\n| **1** | $x$ |",
+			"- item\n  ## In a list",
+			"> [!note] Mind\n> this",
+		].join("\n\n"),
+		"Docs/dot.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"></svg>',
+		"Docs/Sub/b.md": "## Part",
+	};
+	const bodies = async (preserveFolderStructure: boolean) => {
+		const h = await startPlugin(notes, { preserveFolderStructure });
+		assert.deepEqual((await h.publish()).failedFiles, []);
+		return ["README", "a", "b"].map((title) => h.dc.page(title).body);
+	};
+	const flat = await bodies(false);
+	assert.deepEqual(flat, await bodies(true));
+	assert.match(flat[1], /<ri:attachment .*<table .*<h2>In a list/);
+});
+
+for (const preserveFolderStructure of [true, false]) {
+	test(`a note that cannot be converted does not hold up the others, ${preserveFolderStructure ? "with" : "without"} folder pages`, async () => {
+		for (const batchSize of [1, 20]) {
+			const h = await startPlugin(
+				{
+					"Docs/Sub/a.md": "A",
+					"Docs/Sub/README.md": { frontmatter: { "connie-content-type": "wiki" } },
+					"Docs/Sub/z.md": "Z",
+					"Docs/b.md": { frontmatter: { "connie-content-type": "wiki" } },
+					"Docs/c.md": "C",
+				},
+				{ preserveFolderStructure, batchSize },
+			);
+			const results = await h.publish();
+			assert.deepEqual(publishedPaths(results).sort(), ["Docs/Sub/a.md", "Docs/Sub/z.md", "Docs/c.md"]);
+			assert.deepEqual(results.failedFiles.map(({ fileName }) => fileName).sort(), ["Docs/Sub/README.md", "Docs/b.md"]);
+			for (const { fileName, reason } of results.failedFiles)
+				assert.match(reason, new RegExp(`^${fileName} could not`));
+
+			h.edit("Docs/Sub/README.md", "Text", {});
+			assert.deepEqual(publishedPaths(await h.publish()), ["Docs/Sub/README.md"]);
+			if (preserveFolderStructure) assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"]);
+		}
+	});
+}
 
 test("a note deleted during a publish is reported as that", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, { batchSize: 1 });

@@ -5,6 +5,17 @@
 import { parseMarkdownToADF } from "@markdown-confluence/lib/dist/MdToADF.js";
 import { missingText } from "./missingText";
 import { decodeBlock, decodeMark, NESTED_BLOCK_LANGUAGE, splitAtMarks, type PageImage } from "./sentinels";
+import { errorText } from "./text";
+
+/** A note that the library cannot make a page of. */
+export class NoteNotConverted extends Error {
+	constructor(
+		readonly path: string,
+		reason: unknown,
+	) {
+		super(`${path} could not be converted. ${errorText(reason)}`);
+	}
+}
 
 export interface AdfNode {
 	type?: string;
@@ -52,10 +63,17 @@ function nestedMarkdown({ type, attrs, content }: AdfNode): string | undefined {
 }
 
 function withImages(node: AdfNode, text: string): AdfNode[] {
-	return splitAtMarks(text).map((part) => {
+	const nodes: AdfNode[] = [];
+	for (const part of splitAtMarks(text)) {
 		const image = decodeMark(part)?.image;
-		return image ? mediaNode(image) : { ...node, text: part };
-	});
+		const last = nodes.at(-1);
+		if (image) nodes.push(mediaNode(image));
+		// Where two texts follow each other, the library loses the image or line
+		// break after them.
+		else if (last?.text !== undefined) last.text += part;
+		else nodes.push({ ...node, text: part });
+	}
+	return nodes;
 }
 
 /** The kind of node that the library uploads the file of. */

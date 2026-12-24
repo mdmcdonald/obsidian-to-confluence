@@ -1,8 +1,9 @@
 /**
- * Publishes notes to pages that follow the vault's folder hierarchy.
+ * Publishes notes to pages that follow the vault's folder hierarchy, or that are all
+ * directly under the parent page when "Preserve folder structure" is off.
  *
  * The library's own Publisher builds its page tree from the files it is given, and
- * flattens the hierarchy when those are one batch of many (see folderTree.ts).
+ * makes another hierarchy of it for each batch (see folderTree.ts).
  * This class takes its place, and adds what the library has no notion of:
  *
  *   - checking every page before the first write (pagePreflight.ts);
@@ -107,7 +108,7 @@ export class StructuredPublisher {
 		const files = await this.notes.getMarkdownFilesToUpload();
 		const inBatch = new Set(files.map((file) => file.absoluteFilePath));
 
-		const { tree, refused, fetched } = await this.checkPages(await this.notes.buildLocalAdfTree(files, settings));
+		const { tree, refused, fetched } = await this.checkPages(await this.notes.buildLocalAdfTree(files));
 		const pages = await ensureAllFilesExistInConfluence(
 			this.clientWith(fetched),
 			this.notes,

@@ -1,7 +1,7 @@
 /**
  * The fingerprint that decides whether a note has to be published again. It
  * covers everything that decides what its Confluence page looks like and where
- * the page sits, except images edited in place: use Force republish for those.
+ * the page sits.
  */
 import SparkMD5 from "spark-md5";
 import type { ObsidianPluginSettings } from "./settings";
@@ -36,8 +36,8 @@ export interface HashedPage {
 	frontmatter: Readonly<Record<string, unknown>>;
 	/** The pages above this one (see PublishIndex.parentChainOf). */
 	parents: readonly string[];
-	/** Name and content hash of each attached file. */
-	attachments: readonly string[];
+	/** Path and content hash of each attached file and each image. */
+	files: readonly string[];
 }
 
 export function publishHash(page: HashedPage, settings: ObsidianPluginSettings): string {
@@ -52,7 +52,7 @@ export function publishHash(page: HashedPage, settings: ObsidianPluginSettings):
 			page.contents,
 			frontmatter,
 			page.parents,
-			page.attachments,
+			page.files,
 			RENDER_SETTINGS.map((key) => settings[key]),
 		]),
 	);

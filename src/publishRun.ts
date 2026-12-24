@@ -5,14 +5,14 @@
  * after every batch, so a run that is interrupted does not start again from the
  * first note.
  */
-import { MermaidRendererPlugin, Publisher, SettingsLoader, type LoaderAdaptor } from "@markdown-confluence/lib";
+import { MermaidRendererPlugin, SettingsLoader, type LoaderAdaptor } from "@markdown-confluence/lib";
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import { publishProblem } from "./connection";
 import type { DataCenterClient } from "./DataCenterClient";
 import { makeDiagnostic } from "./linkDiagnostics";
 import type { MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
 import { handleOrphanPages } from "./orphanPages";
-import { codeBlocks, type AdfNode } from "./parsedPage";
+import { codeBlocks, NoteNotConverted, type AdfNode } from "./parsedPage";
 import { NOT_PUBLISHED_REASON } from "./publishFilter";
 import type { OrphanSummary, UploadResults } from "./publishResults";
 import { detectOrphans, isOnServer, ownedLabels, pageOwners, type PublishRecord } from "./publishState";
@@ -38,13 +38,6 @@ export interface PublishRunParts {
 	onProgress(message: string): void;
 	/** Asked before each step. A run stops after the batch it is working on. */
 	isStopped(): boolean;
-}
-
-/** Publishes the notes in the adaptor's `batchFilter`. */
-interface BatchPublisher {
-	publish(): Promise<PageResult[]>;
-	/** See StructuredPublisher.incomplete. */
-	incomplete?: ReadonlySet<string>;
 }
 
 interface Failure {
@@ -84,6 +77,8 @@ export class PublishRun {
 	/** Note path → why it was not published. A later success removes it. */
 	private readonly failures = new Map<string, Failure>();
 	private readonly hashes = new Map<string, string>();
+	/** The notes this run has to publish. */
+	private due: ReadonlySet<string> = new Set();
 	/** Title → id of every page this run wrote, folder pages included. */
 	private readonly pageIdByTitle = new Map<string, string>();
 
@@ -116,7 +111,8 @@ export class PublishRun {
 
 		const canSkip = !onlyPath && settings.skipUnchanged && !force;
 		const due = await this.notesToPublish(onlyPath ? [onlyPath] : allPaths, canSkip);
-		const publisher = this.publisherFor(allPaths, new Set(due), parentPage, accountId);
+		this.due = new Set(due);
+		const publisher = this.publisherFor(allPaths, parentPage, accountId);
 		await this.publishInBatches(due, publisher);
 
 		// A note whose title was still held by another note's page can go ahead once
@@ -178,16 +174,10 @@ export class PublishRun {
 		}
 	}
 
-	private publisherFor(
-		allPaths: string[],
-		due: ReadonlySet<string>,
-		parentPage: ParentPage,
-		accountId: string,
-	): BatchPublisher {
+	private publisherFor(allPaths: string[], parentPage: ParentPage, accountId: string): StructuredPublisher {
 		const { adaptor, client, diagrams, settings, store } = this.parts;
 		const loader = new LibrarySettings(settings);
 		const plugins = [new MermaidRendererPlugin(diagrams)];
-		if (!settings.preserveFolderStructure) return new Publisher(adaptor, loader, client, plugins);
 		// A note that cannot be read just now still has its page.
 		const holders = [...allPaths, ...adaptor.notesWithStatus("not-indexed", "unreadable")];
 		return new StructuredPublisher(adaptor, loader, client, plugins, {
@@ -195,7 +185,7 @@ export class PublishRun {
 			accountId,
 			owners: pageOwners(holders, (path) => adaptor.pageIdOf(path), store.records, settings.confluenceBaseUrl),
 			ownedLabels: ownedLabels(store.records),
-			isTakenCareOf: (path) => due.has(path) || Boolean(store.records[path]?.hash),
+			isTakenCareOf: (path) => this.due.has(path) || Boolean(store.records[path]?.hash),
 		});
 	}
 
@@ -229,7 +219,7 @@ export class PublishRun {
 		return pageId === undefined || pageId === record.pageId || record.isParentPage === true;
 	}
 
-	private async publishInBatches(paths: string[], publisher: BatchPublisher): Promise<void> {
+	private async publishInBatches(paths: string[], publisher: StructuredPublisher): Promise<void> {
 		const { batchDelayMs, batchSize } = this.parts.settings;
 		const size = Math.max(1, batchSize || 20);
 		for (let start = 0; start < paths.length; start += size) {
@@ -245,12 +235,13 @@ export class PublishRun {
 		}
 	}
 
-	private async publishBatch(paths: string[], publisher: BatchPublisher): Promise<void> {
+	private async publishBatch(batch: string[], publisher: StructuredPublisher): Promise<void> {
 		const { adaptor, store } = this.parts;
+		const paths = batch.filter((path) => !adaptor.notConverted.has(path));
 		adaptor.batchFilter = new Set(paths);
 		const reported = new Set<string>();
 		try {
-			for (const result of await publisher.publish()) {
+			for (const result of paths.length > 0 ? await publisher.publish() : []) {
 				reported.add(result.node.file.absoluteFilePath);
 				this.record(result, publisher);
 			}
@@ -258,6 +249,12 @@ export class PublishRun {
 				if (!reported.has(path)) this.fail(path, { reason: this.whyMissing(path) });
 			}
 		} catch (error) {
+			if (error instanceof NoteNotConverted && this.due.has(error.path) && !adaptor.notConverted.has(error.path)) {
+				// Nothing of the batch has been sent yet, so start it again without this note.
+				adaptor.notConverted.add(error.path);
+				this.fail(error.path, { reason: error.message });
+				return this.publishBatch(paths, publisher);
+			}
 			console.error("[Confluence] A batch failed:", error);
 			for (const path of paths) this.fail(path, { reason: errorText(error) });
 		} finally {
@@ -270,7 +267,7 @@ export class PublishRun {
 		}
 	}
 
-	private record({ node, successfulUploadResult, reason, waitsFor }: PageResult, publisher: BatchPublisher): void {
+	private record({ node, successfulUploadResult, reason, waitsFor }: PageResult, publisher: StructuredPublisher): void {
 		const path = node.file.absoluteFilePath;
 		if (!successfulUploadResult) {
 			this.fail(path, { reason: reason ?? "The publisher gave no reason.", waitsFor });
@@ -287,7 +284,7 @@ export class PublishRun {
 		adfFile.pageUrl = pageUrl(settings.confluenceBaseUrl, pageId);
 		this.failures.delete(path);
 		this.results.filesUploadResult.push(successfulUploadResult);
-		const isComplete = this.reportDiagrams(path, adfFile.contents) && !publisher.incomplete?.has(path);
+		const isComplete = this.reportDiagrams(path, adfFile.contents) && !publisher.incomplete.has(path);
 		store.records[path] = {
 			pageId,
 			server: settings.confluenceBaseUrl,

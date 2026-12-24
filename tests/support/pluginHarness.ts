@@ -63,9 +63,9 @@ export class Harness {
 		return file;
 	}
 
-	/** Replace a note's body and keep its frontmatter, as an author's edit does. */
-	edit(path: string, body: string): void {
-		this.put(path, serialiseNote(this.frontmatter(path), body));
+	/** Replace a note's body, and its frontmatter if any is given, as an author's edit does. */
+	edit(path: string, body: string, frontmatter = this.frontmatter(path)): void {
+		this.put(path, serialiseNote(frontmatter, body));
 	}
 
 	remove(path: string): void {

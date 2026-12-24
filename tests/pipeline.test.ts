@@ -255,6 +255,13 @@ test("an image costs the page none of the text around the next one", () => {
 	);
 });
 
+test("an image or a line break after a link or a formula stays", () => {
+	const link = pageOf("[[Page]]").slice("<p>".length, -"</p>".length);
+	assert.equal(pageOf("See [[Page]] and ![[img.png]]"), `<p>See ${link} and ${image("img.png")}</p>`);
+	assert.equal(pageOf("$x$ is ![[img.png]] here"), `<p>${maths("x")} is ${image("img.png")} here</p>`);
+	assert.equal(pageOf("See [[Page]] now  \nand then"), `<p>See ${link} now<br />and then</p>`);
+});
+
 test("an image has the width that its author gave it", () => {
 	const wide = (width: number) => `<ac:image ac:width="${width}"><ri:attachment ri:filename="img.png" /></ac:image>`;
 	assert.equal(
