@@ -103,8 +103,6 @@ These properties control a single note:
 | `connie-title` | The title of the page. It overrides **Page title source**. |
 | `connie-page-id` | The number of the page. The plugin writes it after the first publish, so that a note which is moved or renamed keeps its page. Remove it from a copy of a note. |
 | `connie-dont-change-parent-page` | `true` leaves the page where someone moved it in Confluence. |
-| `connie-content-type` | `page` (the default) or `blogpost`. |
-| `connie-blog-post-date` | No effect: a blog post gets the date of its first publish. The note is not published if the value is not a date like `2026-03-31`. |
 | `tags` | The labels of the page. |
 
 ### Which pages can be overwritten
@@ -123,7 +121,9 @@ The plugin never overwrites these pages. It reports the note instead:
 - a page that someone else was the last to edit, which it does not move either;
 - the parent page and the pages above it. The exception is the root landing note, if you turn
   that on, and only while nobody else has edited the parent page;
-- a page outside the parent page, or a blog post, that only has the same title.
+- a page outside the parent page that only has the same title;
+- a blog post. The plugin publishes pages only, so it also leaves out a note with
+  `connie-content-type: blogpost`.
 
 ## Shape the page tree
 

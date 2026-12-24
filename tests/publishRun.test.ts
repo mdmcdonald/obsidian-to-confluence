@@ -164,7 +164,8 @@ for (const preserveFolderStructure of [true, false]) {
 			const results = await h.publish();
 			assert.deepEqual(publishedPaths(results).sort(), ["Docs/Sub/a.md", "Docs/Sub/z.md", "Docs/c.md"]);
 			assert.deepEqual(results.failedFiles.map(({ fileName }) => fileName).sort(), ["Docs/Sub/README.md", "Docs/b.md"]);
-			for (const { reason } of results.failedFiles) assert.match(reason, /^Could not be converted\. Provided/);
+			for (const { reason } of results.failedFiles)
+				assert.match(reason, /^Could not be converted\. Its connie-content-type is "wiki"/);
 
 			h.edit("Docs/Sub/README.md", "Text", {});
 			assert.deepEqual(publishedPaths(await h.publish()), ["Docs/Sub/README.md"]);

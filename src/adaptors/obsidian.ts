@@ -499,7 +499,17 @@ export default class ObsidianAdaptor implements NoteLoader {
 		if (!(file instanceof TFile) || plainTitle === undefined) {
 			throw new Error(`${path} is not in the publish set.`);
 		}
-		const frontmatter = this.frontmatterOf(path) ?? {};
+		const frontmatter = { ...this.frontmatterOf(path) };
+		const contentType = frontmatter["connie-content-type"];
+		if (contentType != null && contentType !== "page") {
+			throw new Error(
+				`Its connie-content-type is "${contentType}", and the plugin only publishes pages. To publish the note as a page, ` +
+					"remove connie-content-type from it. If its connie-page-id is the number of a blog post, remove that too.",
+			);
+		}
+		// Either of these can tell the library to make a blog post.
+		delete frontmatter["connie-content-type"];
+		delete frontmatter["connie-blog-post-date"];
 		const links = this.linksOn(path);
 		const diagnostics: Diagnostic[] = [];
 		const report: ReportLink = (kind, target, detail) =>

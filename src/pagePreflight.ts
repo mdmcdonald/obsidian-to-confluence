@@ -18,6 +18,8 @@ import { titleKey } from "./titleResolution";
 
 export interface RemotePage {
 	id: string;
+	/** A number can also lead to something else, such as "blogpost" or "comment". */
+	type: string;
 	title: string;
 	/** Root first. */
 	ancestorIds: string[];
@@ -26,7 +28,7 @@ export interface RemotePage {
 export interface PreflightContext {
 	/** Undefined when Confluence has no such page. */
 	pageById(id: string): Promise<RemotePage | undefined>;
-	pageByTitle(title: string, contentType: string): Promise<RemotePage | undefined>;
+	pageByTitle(title: string): Promise<RemotePage | undefined>;
 	/** The configured parent page. Every published page is somewhere below it. */
 	parentPageId: string;
 	/** The pages above the configured parent page. */
@@ -113,7 +115,7 @@ function choosePage(
 	holder: RemotePage | undefined,
 	context: PreflightContext,
 ): Outcome {
-	const { absoluteFilePath: path, contentType, pageTitle: title } = file;
+	const { absoluteFilePath: path, pageTitle: title } = file;
 	if (holder === undefined || holder.id === known?.id) return { pageId: known?.id };
 	if (holder.id === context.parentPageId) {
 		return { reason: `"${title}" is the title of the parent page itself. Give this note another title.` };
@@ -122,7 +124,7 @@ function choosePage(
 	// The address in the settings has changed, but the number and the title in the note
 	// still fit together, so this is the same Confluence.
 	if (owner === undefined && context.foreignIdOf(path) === holder.id) return { pageId: holder.id };
-	if (contentType === "page" && !holder.ancestorIds.includes(context.parentPageId)) {
+	if (!holder.ancestorIds.includes(context.parentPageId)) {
 		return {
 			reason:
 				`The title "${title}" is already used by Confluence page ${holder.id}, which is not under the parent page. ` +
@@ -138,14 +140,7 @@ function choosePage(
 					"Delete or rename that page, or give this note another title.",
 			};
 		}
-		if (contentType === "page" || owner === path) return { pageId: holder.id };
-		// Blog posts have no place in the page tree, so nothing says that this one was
-		// published from here.
-		return {
-			reason:
-				`There is a blog post "${title}" already. To replace it, set connie-page-id to ${holder.id} in this note. ` +
-				"Otherwise give this note another title.",
-		};
+		return { pageId: holder.id };
 	}
 	const ownerTitle = context.titleOf(owner);
 	if (isFolderPagePath(owner) || (ownerTitle !== undefined && titleKey(ownerTitle) === titleKey(title))) {
@@ -168,15 +163,22 @@ function choosePage(
 
 /** Decide which page a note or folder is written to. */
 async function findPage(file: FolderTreeNode["file"], context: PreflightContext): Promise<Outcome> {
-	const { absoluteFilePath: path, contentType, pageTitle: title, pageId } = file;
+	const { absoluteFilePath: path, pageTitle: title, pageId } = file;
 	// The folder keeps the page of its landing note, and that keeps its text and title.
 	const heldBack = context.pageOfHeldBackLanding(path);
-	if (heldBack !== undefined && (await context.pageById(heldBack))) return { pageId: heldBack };
+	if (heldBack !== undefined && (await context.pageById(heldBack))?.type === "page") return { pageId: heldBack };
 
 	const refusal = pageId && refusedId(String(pageId), path, context);
 	if (refusal) return refusal;
 
 	const known = pageId ? await context.pageById(String(pageId)) : undefined;
+	if (known && known.type !== "page") {
+		return {
+			reason:
+				`Its connie-page-id, ${known.id}, is a ${known.type} in Confluence and not a page. ` +
+				"Remove connie-page-id from this note, and it gets a page of its own.",
+		};
+	}
 	if (known && isUnrelated(known, file, context)) {
 		return {
 			reason:
@@ -184,9 +186,8 @@ async function findPage(file: FolderTreeNode["file"], context: PreflightContext)
 				"If the number is from another Confluence, remove connie-page-id. If it is the right page, move it under the parent page first.",
 		};
 	}
-	// Blog posts of different days can share a title.
-	if (known && (known.title === title || contentType === "blogpost")) return { pageId: known.id };
-	return choosePage(file, known, await context.pageByTitle(title, contentType), context);
+	if (known?.title === title) return { pageId: known.id };
+	return choosePage(file, known, await context.pageByTitle(title), context);
 }
 
 function pagesBelow(node: FolderTreeNode): FolderTreeNode[] {

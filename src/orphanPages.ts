@@ -9,7 +9,7 @@ import type { OrphanSummary } from "./publishResults";
 /** The part of the Confluence client this module needs. */
 export interface OrphanPageClient {
 	content: {
-		getContentById(parameters: { id: string }): Promise<unknown>;
+		getContentById(parameters: { id: string }): Promise<{ type?: string }>;
 		deleteContent(parameters: { id: string }): Promise<unknown>;
 	};
 }
@@ -20,18 +20,6 @@ export interface OrphanPageClient {
  */
 const LOOKUP_LIMIT = 100;
 
-async function findMissing(ids: string[], client: OrphanPageClient): Promise<string[]> {
-	const missing: string[] = [];
-	for (const id of ids) {
-		try {
-			await client.content.getContentById({ id });
-		} catch (e) {
-			if (isPageNotFound(e)) missing.push(id);
-		}
-	}
-	return missing;
-}
-
 /** Report or trash orphaned pages. In "trash" mode, `limit` caps one publish (0 = no limit). */
 export async function handleOrphanPages(
 	ids: string[],
@@ -39,16 +27,28 @@ export async function handleOrphanPages(
 	limit: number,
 	client: OrphanPageClient,
 ): Promise<OrphanSummary> {
-	const summary: OrphanSummary = { action, ids, removed: [], alreadyGone: [], failed: [] };
-	let remaining = ids;
+	const summary: OrphanSummary = { action, ids, removed: [], alreadyGone: [], blogPosts: [], failed: [] };
+	/** Whether this is a page that is still there. What needs no decision is noted in the summary. */
+	const isPage = async (id: string): Promise<boolean> => {
+		try {
+			const { type } = await client.content.getContentById({ id });
+			if (type === "blogpost") summary.blogPosts.push(id);
+			return type === "page";
+		} catch (error) {
+			if (!isPageNotFound(error)) throw error;
+			summary.alreadyGone.push(id);
+			return false;
+		}
+	};
 
 	// Pages someone has already removed need no decision, so they are neither
 	// reported again nor counted against the limit.
 	if (action === "report" || exceedsRemovalCap(ids.length, limit)) {
-		summary.alreadyGone = await findMissing(ids.slice(0, LOOKUP_LIMIT), client);
-		remaining = ids.filter((id) => !summary.alreadyGone.includes(id));
+		for (const id of ids.slice(0, LOOKUP_LIMIT)) await isPage(id).catch(() => undefined);
 	}
 	if (action === "report") return summary;
+	const settled = new Set([...summary.alreadyGone, ...summary.blogPosts]);
+	const remaining = ids.filter((id) => !settled.has(id));
 	if (exceedsRemovalCap(remaining.length, limit)) return { ...summary, blockedByLimit: limit };
 
 	for (const id of remaining) {
@@ -60,6 +60,7 @@ export async function handleOrphanPages(
 			continue;
 		}
 		try {
+			if (!(await isPage(id))) continue;
 			await client.content.deleteContent({ id });
 			summary.removed.push(id);
 		} catch (e) {
