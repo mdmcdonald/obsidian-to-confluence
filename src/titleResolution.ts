@@ -12,10 +12,8 @@ import { overwriteComments } from "./comments";
 import { firstHeading } from "./markdownBlocks";
 import { plainText } from "./plainText";
 import { INVISIBLE } from "./sentinels";
+import type { TitleSource } from "./settings";
 import { stripQuotes } from "./text";
-
-/** Where a page's title comes from, before `connie-title` overrides. */
-export type TitleSource = "frontmatter" | "first-heading" | "filename";
 
 /**
  * What Confluence tells titles in a space apart by. "Radar" and "radar" cannot both
@@ -29,7 +27,7 @@ export function titleKey(title: string): string {
 export const MAX_TITLE_LENGTH = 255;
 
 /** Which rule produced the title. */
-export type ResolvedTitleSource = "connie-title" | "frontmatter" | "first-heading" | "filename";
+export type ResolvedTitleSource = "connie-title" | TitleSource;
 
 export interface ResolvedTitle {
 	title: string;

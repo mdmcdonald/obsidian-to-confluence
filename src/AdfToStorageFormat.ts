@@ -20,9 +20,7 @@ import {
 	type PageLink,
 	type QuoteMark,
 } from "./sentinels";
-
-/** How LaTeX is shown (see StorageFormatOptions). */
-export type LatexRendering = "appfire" | "fallback";
+import type { LatexRendering } from "./settings";
 
 export interface StorageFormatOptions {
 	/**

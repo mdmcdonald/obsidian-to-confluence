@@ -1,7 +1,6 @@
 import type { TitleRename } from "./publishIndex";
 import type { Diagnostic } from "./diagnostics";
-
-export type DeletedNoteAction = "off" | "report" | "trash";
+import type { DeletedNoteAction } from "./settings";
 
 export interface FailedFile {
 	fileName: string;
