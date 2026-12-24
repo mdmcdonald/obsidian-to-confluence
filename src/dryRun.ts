@@ -196,7 +196,6 @@ function renderLandingConflicts(input: DryRunInput): string[] {
 
 const ORIGIN_LABEL: Record<FolderTitleOrigin, string> = {
 	landing: "landing note",
-	"display-map": "folder display names",
 	segment: "folder name",
 	qualified: "parent folder added, because the title is not unique",
 	hash: "short code added, because the title is not unique",

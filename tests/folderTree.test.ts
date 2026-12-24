@@ -201,19 +201,19 @@ test("a folder with exactly one candidate raises no conflict", () => {
 });
 
 // ---------------------------------------------------------------------------
-// F2 — folder titles from landings and display names
+// F2 — folder titles from landings
 // ---------------------------------------------------------------------------
 
 /** A preferredTitle function backed by a plain map, for the tests below. */
 const prefer =
-	(map: Record<string, { title: string; origin: any }>) =>
-	(relPath: string): { title: string; origin: any } | undefined =>
+	(map: Record<string, string>) =>
+	(relPath: string): string | undefined =>
 		map[relPath];
 
 test("a folder takes its landing file's resolved title", () => {
 	const s = deriveStructure(["r/radar/index.md", "r/radar/x.md", "r/other.md"]);
 	const { titles, origins } = computeFolderTitles(s.folders, [], {
-		preferredTitle: prefer({ radar: { title: "Radar", origin: "landing" } }),
+		preferredTitle: prefer({ radar: "Radar" }),
 	});
 	assert.equal(titles.get("radar"), "Radar");
 	assert.equal(origins.get("radar"), "landing");
@@ -222,10 +222,10 @@ test("a folder takes its landing file's resolved title", () => {
 test("two folders preferring the same title are both qualified by their parent", () => {
 	const s = deriveStructure(["r/radar/layer/x.md", "r/ew/layer/y.md", "r/other.md"]);
 	const preferred = {
-		radar: { title: "Radar Architecture", origin: "landing" as const },
-		ew: { title: "EW Architecture", origin: "landing" as const },
-		"radar/layer": { title: "Operational functions (L1A)", origin: "landing" as const },
-		"ew/layer": { title: "Operational functions (L1A)", origin: "landing" as const },
+		radar: "Radar Architecture",
+		ew: "EW Architecture",
+		"radar/layer": "Operational functions (L1A)",
+		"ew/layer": "Operational functions (L1A)",
 	};
 	const { titles, origins } = computeFolderTitles(s.folders, [], { preferredTitle: prefer(preferred) });
 
@@ -245,8 +245,8 @@ test("a preferred title colliding with a file page title is qualified too", () =
 	const s = deriveStructure(["r/radar/layer/x.md", "r/other.md"]);
 	const { titles } = computeFolderTitles(s.folders, ["Operational functions"], {
 		preferredTitle: prefer({
-			radar: { title: "Radar", origin: "landing" },
-			"radar/layer": { title: "Operational functions", origin: "landing" },
+			radar: "Radar",
+			"radar/layer": "Operational functions",
 		}),
 	});
 	assert.notEqual(titles.get("radar/layer"), "Operational functions");
@@ -266,7 +266,7 @@ test("segment mode reproduces the pre-existing titles exactly", () => {
 test("a preferredTitle returning undefined falls back to the folder name", () => {
 	const s = deriveStructure(["r/named/x.md", "r/plain/y.md", "r/other.md"]);
 	const { titles, origins } = computeFolderTitles(s.folders, [], {
-		preferredTitle: prefer({ named: { title: "A Real Name", origin: "landing" } }),
+		preferredTitle: prefer({ named: "A Real Name" }),
 	});
 	assert.equal(titles.get("named"), "A Real Name");
 	assert.equal(titles.get("plain"), "plain");
@@ -317,11 +317,7 @@ test("a folder titled from its landing keeps that title instead of colliding wit
 		["r/domain/radar/x.md", "X"],
 		["r/other.md", "Other"],
 	]);
-	const preferred = (rel: string) => {
-		const landing = s.indexFileByFolder.get(rel);
-		const t = landing ? titles.get(landing) : undefined;
-		return t ? { title: t, origin: "landing" as const } : undefined;
-	};
+	const preferred = (rel: string) => titles.get(s.indexFileByFolder.get(rel) ?? "");
 
 	// The buggy input: every title, landings included.
 	const buggy = computeFolderTitles(s.folders, titles.values(), { preferredTitle: preferred });
@@ -351,11 +347,7 @@ test("a NON-landing file with the folder's preferred title still forces qualific
 		["r/domain/radar/x.md", "X"],
 		["r/radar-overview.md", "Radar"], // a real page, not a landing
 	]);
-	const preferred = (rel: string) => {
-		const landing = s.indexFileByFolder.get(rel);
-		const t = landing ? titles.get(landing) : undefined;
-		return t ? { title: t, origin: "landing" as const } : undefined;
-	};
+	const preferred = (rel: string) => titles.get(s.indexFileByFolder.get(rel) ?? "");
 	const { titles: out } = computeFolderTitles(s.folders, titlesExcludingLandings(titles, s), {
 		preferredTitle: preferred,
 	});
@@ -378,11 +370,11 @@ test("a qualified or hashed folder title fits Confluence's limit", () => {
 	const s = deriveStructure(["r/a/x/1.md", "r/b/x/2.md", "r/other.md"]);
 	const long = "L".repeat(250);
 	const { titles } = computeFolderTitles(s.folders, [], {
-		preferredTitle: (folder) => (folder.endsWith("/x") ? { title: long, origin: "landing" } : undefined),
+		preferredTitle: (folder) => (folder.endsWith("/x") ? long : undefined),
 	});
 	assert.deepEqual([titles.get("a/x"), titles.get("b/x")], [`a / ${long}`, `b / ${long}`]);
 	const tooLong = computeFolderTitles(s.folders, [], {
-		preferredTitle: (folder) => (folder.endsWith("/x") ? { title: "L".repeat(255), origin: "landing" } : undefined),
+		preferredTitle: (folder) => (folder.endsWith("/x") ? "L".repeat(255) : undefined),
 	});
 	assert.deepEqual([tooLong.origins.get("a/x"), tooLong.titles.get("a/x")?.length], ["hash", 255]);
 	assert.notEqual(tooLong.titles.get("a/x"), tooLong.titles.get("b/x"));

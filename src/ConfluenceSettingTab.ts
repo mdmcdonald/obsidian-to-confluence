@@ -147,14 +147,8 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		);
 		this.addChoice("folderTitleSource", "Folder page title source", "Where the title of a folder's page comes from.", {
 			segment: "Folder name (default)",
-			landing: "Title of its landing note, or else its display name or folder name",
+			landing: "Title of its landing note, or else the folder name",
 		});
-		this.addJsonMap(
-			"folderDisplayNames",
-			"Folder display names",
-			'JSON that gives folders a title. A key is a folder name, or a path in the publish folder, which wins over a name. Used only when "Folder page title source" is not the folder name.',
-			'{\n  "04_Nodes": "Node catalogue"\n}',
-		);
 		this.addToggle(
 			"publishRootLanding",
 			"Publish the root landing note into the parent page",
@@ -400,12 +394,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 	}
 
 	/** JSON that maps texts to texts. While it is not valid it is not saved, and the reason is shown. */
-	private addJsonMap(
-		key: "folderDisplayNames" | "labelPrefixes",
-		name: string,
-		description: string,
-		placeholder: string,
-	): void {
+	private addJsonMap(key: "labelPrefixes", name: string, description: string, placeholder: string): void {
 		const setting = this.addSetting(name, description);
 		const showError = errorLine(setting);
 		setting.addTextArea((area) => {

@@ -68,55 +68,22 @@ test("without folder pages, landing notes are ordinary notes", () => {
 	assert.equal(index.titleOfFolder("r/A"), undefined);
 });
 
-test("a folder is titled from its landing note, else the display names, else its own name", () => {
+test("a folder is titled from its landing note, unless that is only titled from its file name", () => {
 	const index = indexOf(
 		{
 			"r/radar/index.md": { frontmatter: { title: "Radar Architecture" } },
 			"r/ew/README.md": { body: "# Electronic Warfare\n" },
-			"r/ew/04_Nodes/a.md": {},
-			"r/radar/04_Nodes/b.md": {},
-			"r/plain/c.md": {},
+			"r/plain/README.md": {},
+			"r/plain/nodes/c.md": {},
 		},
-		{
-			...FRONTMATTER,
-			folderTitleSource: "landing",
-			folderToPublish: "r",
-			folderDisplayNames: { "ew/04_Nodes": "EW nodes", "04_Nodes": "Node catalogue", radar: "Not used" },
-		},
+		{ ...FRONTMATTER, folderTitleSource: "landing" },
 	);
 	assert.deepEqual(folderTitles(index), [
 		"ew: Electronic Warfare [landing]",
-		"ew/04_Nodes: EW nodes [display-map]",
 		"plain: plain [segment]",
+		"plain/nodes: nodes [segment]",
 		"radar: Radar Architecture [landing]",
-		"radar/04_Nodes: Node catalogue [display-map]",
 	]);
-});
-
-test("the path of a display name starts at the publish folder, wherever the notes are", () => {
-	const settings = { folderTitleSource: "landing", folderToPublish: "Docs" } as const;
-	const names = { "Eng/Radar": "Radar engineering", "Eng/Sonar": "Sonar engineering", "Other/Lab": "Laboratory" };
-	const deeper = { "Docs/Eng/Radar/a.md": {}, "Docs/Eng/Sonar/b.md": {} };
-	assert.deepEqual(folderTitles(indexOf(deeper, { ...settings, folderDisplayNames: names })), [
-		"Radar: Radar engineering [display-map]",
-		"Sonar: Sonar engineering [display-map]",
-	]);
-	const outside = { "Docs/Eng/Radar/a.md": {}, "Other/Lab/b.md": {} };
-	assert.deepEqual(folderTitles(indexOf(outside, { ...settings, folderDisplayNames: names })), [
-		"Docs: Docs [segment]",
-		"Docs/Eng: Eng [segment]",
-		"Docs/Eng/Radar: Radar engineering [display-map]",
-		"Other: Other [segment]",
-		"Other/Lab: Laboratory [display-map]",
-	]);
-});
-
-test("a landing note titled from its file name says nothing about its folder", () => {
-	const index = indexOf(
-		{ "r/radar/index.md": {}, "r/ew/README.md": {}, "r/a.md": {} },
-		{ folderTitleSource: "landing", folderDisplayNames: { ew: "Electronic Warfare" } },
-	);
-	assert.deepEqual(folderTitles(index), ["ew: Electronic Warfare [display-map]", "radar: radar [segment]"]);
 });
 
 test("an ordinary note gives way to a folder titled the same by its landing note", () => {

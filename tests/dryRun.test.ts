@@ -34,7 +34,6 @@ const FULL: DryRunInput = {
 	],
 	folderTitles: [
 		{ relPath: "domain/radar", title: "Radar", origin: "landing" },
-		{ relPath: "04_Nodes", title: "Node catalogue", origin: "display-map" },
 		{ relPath: "misc", title: "misc", origin: "segment" },
 		{ relPath: "ew/architecture", title: "ew / architecture", origin: "qualified" },
 		{ relPath: "dup", title: "dup (4a1a73)", origin: "hash" },
@@ -141,7 +140,6 @@ test("a landing conflict marks the winning candidate and the ignored ones", () =
 test("every folder title names where it came from", () => {
 	const report = formatDryRunReport(FULL);
 	assert.match(report, /`domain\/radar` \| Radar \| landing note/);
-	assert.match(report, /`04_Nodes` \| Node catalogue \| folder display names/);
 	assert.match(report, /`misc` \| misc \| folder name/);
 	assert.match(report, /`ew\/architecture` \| ew \/ architecture \| parent folder added, /);
 	assert.match(report, /`dup` \| dup \(4a1a73\) \| short code added, /);

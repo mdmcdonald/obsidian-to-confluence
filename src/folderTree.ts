@@ -7,8 +7,8 @@
  * which many folders share. This tree has:
  *
  *   - the common path of the whole publish set as its root, in every batch;
- *   - a unique title for every folder page, taken from its landing note or a
- *     display name, and preceded by the parent folder's only when it has to be;
+ *   - a unique title for every folder page, taken from its landing note or its own
+ *     name, and preceded by the parent folder's only when it has to be;
  *   - a README, an index note or a note named like its folder as the folder's page.
  *
  * The conversion of a note is passed in, so this needs neither the library nor
@@ -157,14 +157,11 @@ export function deriveStructure(allFilePaths: string[]): DerivedStructure {
 // --- Folder title assignment (parent-qualified, collision-safe) -------------
 
 /** Where a folder's final title came from — surfaced in the dry-run report. */
-export type FolderTitleOrigin = "landing" | "display-map" | "segment" | "qualified" | "hash";
+export type FolderTitleOrigin = "landing" | "segment" | "qualified" | "hash";
 
 export interface FolderTitleOptions {
-	/**
-	 * The title this folder would like: its landing file's resolved title, or a
-	 * display-name override. Returning undefined keeps the bare segment name.
-	 */
-	preferredTitle?: (folderRelPath: string) => { title: string; origin: FolderTitleOrigin } | undefined;
+	/** The title that a folder's landing note gives it. Undefined keeps the folder's own name. */
+	preferredTitle?: (folderRelPath: string) => string | undefined;
 }
 
 export interface FolderTitleResult {
@@ -175,8 +172,8 @@ export interface FolderTitleResult {
 /**
  * Assign a unique title to every folder.
  *
- * A folder keeps its preferred title (landing file title, display-name entry,
- * or bare segment name) only if no other folder and no file page uses it.
+ * A folder keeps its preferred title (that of its landing note, or its own name)
+ * only if no other folder and no file page uses it.
  * Otherwise every folder that shares the title is qualified with its parent's
  * title ("Radar Architecture / Operational functions (L1A)"), going further up
  * as needed, with "Name (hash)" as the last resort.
@@ -201,10 +198,9 @@ export function computeFolderTitles(
 	const preferred = new Map<string, string>();
 	const origins = new Map<string, FolderTitleOrigin>();
 	for (const f of folders) {
-		const pref = opts.preferredTitle?.(f.relPath);
-		const seg = baseName(f.relPath);
-		preferred.set(f.relPath, pref?.title || seg);
-		origins.set(f.relPath, pref?.title ? pref.origin : "segment");
+		const title = opts.preferredTitle?.(f.relPath);
+		preferred.set(f.relPath, title || baseName(f.relPath));
+		origins.set(f.relPath, title ? "landing" : "segment");
 	}
 
 	const baseCount = new Map<string, number>();
