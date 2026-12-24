@@ -7,9 +7,10 @@
  * the rules can be tested without Obsidian.
  */
 import { attachmentNameFor, isAssetExtension, joinBaseUrl, type AttachmentRequest } from "./attachments";
-import { isLandingFileName, resolveRelativePath, splitPath } from "./folderTree";
+import { isLandingFileName } from "./folderTree";
 import type { LinkDiagnosticKind } from "./linkDiagnostics";
 import type { LinkDestination, LinkProblem, PageLinks } from "./linkSyntax";
+import { resolveRelativePath, splitPath } from "./paths";
 import type { PublishIndex } from "./publishIndex";
 import type { ObsidianPluginSettings } from "./settings";
 

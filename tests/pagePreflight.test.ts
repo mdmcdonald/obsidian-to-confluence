@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
 import type { FolderTreeNode } from "../src/folderTree";
 import { checkPages, type PreflightContext, type RemotePage } from "../src/pagePreflight";
 
@@ -9,7 +10,7 @@ const TOP = "TOP";
 const page = (path: string, title: string, children: FolderTreeNode[] = [], extra = {}): FolderTreeNode => ({
 	name: title,
 	children,
-	file: { absoluteFilePath: path, pageTitle: title, pageId: undefined, contentType: "page", ...extra },
+	file: { absoluteFilePath: path, pageTitle: title, pageId: undefined, contentType: "page", ...extra } as LocalAdfFile,
 });
 const folder = (title: string, children: FolderTreeNode[]) => page(`__folder__/${title}`, title, children);
 const root = (...children: FolderTreeNode[]) => page("__folder__/r", "Parent", children);

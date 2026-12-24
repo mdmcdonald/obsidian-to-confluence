@@ -6,7 +6,7 @@
  * they belong in one list, in the settings or in a file of the vault.
  */
 
-import { isPathInFolder, relativeTo } from "./folderTree";
+import { isPathInFolder, relativeTo } from "./paths";
 import { stripQuotes } from "./text";
 
 /** A compiled predicate: true when the (publish-folder-relative) path is excluded. */

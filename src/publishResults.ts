@@ -2,8 +2,6 @@ import type { UploadAdfFileResult } from "@markdown-confluence/lib";
 import type { TitleRename } from "./publishIndex";
 import type { LinkDiagnostic } from "./linkDiagnostics";
 
-export type { LinkDiagnostic, LinkDiagnosticKind } from "./linkDiagnostics";
-
 export type DeletedNoteAction = "off" | "report" | "trash";
 
 export interface FailedFile {
@@ -29,7 +27,7 @@ export interface UploadResults {
 	errorMessage: string | null;
 	failedFiles: FailedFile[];
 	filesUploadResult: UploadAdfFileResult[];
-	renamedFiles: TitleRename[];
+	renamedFiles: readonly TitleRename[];
 	/** Count of notes skipped as unchanged. */
 	skipped?: number;
 	/** Something about the whole publish that looks wrong, though it did not fail. */

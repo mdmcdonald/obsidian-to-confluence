@@ -4,10 +4,10 @@ import type { LatexRendering } from "./AdfToStorageFormat";
 import { DEFAULT_ASSET_EXTENSIONS, type AssetLinkMode } from "./attachments";
 import type { ChildrenMacroMode } from "./folderTree";
 import type { PNGQuality } from "./MermaidElectronPNGRenderer";
+import { vaultPath } from "./paths";
 import type { DeletedNoteAction } from "./publishResults";
 import { withoutFolderRecords, type PublishRecord } from "./publishState";
 import type { LabelSources } from "./taxonomyLabels";
-import { vaultPath } from "./text";
 import type { ConsumeFirstHeading, TitleSource } from "./titleResolution";
 
 export interface ObsidianPluginSettings extends ConfluenceUploadSettings.ConfluenceSettings {

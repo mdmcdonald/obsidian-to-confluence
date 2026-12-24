@@ -2,44 +2,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-	commonPathOf,
-	isPathInFolder,
-	relativeTo,
-	splitPath,
 	deriveStructure,
 	computeFolderTitles,
 	buildTree,
 	childrenMacroNode,
+	isFolderPagePath,
 	wantsChildrenMacro,
 	titlesExcludingLandings,
+	type BuildTreeContext,
+	type ChildrenMacroMode,
+	type FolderTreeNode,
 } from "../src/folderTree";
-
-// ---------------------------------------------------------------------------
-// path helpers
-// ---------------------------------------------------------------------------
-
-test("commonPathOf returns the deepest shared segment prefix", () => {
-	assert.equal(commonPathOf(["a/b/c.md", "a/b/d.md"]), "a/b");
-	assert.equal(commonPathOf(["a/b/c.md", "a/x/d.md"]), "a");
-	assert.equal(commonPathOf(["a/c.md", "b/d.md"]), "");
-	assert.equal(commonPathOf(["only/one/file.md"]), "only/one/file.md");
-	assert.equal(commonPathOf([]), "");
-});
-
-test("relativeTo strips a base prefix", () => {
-	assert.equal(relativeTo("a/b", "a/b/c/d.md"), "c/d.md");
-	assert.equal(relativeTo("", "a/b.md"), "a/b.md");
-	assert.equal(relativeTo("a/b", "a/b/f.md"), "f.md");
-	assert.deepEqual(splitPath("/a//b/"), ["a", "b"]);
-});
-
-test("publishing-folder checks are segment-aware and support vault root", () => {
-	assert.equal(isPathInFolder("Docs/page.md", "Docs"), true);
-	assert.equal(isPathInFolder("Docs/sub/page.md", "Docs/"), true);
-	assert.equal(isPathInFolder("Docs-old/page.md", "Docs"), false);
-	assert.equal(isPathInFolder("anything/page.md", ""), true);
-	assert.equal(isPathInFolder("anything/page.md", "/"), true);
-});
+import type { MarkdownFile } from "@markdown-confluence/lib";
+import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
 
 // ---------------------------------------------------------------------------
 // deriveStructure
@@ -106,104 +81,71 @@ test("folder titles fall back to a hash when fully qualified still collides", ()
 // buildTree
 // ---------------------------------------------------------------------------
 
-const convertFile = (mf: { pageTitle: string; absoluteFilePath: string }) => ({
-	...mf,
-	contents: { type: "doc" },
-});
-const folderFileAdf = { type: "doc", folder: true };
-const mk = (p: string) => ({
-	pageTitle: p.split("/").pop()!.replace(/\.md$/, ""),
-	absoluteFilePath: p,
-	fileName: p.split("/").pop()!,
-	frontmatter: {},
-	tags: [],
-	pageId: undefined,
-	dontChangeParentPageId: false,
-	contentType: "page",
+const BLANK = { type: "doc" as const, version: 1 as const, content: [] };
+
+const note = (path: string, frontmatter = {}): MarkdownFile => ({
+	absoluteFilePath: path,
+	fileName: path.split("/").pop()!,
+	pageTitle: path.split("/").pop()!.replace(/\.md$/, ""),
+	folderName: "",
+	frontmatter,
+	contents: "",
 });
 
-function ctxFor(allPaths: string[]) {
-	const s = deriveStructure(allPaths);
-	const folderTitle = computeFolderTitles(
-		s.folders,
-		allPaths.map((p) => p.split("/").pop()!.replace(/\.md$/, "")),
-	).titles;
-	return {
-		commonPath: s.commonPath,
-		folderTitle,
-		indexFileByFolder: s.indexFileByFolder,
-		folderFileAdf,
-		convertFile,
+/** The tree of a batch, as an outline of titles. A folder page without a note is in brackets. */
+function outline(all: string[], batch = all, context: Partial<BuildTreeContext> = {}): string[] {
+	const lines = (node: FolderTreeNode, indent: string): string[] => {
+		const { absoluteFilePath: path, pageTitle } = node.file;
+		const line = isFolderPagePath(path) ? `[${pageTitle}]` : pageTitle;
+		return [indent + line, ...node.children.flatMap((child) => lines(child, `${indent}  `))];
 	};
+	return lines(
+		treeOf(
+			all,
+			batch.map((path) => note(path)),
+			context,
+		),
+		"",
+	);
 }
 
-// Collect (title, depth, isFolder, srcPath) for every non-root node.
-function flatten(node: any, depth = 0, isRoot = true, out: any[] = []) {
-	if (!isRoot) {
-		const isFolder = !!node.file?.contents?.folder;
-		out.push({ title: node.file?.pageTitle, depth, isFolder, src: node.file?.absoluteFilePath });
-	}
-	for (const c of node.children) flatten(c, depth + 1, false, out);
-	return out;
+function treeOf(all: string[], batch: MarkdownFile[], context: Partial<BuildTreeContext> = {}): FolderTreeNode {
+	const structure = deriveStructure(all);
+	const titles = new Map(all.map((path) => [path, note(path).pageTitle]));
+	return buildTree(batch, {
+		structure,
+		folderTitle: computeFolderTitles(structure.folders, titlesExcludingLandings(titles, structure)).titles,
+		folderFileAdf: { ...BLANK },
+		childrenMacro: "off",
+		convertFile: ({ pageTitle, absoluteFilePath }) =>
+			({ pageTitle, absoluteFilePath, contents: { ...BLANK } }) as Partial<LocalAdfFile> as LocalAdfFile,
+		...context,
+	});
 }
 
-test("buildTree preserves full nesting for a single deep file (the bug)", () => {
-	const ALL = [
-		"content/domain/radar/architecture/L2-06.md",
-		"content/domain/radar/architecture/L2-39.md",
-		"content/domain/ew/architecture/L2-06.md",
-	];
-	const ctx = ctxFor(ALL);
-	// Publish ONLY the single deep file (worst-case batch).
-	const tree = buildTree([mk("content/domain/radar/architecture/L2-06.md")], ctx);
-	const titles = flatten(tree).map((n) => n.title);
-	// radar, an architecture folder, and the file — full chain, not collapsed
-	assert.ok(titles.includes("radar"), JSON.stringify(titles));
-	assert.ok(
-		titles.some((t) => /architecture/.test(t)),
-		JSON.stringify(titles),
-	);
-	assert.ok(titles.includes("L2-06"), JSON.stringify(titles));
+test("a batch of one note has every folder above it, with the titles of the whole set", () => {
+	const all = ["content/radar/architecture/a.md", "content/radar/architecture/b.md", "content/ew/architecture/a.md"];
+	assert.deepEqual(outline(all, [all[0]]), ["[]", "  [radar]", "    [radar / architecture]", "      a"]);
+	assert.deepEqual(outline(all), [
+		"[]",
+		"  [radar]",
+		"    [radar / architecture]",
+		"      a",
+		"      b",
+		"  [ew]",
+		"    [ew / architecture]",
+		"      a",
+	]);
 });
 
-test("buildTree promotes a README to the folder page (titled by folder)", () => {
-	// sibling keeps common path at "root" so "Guide" is an intermediate folder
-	const ALL = ["root/Guide/README.md", "root/Guide/topic.md", "root/other.md"];
-	const ctx = ctxFor(ALL);
-	const tree = buildTree(ALL.map(mk), ctx);
-	const nodes = flatten(tree);
-	const guide = nodes.find((n) => n.title === "Guide");
-	assert.ok(guide, JSON.stringify(nodes));
-	// the README is the folder page (real source path, not a placeholder)
-	assert.equal(guide.src, "root/Guide/README.md");
-	// no separate "README" page
-	assert.equal(
-		nodes.some((n) => n.title === "README"),
-		false,
-	);
-	// topic is a child file under the folder
-	assert.ok(nodes.some((n) => n.title === "topic" && n.src === "root/Guide/topic.md"));
+test("a landing note is the page of its folder, wherever it is in the batch", () => {
+	const all = ["root/Guide/README.md", "root/other.md", "root/Guide/topic.md", "root/Empty/index.md"];
+	assert.deepEqual(outline(all), ["[]", "  other", "  README", "    topic", "  index"]);
+	assert.deepEqual(outline(all, ["root/Guide/topic.md"]), ["[]", "  [Guide]", "    topic"]);
 });
 
-test("buildTree is consistent across batches (same folder → same title)", () => {
-	const ALL = ["r/a/architecture/x.md", "r/b/architecture/y.md"];
-	const ctx = ctxFor(ALL);
-	const t1 = flatten(buildTree([mk("r/a/architecture/x.md")], ctx)).find(
-		(n) => n.isFolder && /architecture/.test(n.title),
-	);
-	const t2 = flatten(buildTree(ALL.map(mk), ctx)).find((n) => !n.isFolder && n.src === "r/a/architecture/x.md");
-	// the architecture folder under "a" has a stable title regardless of batch
-	const aArch = flatten(buildTree(ALL.map(mk), ctx)).find(
-		(n) => n.isFolder && n.src?.startsWith("__folder__") === false,
-	);
-	void t2;
-	void aArch;
-	assert.ok(t1, "folder present in single-file batch");
-	// recompute the a/architecture title directly and confirm it matches both builds
-	const want = ctx.folderTitle.get("a/architecture");
-	const single = flatten(buildTree([mk("r/a/architecture/x.md")], ctx)).find((n) => n.title === want);
-	const full = flatten(buildTree(ALL.map(mk), ctx)).find((n) => n.title === want);
-	assert.ok(single && full, `title "${want}" present in both batch builds`);
+test("a publish set of one note has no folders", () => {
+	assert.deepEqual(outline(["a/b/c.md"]), ["[]", "  c"]);
 });
 
 // ---------------------------------------------------------------------------
@@ -332,53 +274,10 @@ test("deriveStructure identifies the root landing file but never makes it a fold
 	assert.equal(s.indexFileByFolder.has(""), false);
 });
 
-test("the root landing is only promoted when buildTree is given it", () => {
-	const ALL = ["r/index.md", "r/a/x.md"];
-	const s = deriveStructure(ALL);
-	const base = {
-		commonPath: s.commonPath,
-		folderTitle: computeFolderTitles(s.folders, []).titles,
-		indexFileByFolder: s.indexFileByFolder,
-		folderFileAdf,
-		convertFile,
-	};
-
-	// Setting off (no rootLandingFile): the note is an ordinary child page.
-	const off = flatten(buildTree(ALL.map(mk), base));
-	assert.ok(
-		off.some((n) => n.src === "r/index.md" && !n.isFolder),
-		JSON.stringify(off),
-	);
-
-	// Setting on: the note is consumed by the root carrier, not published again.
-	const onTree: any = buildTree(ALL.map(mk), {
-		...base,
-		rootLandingFile: "r/index.md",
-		rootPageTitle: "Knowledge Base",
-	});
-	const on = flatten(onTree);
-	assert.equal(
-		on.some((n) => n.src === "r/index.md"),
-		false,
-		JSON.stringify(on),
-	);
-	// The root carrier holds the converted landing content and the parent's title.
-	assert.equal(onTree.file.absoluteFilePath, "r/index.md");
-	assert.equal(onTree.file.pageTitle, "Knowledge Base");
-	assert.deepEqual(onTree.file.contents, { type: "doc" });
-});
-
-test("without a root landing the root carrier stays the blank placeholder", () => {
-	const ALL = ["r/a/x.md", "r/b/y.md"];
-	const s = deriveStructure(ALL);
-	const tree: any = buildTree(ALL.map(mk), {
-		commonPath: s.commonPath,
-		folderTitle: computeFolderTitles(s.folders, []).titles,
-		indexFileByFolder: s.indexFileByFolder,
-		folderFileAdf,
-		convertFile,
-	});
-	assert.deepEqual(tree.file.contents, folderFileAdf);
+test("the root landing note is an ordinary page, unless it goes into the parent page", () => {
+	const all = ["r/index.md", "r/a/x.md"];
+	assert.deepEqual(outline(all), ["[]", "  index", "  [a]", "    x"]);
+	assert.deepEqual(outline(all, all, { rootLanding: "r/index.md" }), ["index", "  [a]", "    x"]);
 });
 
 // ---------------------------------------------------------------------------
@@ -411,61 +310,34 @@ test("the children macro node is a depth-1, title-sorted inline extension", () =
 	assert.equal(ext.attrs.parameters.macroParams.sort.value, "title");
 });
 
-test("a generated landing gets the macro appended after its own body", () => {
-	const ALL = ["r/Guide/index.md", "r/Guide/topic.md", "r/other.md"];
-	const s = deriveStructure(ALL);
-	const base = {
-		commonPath: s.commonPath,
-		folderTitle: computeFolderTitles(s.folders, []).titles,
-		indexFileByFolder: s.indexFileByFolder,
-		folderFileAdf,
-		// Model a converted document with real body content.
-		convertFile: (mf: any) => ({ ...mf, contents: { type: "doc", content: [{ type: "paragraph" }] } }),
-	};
-	const files = ALL.map((p) => ({ ...mk(p), frontmatter: p.endsWith("index.md") ? { generated: true } : {} }));
-
-	const withMacro: any = buildTree(files, { ...base, childrenMacro: "generated-landings" });
-	const guide = withMacro.children.find((c: any) => c.name === "Guide");
-	assert.equal(guide.file.contents.content.length, 2, "body paragraph plus the macro");
-	assert.equal(guide.file.contents.content[1].content[0].attrs.extensionKey, "children");
-
-	// A non-generated landing is untouched in this mode.
-	const without: any = buildTree(ALL.map(mk), { ...base, childrenMacro: "generated-landings" });
-	const guide2 = without.children.find((c: any) => c.name === "Guide");
-	assert.equal(guide2.file.contents.content.length, 1);
-});
-
-for (const childrenMacro of ["container-only", "all"] as const) {
-	test(`${childrenMacro} lists the child pages on a folder page without a landing note`, () => {
-		const ALL = ["r/Bare/x.md", "r/other.md"];
-		const s = deriveStructure(ALL);
-		const tree: any = buildTree(ALL.map(mk), {
-			commonPath: s.commonPath,
-			folderTitle: computeFolderTitles(s.folders, []).titles,
-			indexFileByFolder: s.indexFileByFolder,
-			folderFileAdf,
-			convertFile,
-			childrenMacro,
-		});
-		const bare = tree.children.find((c: any) => c.name === "Bare");
-		assert.equal(bare.file.contents.content[0].content[0].attrs.extensionKey, "children");
+/** What a folder page consists of. */
+function folderPage(name: string, childrenMacro: ChildrenMacroMode): string[] {
+	const batch = [note("r/Bare/x.md"), note("r/Guide/index.md"), note("r/Made/index.md", { generated: true })];
+	const all = [...batch.map((file) => file.absoluteFilePath), "r/other.md"];
+	const own = (text: string) => ({ ...BLANK, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+	const tree = treeOf(all, batch, {
+		childrenMacro,
+		folderFileAdf: own("page tree"),
+		convertFile: ({ absoluteFilePath }) => ({ absoluteFilePath, contents: own("note") }) as LocalAdfFile,
 	});
+	const { content }: { content: any[] } = tree.children.find((child) => child.name === name)!.file.contents;
+	return content.map((block) => block.content[0].text ?? block.content[0].attrs.extensionKey);
 }
 
-test("off leaves every folder page as it is", () => {
-	const ALL = ["r/Bare/x.md", "r/Guide/index.md", "r/other.md"];
-	const s = deriveStructure(ALL);
-	const tree: any = buildTree(ALL.map(mk), {
-		commonPath: s.commonPath,
-		folderTitle: computeFolderTitles(s.folders, []).titles,
-		indexFileByFolder: s.indexFileByFolder,
-		folderFileAdf,
-		convertFile,
-	});
-	const bare = tree.children.find((c: any) => c.name === "Bare");
-	assert.deepEqual(bare.file.contents, folderFileAdf);
-	const guide = tree.children.find((c: any) => c.name === "Guide");
-	assert.deepEqual(guide.file.contents, { type: "doc" });
+test("the list of child pages replaces the page tree of a folder, and follows the text of a note", () => {
+	const cases: [ChildrenMacroMode, bare: string[], guide: string[], made: string[]][] = [
+		["off", ["page tree"], ["note"], ["note"]],
+		["container-only", ["children"], ["note"], ["note"]],
+		["generated-landings", ["page tree"], ["note"], ["note", "children"]],
+		["all", ["children"], ["note", "children"], ["note", "children"]],
+	];
+	for (const [mode, ...expected] of cases) {
+		assert.deepEqual(
+			["Bare", "Guide", "Made"].map((name) => folderPage(name, mode)),
+			expected,
+			mode,
+		);
+	}
 });
 
 // ---------------------------------------------------------------------------

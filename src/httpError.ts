@@ -43,3 +43,17 @@ export class HTTPError extends Error {
 		super(message);
 	}
 }
+
+/**
+ * Whether Confluence itself says that a page does not exist, or is hidden from this
+ * account. A 404 from anything else (a proxy, a wrong context path) says nothing
+ * about the page, so it must not count.
+ */
+export function isPageNotFound(error: unknown): boolean {
+	if (!(error instanceof HTTPError) || error.response.status !== 404) return false;
+	try {
+		return JSON.parse(error.response.data)?.statusCode === 404;
+	} catch {
+		return false;
+	}
+}

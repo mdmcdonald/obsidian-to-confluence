@@ -43,6 +43,8 @@ export class MockDataCenter {
 	requests: MockRequest[] = [];
 	/** Return a reply to replace the modelled one, or undefined to let it run. */
 	intercept: ((request: MockRequest) => Reply | undefined) | undefined;
+	/** The server this plugin is used with does not. */
+	usesAncestorsOnCreate = false;
 	private nextId = 1000;
 
 	constructor() {
@@ -147,6 +149,7 @@ export class MockDataCenter {
 		if (path === "/api/content" && method === "POST") {
 			if (this.titleTaken(body.title)) return failure(400, "A page with this title already exists");
 			const page = this.addPage({ type: body.type, title: body.title, body: body.body?.storage?.value ?? "" });
+			if (this.usesAncestorsOnCreate) page.parent = body.ancestors?.at(-1)?.id ?? page.parent;
 			return { status: 200, json: this.describe(page) };
 		}
 
