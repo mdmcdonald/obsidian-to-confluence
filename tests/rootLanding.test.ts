@@ -76,6 +76,21 @@ test("a root landing note that is not where the page tree starts is reported", a
 	]);
 });
 
+test("the root landing note is written again after another note was in the parent page", async () => {
+	const h = await startPlugin(
+		{ "Docs/README.md": "Root", "Docs/A/README.md": "Landing of A", "Docs/A/a.md": "A", "Docs/B/b.md": "B" },
+		{ publishRootLanding: true },
+	);
+	await h.publish();
+	await h.configure({ folderToPublish: "Docs/A" });
+	await h.publish();
+	assert.match(h.dc.page("Home").body, /Landing of A/);
+	await h.configure({ folderToPublish: "Docs" });
+	await h.publish();
+	assert.match(h.dc.page("Home").body, /Root/);
+	assert.equal((await h.publish()).skipped, 4);
+});
+
 test("a parent page that cannot be read ends the publish before anything is written", async () => {
 	const h = await startPlugin(NOTES, { confluenceParentId: "999" });
 	await assert.rejects(h.publish(), /Could not read the parent page \(999\)/);

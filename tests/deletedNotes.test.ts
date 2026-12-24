@@ -333,6 +333,21 @@ test("a moved note keeps its page while Obsidian cannot give its properties", as
 	}
 });
 
+test("the page of a note that was replaced by a new one with another title is trashed", async () => {
+	const h = await startPlugin(
+		{ "Docs/plan.md": { frontmatter: { title: "Plan 2025" } }, "Docs/z.md": "Z" },
+		{ ...TRASH, titleSource: "frontmatter" },
+	);
+	await h.publish();
+	const old = h.pageId("Docs/plan.md");
+	h.remove("Docs/plan.md");
+	h.write("Docs/plan.md", { frontmatter: { title: "Plan 2026" }, body: "New" });
+	const { orphansHandled } = await h.publish();
+	assert.deepEqual(orphansHandled?.removed, [old]);
+	assert.deepEqual(h.dc.titles(), ["Home", "Plan 2026", "z"]);
+	assert.deepEqual(Object.keys(h.plugin.settings.publishedPages).sort(), ["Docs/plan.md", "Docs/z.md"]);
+});
+
 test("when another note is given the name of a deleted one, the old page goes and the new one stays", async () => {
 	for (const titles of [
 		{},

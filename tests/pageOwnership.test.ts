@@ -97,6 +97,7 @@ test("a note with unreadable properties is reported, and neither published nor a
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/c.md": "C" }, { onDeletedNote: "trash" });
 	await h.publish();
 	h.write("Docs/b.md", "---\ntitle: Radar: an overview\nconnie-publish: false\n---\nPrivate");
+	h.write("Private/x.md", "---\ntitle: Not: ours\n---\nX");
 	h.edit("Docs/a.md", "A again");
 
 	const results = await h.publish();
@@ -105,7 +106,7 @@ test("a note with unreadable properties is reported, and neither published nor a
 	assert.deepEqual(results.failedFiles, []);
 	assert.deepEqual(
 		results.diagnostics?.map(({ kind, sourcePath }) => [kind, sourcePath]),
-		[["properties-unreadable", "Docs/b.md"]],
+		[["note-unreadable", "Docs/b.md"]],
 	);
 	assert.doesNotMatch(h.dc.page("b").body, /Private/, "its page is left as it was");
 });
@@ -197,6 +198,73 @@ test("a page someone else edited last is not touched at all, and the note does n
 	assert.match(failedFiles[0].reason, /was last edited by "alice", so it was left as it is/);
 	assert.deepEqual([guide.parent, guide.body, guide.version, guide.attachments], [people.id, "Theirs", 1, []]);
 	assert.equal(h.frontmatter("Docs/Sub/Guide.md")?.["connie-page-id"], undefined);
+});
+
+test("a folder's page that someone else edited stays where they put it, when only a note below it changes", async () => {
+	const h = await startPlugin({ "Docs/Sub/README.md": "Landing", "Docs/Sub/a.md": "A", "Docs/z.md": "Z" });
+	await h.publish();
+	const people = h.dc.addPage({ title: "People" });
+	Object.assign(h.dc.page("Sub"), { parent: people.id, lastEditor: "alice" });
+	h.edit("Docs/Sub/a.md", "A again");
+	assert.deepEqual((await h.publish()).failedFiles, []);
+	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "People", "Sub", "a"]);
+});
+
+test("a page that a new landing note could not take over is not trashed as that of the old one", async () => {
+	const h = await startPlugin(
+		{ "Docs/Sub/README.md": "Landing", "Docs/Sub/a.md": "A", "Docs/z.md": "Z" },
+		{ onDeletedNote: "trash" },
+	);
+	await h.publish();
+	h.dc.page("Sub").lastEditor = "alice";
+	h.remove("Docs/Sub/README.md");
+	h.write("Docs/Sub/index.md", "New landing");
+	const { failedFiles } = await h.publish();
+	assert.match(failedFiles[0].reason, /last edited by "alice"/);
+	assert.deepEqual(h.dc.trashedTitles(), []);
+	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"]);
+});
+
+test("a folder does not take the page of another folder's landing note", async () => {
+	const h = await startPlugin({ "Docs/Setup/README.md": "Setup of all", "Docs/z.md": "Z" });
+	await h.publish();
+	h.write("Docs/Product/Setup/x.md", "X");
+	h.write("Docs/Product/y.md", "Y");
+	await h.configure({ folderToPublish: "Docs/Product" });
+	const { failedFiles } = await h.publish();
+	assert.match(failedFiles[0].reason, /the page of "Docs\/Setup\/README\.md", which is not published now/);
+	assert.match(h.dc.page("y").body, /Y/);
+});
+
+test("a folder titled by its landing note keeps its page while that note cannot be read", async () => {
+	const properties = { title: "Radar Overview" };
+	const h = await startPlugin(
+		{ "Docs/Sub/README.md": { frontmatter: properties, body: "R" }, "Docs/Sub/a.md": "A", "Docs/z.md": "Z" },
+		{ titleSource: "frontmatter", folderTitleSource: "landing", onDeletedNote: "trash" },
+	);
+	await h.publish();
+	const titles = h.dc.titles();
+	const { id } = h.dc.page("Radar Overview");
+	h.write("Docs/Sub/README.md", `---\ntitle: Radar: Overview\nconnie-page-id: "${id}"\n---\nR`);
+	assert.deepEqual((await h.publish()).failedFiles, []);
+	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Radar Overview", "a"]);
+	h.write("Docs/Sub/README.md", { frontmatter: { ...properties, "connie-page-id": id }, body: "R" });
+	await h.publish();
+	assert.deepEqual([h.dc.titles(), h.dc.trashedTitles()], [titles, []]);
+	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Radar Overview", "a"]);
+});
+
+test("a new address of the same Confluence does not strand a blog post or a pinned page", async () => {
+	const post = { "connie-content-type": "blogpost" };
+	const h = await startPlugin({ "Docs/news.md": { frontmatter: post }, "Docs/pinned.md": "P", "Docs/a.md": "A" });
+	await h.publish();
+	h.setFrontmatter("Docs/pinned.md", (fm) => (fm["connie-dont-change-parent-page"] = true));
+	h.dc.page("pinned").parent = null;
+	const titles = h.dc.titles();
+	await h.configure({ confluenceBaseUrl: "https://wiki.example.test" });
+	assert.deepEqual((await h.publish()).failedFiles, []);
+	assert.deepEqual([h.dc.titles(), h.dc.breadcrumb("pinned")], [titles, ["pinned"]]);
+	assert.equal((await h.publish()).skipped, 3);
 });
 
 test("a copy that gives the page back gets one of its own", async () => {

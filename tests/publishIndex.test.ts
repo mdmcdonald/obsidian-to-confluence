@@ -176,17 +176,23 @@ test("notes are found by file name in any case, and by graph id", () => {
 	assert.equal(index.titleOfId("se:Gone"), undefined);
 });
 
+test("a landing note that does not name its folder does not compete for its own title", () => {
+	const index = indexOf({ "r/README.md": {}, "r/A/README.md": {}, "r/b.md": {} }, { folderTitleSource: "landing" });
+	assert.equal(index.titleOf("r/README.md"), "README");
+	assert.equal(index.titleOf("r/A/README.md"), "A");
+});
+
 test("the pages above a note are identified so that a new parent shows up", () => {
 	const notes = { "r/A/B/x.md": {}, "r/A/index.md": {}, "r/top.md": {} };
 	const index = indexOf(notes);
-	assert.deepEqual(index.parentChainOf("r/A/B/x.md"), ["r/A/index.md", "folder:B"]);
+	assert.deepEqual(index.parentChainOf("r/A/B/x.md"), ["r/A/index.md", "__folder__/B"]);
 	assert.deepEqual(index.parentChainOf("r/A/index.md"), []);
 	assert.deepEqual(index.parentChainOf("r/top.md"), []);
 
 	// A second folder called B changes this one's title, and so its page.
 	const { "r/A/B/x.md": moved } = notes;
 	const renamed = indexOf({ ...notes, "r/C/B/y.md": moved });
-	assert.deepEqual(renamed.parentChainOf("r/A/B/x.md"), ["r/A/index.md", "folder:A / B"]);
+	assert.deepEqual(renamed.parentChainOf("r/A/B/x.md"), ["r/A/index.md", "__folder__/A / B"]);
 });
 
 test("a folder that lost its landing note is recognised", () => {
@@ -196,4 +202,5 @@ test("a folder that lost its landing note is recognised", () => {
 	assert.equal(index.titleOfFolderWithoutLanding("r/A/other.md"), undefined);
 	assert.equal(index.titleOfFolderWithoutLanding("r/B/README.md"), undefined, "it still has one");
 	assert.equal(index.titleOfFolderWithoutLanding("r/Gone/README.md"), undefined);
+	assert.equal(index.titleOfFolderWithoutLanding("other/A/README.md"), undefined, "the landing note of another folder");
 });

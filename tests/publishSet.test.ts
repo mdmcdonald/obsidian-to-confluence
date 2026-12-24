@@ -72,10 +72,41 @@ test("a pattern that cannot be read stops the publish, instead of letting its no
 		(await h.dryRun()).diagnostics.map(({ kind, subject, detail }) => [kind, subject, detail]),
 		[["setting-unusable", "Exclusion patterns", "[z-a]* cannot be read"]],
 	);
+	// Which notes are published decides titles and folders, also for one note.
+	await assert.rejects(h.publish("Docs/a.md"), /Nothing was published/);
+});
 
-	const one = await h.publish("Docs/a.md");
-	assert.deepEqual([publishedPaths(one), one.diagnostics?.length], [["Docs/a.md"], 1]);
-	assert.match((await h.publish("Docs/drafts/d.md")).failedFiles[0].reason, /exclusion pattern/);
+test("a note that cannot be read is held back, and the others are published", async () => {
+	for (const titleSource of ["filename", "first-heading"] as const) {
+		const h = await startPlugin(
+			{ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/Sub/README.md": "S", "Docs/Sub/c.md": "C" },
+			{ titleSource },
+		);
+		h.unreadable.add("Docs/b.md");
+		h.unreadable.add("Docs/Sub/README.md");
+		const results = await h.publish();
+		assert.deepEqual(publishedPaths(results).sort(), ["Docs/Sub/c.md", "Docs/a.md"]);
+		const reported = [
+			...results.failedFiles.map(({ fileName }) => fileName),
+			...(results.diagnostics ?? []).map(({ sourcePath }) => sourcePath),
+		];
+		assert.deepEqual(reported.sort(), ["Docs/Sub/README.md", "Docs/b.md"]);
+		assert.deepEqual(h.dc.breadcrumb("c"), ["Home", "Sub", "c"]);
+	}
+});
+
+test("a page id that cannot be written into its note is reported, and written next time", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
+	h.readOnly.add("Docs/b.md");
+	const results = await h.publish();
+	assert.equal(results.filesUploadResult.length, 2);
+	assert.deepEqual(
+		results.diagnostics?.map(({ kind, sourcePath }) => [kind, sourcePath]),
+		[["page-id-not-saved", "Docs/b.md"]],
+	);
+	h.readOnly.clear();
+	assert.deepEqual(publishedPaths(await h.publish()), ["Docs/b.md"]);
+	assert.equal(h.pageId("Docs/b.md"), h.dc.page("b").id);
 });
 
 test("a check that breaks off is not shown as a failed publish", async () => {

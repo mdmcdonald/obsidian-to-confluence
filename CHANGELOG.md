@@ -50,9 +50,9 @@
   otherwise exclude.
 * A note that is outside "Folder to publish" and has no `connie-publish: true` is no longer
   published. Its page is left alone, not reported or trashed.
-* "Publish All" publishes nothing when the exclusion list file is missing or cannot be read, or
-  when a pattern makes no sense, such as `[z-a]*`. Before, the notes that it should have left
-  out were published. Report a missing label vocabulary file in the results.
+* Publish nothing when the exclusion list file is missing or cannot be read, or when a pattern
+  makes no sense, such as `[z-a]*`. Before, the notes that it should have left out were
+  published. Report a missing label vocabulary file in the results.
 * Keep a note published when its page was deleted in Confluence. Before, it was set to
   `connie-publish: false`. The page is created again.
 * Exclusion patterns: `drafts/` now matches at any depth, `/drafts` matches only at the top
@@ -104,8 +104,8 @@ themselves change. After that, unchanged notes really are skipped.
 
 * One page that cannot be published no longer fails the rest of its batch. This applies to
   a page deleted in Confluence (it is made again), a title that is taken, a page that Confluence
-  refuses to make, a note whose properties are not valid YAML (it is reported and left alone),
-  and a property with a value that Confluence cannot use, such as `connie-content-type: wiki`.
+  refuses to make, a note that cannot be read or whose properties are not valid YAML (it is
+  reported and left alone), a note that the page id cannot be written into, and a property with a value that Confluence cannot use, such as `connie-content-type: wiki`.
 * A note never takes over another note's page:
   * a new note under the old name of a renamed one gets a page of its own;
   * a copied note that still has the original's `connie-page-id` is refused, with advice;
@@ -118,15 +118,19 @@ themselves change. After that, unchanged notes really are skipped.
 * Never replace a blog post only because it has the title of a note. Say which
   `connie-page-id` to set if it is the right one.
 * A page that someone else was the last to edit is left as it is: it is not moved, gets no
-  attachments, and its id is not written into the note.
+  attachments, and its id is not written into the note. This also applies to the pages of folders
+  and of notes that have not changed.
 * When the Confluence address changes, find or make the pages there. Page ids from the old
   server are ignored, also in notes that have moved, so unrelated pages are not overwritten or
-  trashed.
+  trashed. When only the address is new and the pages are the same, blog posts and pages that
+  someone has moved are found again by their number and title.
 * Rename notes freely between two publishes: when a note takes over the title that another one
   has given up, the other is published first. The same applies to a README that gets another
   name while its folder keeps the title. Notes that swap titles are reported.
-* When the properties of a landing note are not valid YAML, its folder keeps its page and its
+* When a landing note cannot be read or converted, its folder keeps its page, its title and its
   text, and the notes below it are published.
+* When the page of a folder is deleted in Confluence, or the folder gets another landing note, the
+  pages of the unchanged notes in it move to the new page.
 * Write each folder page and the parent page once per publish, not once per batch, and count
   each note once in the results. Publishing one note leaves its folder's landing page alone.
 * Root landing page: fill an empty parent page that someone else made. Do not overwrite
@@ -164,8 +168,6 @@ Known limitations:
   reported until you delete or rename the page.
 * When you turn "Publish the root landing note into the parent page" on, the page that the note had
   before stays in Confluence.
-* When the page of a folder is deleted in Confluence, the next publish makes it again, but the
-  pages of unchanged notes stay outside it. "Force republish all to Confluence" puts them back.
 
 ### What a page looks like
 

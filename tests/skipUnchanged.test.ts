@@ -73,6 +73,60 @@ test("a folder page that is replaced takes its unchanged notes with it", async (
 	assert.deepEqual(h.dc.breadcrumb("z"), ["Home", "B", "B / sub", "z"]);
 });
 
+test("unchanged notes follow when their folder gets another page", async () => {
+	for (const onDeletedNote of ["trash", "report"] as const) {
+		const h = await startPlugin(
+			{ "Docs/Sub/README.md": "Old", "Docs/Sub/overview.md": "New", "Docs/Sub/a.md": "A", "Docs/z.md": "Z" },
+			{ onDeletedNote },
+		);
+		await h.publish();
+		const old = h.dc.page("Sub");
+		h.remove("Docs/Sub/README.md");
+		h.move("Docs/Sub/overview.md", "Docs/Sub/README.md");
+		await h.publish();
+		if (onDeletedNote === "report") old.trashed = true; // as the message tells the author to
+		await h.publish();
+		assert.match(h.dc.page("Sub").body, /New/);
+		assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"]);
+		assert.equal((await h.publish()).skipped, 3);
+	}
+});
+
+test("a folder page deleted in Confluence comes back with its text and its notes", async () => {
+	const h = await startPlugin({
+		"Docs/Sub/README.md": "S",
+		"Docs/Sub/a.md": "A",
+		"Docs/Sub/b.md": "B",
+		"Docs/z.md": "Z",
+	});
+	await h.publish();
+	h.dc.trash(h.dc.page("Sub"));
+	h.edit("Docs/Sub/a.md", "A again");
+	const one = await h.publish("Docs/Sub/a.md");
+	assert.deepEqual(publishedPaths(one).sort(), ["Docs/Sub/README.md", "Docs/Sub/a.md"]);
+	assert.match(h.dc.page("Sub").body, /S/);
+	const all = await h.publish();
+	assert.deepEqual([publishedPaths(all), all.skipped], [["Docs/Sub/README.md", "Docs/Sub/b.md"], 2]);
+	assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "b"]);
+	assert.equal((await h.publish()).skipped, 4);
+});
+
+test("a folder page without a landing note that is deleted in Confluence gets its notes back", async () => {
+	const h = await startPlugin({ "Docs/Sub/a.md": "A", "Docs/Sub/b.md": "B", "Docs/z.md": "Z" });
+	await h.publish();
+	h.dc.trash(h.dc.page("Sub"));
+	h.edit("Docs/Sub/a.md", "A again");
+	const results = await h.publish();
+	assert.deepEqual([publishedPaths(results), results.skipped], [["Docs/Sub/a.md", "Docs/Sub/b.md"], 1]);
+	assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "b"]);
+	assert.equal((await h.publish()).skipped, 3);
+
+	h.dc.trash(h.dc.page("Sub"));
+	await h.publish("Docs/Sub/a.md");
+	assert.deepEqual(publishedPaths(await h.publish()), ["Docs/Sub/b.md"], "after one note was published on its own");
+	assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "b"]);
+});
+
 test("a note that points at another page is published there", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
 	await h.publish();

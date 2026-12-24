@@ -327,7 +327,7 @@ The file and function names above are those of September 2026. `AGENTS.md` descr
 - **Ground rule 4.** The schema version is in `src/publishHash.ts` and is now `dc-storage-v4`.
 - **F1.** Notes that share a title each get a suffix, also when the title comes from `connie-title`. A changed title is not written into the first heading.
 - **F2.** A folder title that clashes is preceded by the title its parent folder would like, not by the parent's final one, so that one clash does not spread to every folder below.
-- **F3.** `drafts/` matches at any depth, and `/drafts` only at the top of the publish folder. If the list file is missing or cannot be read, or a pattern makes no sense, "Publish All" publishes nothing. "Publish Current File" still works, and reports it.
+- **F3.** `drafts/` matches at any depth, and `/drafts` only at the top of the publish folder. If the list file is missing or cannot be read, or a pattern makes no sense, nothing is published, not even a single note.
 - **F4a.** See the amendment in the text.
 - **F4c.** Attachments do not go through the library's image pipeline, because it measures every file as an image and fails on a script. `StructuredPublisher` uploads them. `[[file.pdf]]` is treated like a Markdown link.
 - **F5.** There is no `onWarning` and no `diagnosticSummary`: the window with the results counts the diagnostics itself. There are more kinds than the list above, and not all are about links: `src/diagnostics.ts` has them all. So the type is now `Diagnostic`, `target` and `display` are `subject` and `detail`, and the severity comes from the kind.

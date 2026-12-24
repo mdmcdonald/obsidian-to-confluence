@@ -7,7 +7,7 @@ import { missingText } from "./missingText";
 import { decodeBlock, decodeMark, NESTED_BLOCK_LANGUAGE, splitAtMarks, type PageImage } from "./sentinels";
 import { errorText } from "./text";
 
-/** A note that the library cannot make a page of. */
+/** A note that cannot be read, or that the library cannot make a page of. */
 export class NoteNotConverted extends Error {
 	/** Why. The message also names the note. */
 	readonly reason: string;

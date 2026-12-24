@@ -9,6 +9,7 @@ import {
 	notesWithForeignIds,
 	ownedLabels,
 	pageOwners,
+	recordPublished,
 	separateReplacedNotes,
 	type PublishRecord,
 } from "../src/publishState";
@@ -106,6 +107,32 @@ test("a record whose path was given to another note no longer has a note", () =>
 		separateReplacedNotes(separated, (path) => ids[path], SERVER),
 		separated,
 		"once is enough",
+	);
+});
+
+test("publishing a note keeps what is known about the other pages and notes involved", () => {
+	const record = (pageId: string, more: Partial<PublishRecord> = {}) => ({
+		pageId,
+		server: SERVER,
+		hash: "h",
+		...more,
+	});
+	const records: Record<string, PublishRecord> = {
+		"plan.md": record("1"),
+		"README.md": record("100", { isParentPage: true }),
+		"elsewhere.md": record("2", { server: "https://other.example.test" }),
+	};
+	recordPublished(records, "plan.md", record("2"));
+	assert.equal(records["plan.md"].pageId, "2");
+	assert.equal(records["plan.md (page 1).md"].pageId, "1", "the page of the note that was here before");
+	assert.equal(records["elsewhere.md"].hash, "h", "the same number is another page there");
+
+	recordPublished(records, "A/README.md", record("100", { isParentPage: true }));
+	assert.equal(records["README.md"].hash, "", "the parent page shows another note now");
+	recordPublished(records, "README.md", record("3"));
+	assert.deepEqual(
+		Object.keys(records).filter((path) => path.startsWith("README")),
+		["README.md"],
 	);
 });
 

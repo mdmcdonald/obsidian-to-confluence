@@ -35,8 +35,10 @@ export interface ReparentMove {
  * `connie-dont-change-parent-page: true` keeps a page where someone put it. One
  * that sits directly under the configured parent page is still moved, because that
  * is where every new page starts on this Confluence.
+ *
+ * @param isNew whether this publish has made the page, so that nobody has put it anywhere.
  */
-export function planReparents(pages: readonly PlacedPage[]): ReparentMove[] {
+export function planReparents(pages: readonly PlacedPage[], isNew: (pageId: string) => boolean): ReparentMove[] {
 	const moves: ReparentMove[] = [];
 	for (const { file, ancestors, existingPageData } of pages) {
 		const intended = ancestors.at(-1);
@@ -44,7 +46,7 @@ export function planReparents(pages: readonly PlacedPage[]): ReparentMove[] {
 		const current = existingPageData.ancestors.at(-1)?.id;
 		if (String(current) === intended) continue;
 		const isPinned = file.frontmatter["connie-dont-change-parent-page"] === true;
-		if (isPinned && current !== undefined && String(current) !== ancestors[0]) continue;
+		if (isPinned && !isNew(file.pageId) && String(current) !== ancestors[0]) continue;
 		moves.push({ pageId: file.pageId, targetId: intended, title: file.pageTitle, path: file.absoluteFilePath });
 	}
 	return moves;

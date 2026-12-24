@@ -96,7 +96,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.addText(
 			"excludeListFile",
 			"Exclusion list file",
-			'A file in the vault with more exclusion patterns. A .yaml or .yml file has them in a list called exclude. Any other file has one per line, with # for comments. If the file is missing or cannot be read, "Publish All" publishes nothing.',
+			"A file in the vault with more exclusion patterns. A .yaml or .yml file has them in a list called exclude. Any other file has one per line, with # for comments. If the file is missing or cannot be read, nothing is published.",
 			"Governance/confluence-exclusions.yaml",
 		);
 		this.addText(

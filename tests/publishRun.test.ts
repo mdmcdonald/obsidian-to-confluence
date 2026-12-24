@@ -183,6 +183,41 @@ test("a note deleted during a publish is reported as that", async () => {
 	assert.match(failedFiles[0].reason, /moved or deleted during the publish/);
 });
 
+test("a note that is moved while its page is written is reported", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
+	h.dc.intercept = (r) => {
+		if (r.method === "PUT" && r.body?.title === "a") h.move("Docs/a.md", "Docs/c.md");
+		return undefined;
+	};
+	const results = await h.publish();
+	assert.deepEqual(publishedPaths(results), ["Docs/b.md"]);
+	assert.match(results.failedFiles[0].reason, /moved or deleted during the publish/);
+});
+
+test("a folder page that is written in a later batch is not called a failure", async () => {
+	const h = await startPlugin({ "Docs/Sub/a.md": "A", "Docs/Sub/b.md": "B", "Docs/z.md": "Z" }, { batchSize: 1 });
+	let refusals = 1;
+	h.dc.intercept = (r) =>
+		r.method === "PUT" && r.body?.title === "Sub" && refusals-- > 0 ? failure(500, "Oops") : undefined;
+	assert.deepEqual((await h.publish()).failedFiles, []);
+	assert.doesNotMatch(h.dc.page("Sub").body, /not published yet/);
+});
+
+test("a note can be published when the landing note above it cannot be converted or read", async () => {
+	for (const state of ["published before", "new"]) {
+		const h = await startPlugin(FOLDER);
+		if (state === "published before") await h.publish();
+		h.setFrontmatter("Docs/Sub/index.md", (fm) => (fm["connie-content-type"] = "wiki"));
+		h.edit("Docs/Sub/a.md", "A again");
+		const results = await h.publish("Docs/Sub/a.md");
+		assert.deepEqual([publishedPaths(results), results.failedFiles], [["Docs/Sub/a.md"], []], state);
+		assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"], state);
+		if (state === "published before") assert.match(h.dc.page("Sub").body, /Landing/);
+		h.unreadable.add("Docs/Sub/index.md");
+		assert.deepEqual((await h.publish("Docs/Sub/a.md")).failedFiles, [], state);
+	}
+});
+
 test("disabling the plugin stops a publish before the next batch, and before anything is trashed", async () => {
 	const h = await startPlugin(
 		{ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/c.md": "C", "Docs/gone.md": "G" },
@@ -281,6 +316,20 @@ test("a landing note that gets another name makes room for its folder's page", a
 		assert.deepEqual(h.dc.breadcrumb("overview"), ["Home", "Sub", "overview"]);
 		assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "Deep", "b"]);
 		assert.equal((await h.publish()).skipped, 4);
+	}
+});
+
+test("a note that made room for its folder's page is not reported again in its own batch", async () => {
+	for (const batchSize of [1, 2, 20]) {
+		const h = await startPlugin(
+			{ "Docs/Sub/README.md": "Landing", "Docs/Sub/a.md": "A", "Docs/z.md": "Z" },
+			{ batchSize },
+		);
+		await h.publish();
+		h.write("Docs/Sub/index.md", "New landing");
+		assert.deepEqual((await h.publish()).failedFiles, [], `batches of ${batchSize}`);
+		assert.match(h.dc.page("Sub").body, /New landing/);
+		assert.match(h.dc.page("README").body, /Landing/);
 	}
 });
 

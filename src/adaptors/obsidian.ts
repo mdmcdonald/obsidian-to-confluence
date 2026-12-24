@@ -19,7 +19,7 @@ import { isImage, type ReportLink } from "../linkSyntax";
 import { Relationships } from "../metadataPanel";
 import { preprocessMarkdown } from "../obsidianPreprocess";
 import { completePage, NoteNotConverted } from "../parsedPage";
-import { commonFolderOf, isPathInFolder } from "../paths";
+import { baseName, commonFolderOf, isPathInFolder, parentOf } from "../paths";
 import {
 	compileExcludes,
 	excludeFileFormat,
@@ -54,13 +54,6 @@ interface RenderedPage {
 	droppedLabels: string[];
 }
 
-/** A note with nothing in it but what identifies its page and where that page belongs. */
-function withoutContent(file: MarkdownFile): MarkdownFile {
-	const kept = ["connie-title", "connie-page-id", "connie-dont-change-parent-page"];
-	const frontmatter = Object.fromEntries(kept.map((key) => [key, file.frontmatter[key]]));
-	return { ...file, contents: "", frontmatter };
-}
-
 function countBy(values: Iterable<string>): Map<string, number> {
 	const counts = new Map<string, number>();
 	for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -75,7 +68,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 	exclusionProblem: { setting: string; reason: string } | undefined;
 	/** Compiled exclusion predicate, rebuilt by loadExclusionRules(). */
 	private excludes: ExcludePredicate = () => false;
-	/** Notes whose frontmatter is not valid YAML (see checkUnparsedNotes). */
+	/** Notes that cannot be read, or whose frontmatter is not valid YAML (see checkUnparsedNotes). */
 	private unreadable: Set<string> = new Set();
 	/** The page ids of notes whose frontmatter Obsidian does not give (see checkUnparsedNotes). */
 	private unparsedPageIds: Map<string, string> = new Map();
@@ -173,7 +166,15 @@ export default class ObsidianAdaptor implements NoteLoader {
 
 	/** The Confluence page id a note carries in its frontmatter. */
 	pageIdOf(path: string): string | undefined {
-		if (this.foreignPageIds.has(path)) return undefined;
+		return this.foreignPageIds.has(path) ? undefined : this.writtenPageId(path);
+	}
+
+	/** The page id in a note that `pageIdOf` ignores (see foreignPageIds). */
+	foreignIdOf(path: string): string | undefined {
+		return this.foreignPageIds.has(path) ? this.writtenPageId(path) : undefined;
+	}
+
+	private writtenPageId(path: string): string | undefined {
 		const frontmatter = this.frontmatterOf(path);
 		const id = frontmatter ? frontmatter["connie-page-id"] : this.unparsedPageIds.get(path);
 		return id == null || id === "" ? undefined : String(id);
@@ -237,18 +238,34 @@ export default class ObsidianAdaptor implements NoteLoader {
 		for (const file of this.vault.getMarkdownFiles()) {
 			const cache = this.metadataCache.getCache(file.path);
 			if (cache && (cache.frontmatter || cache.sections?.[0]?.type !== "yaml")) continue;
-			const { frontmatter } = getFrontMatterInfo(await this.vault.cachedRead(file));
+			const text = await this.readNote(file);
+			if (text === undefined) continue;
+			const { frontmatter } = getFrontMatterInfo(text);
 			const pageId = /^connie-page-id:\s*["']?(\d+)/m.exec(frontmatter)?.[1];
 			if (pageId !== undefined) this.unparsedPageIds.set(file.path, pageId);
 			if (!cache) continue;
 			try {
 				parseYaml(frontmatter);
 			} catch (error) {
-				this.unreadable.add(file.path);
-				if (!isPathInFolder(file.path, this.settings.folderToPublish)) continue;
-				this.recordDiagnostic(makeDiagnostic("properties-unreadable", file.path, errorText(error)));
+				this.holdBack(file.path, error);
 			}
 		}
+	}
+
+	/** The text of a note, or undefined when it cannot be read, which holds the note back. */
+	private async readNote(file: TFile): Promise<string | undefined> {
+		try {
+			return await this.vault.cachedRead(file);
+		} catch (error) {
+			this.holdBack(file.path, error);
+			return undefined;
+		}
+	}
+
+	private holdBack(path: string, error: unknown): void {
+		this.unreadable.add(path);
+		if (!isPathInFolder(path, this.settings.folderToPublish)) return;
+		this.recordDiagnostic(makeDiagnostic("note-unreadable", path, errorText(error)));
 	}
 
 	// -- publish context -----------------------------------------------------
@@ -273,15 +290,16 @@ export default class ObsidianAdaptor implements NoteLoader {
 		await this.loadLabelAllowlist();
 		await this.checkUnparsedNotes();
 
-		const paths = this.getAllPublishableFilePaths();
 		const notes: NoteSource[] = [];
-		for (const path of paths) {
+		for (const path of this.getAllPublishableFilePaths()) {
 			const file = this.vault.getAbstractFileByPath(path);
 			if (!(file instanceof TFile)) continue;
 			// Titles from file names need no reading, which matters in a large vault.
-			const body = this.settings.titleSource === "filename" ? "" : noteBody(await this.vault.cachedRead(file));
-			notes.push({ path, basename: file.basename, frontmatter: this.frontmatterOf(path), body });
+			const text = this.settings.titleSource === "filename" ? "" : await this.readNote(file);
+			if (text === undefined) continue;
+			notes.push({ path, basename: file.basename, frontmatter: this.frontmatterOf(path), body: noteBody(text) });
 		}
+		const paths = notes.map(({ path }) => path);
 		this.index = new PublishIndex(notes, this.settings, parentPageTitle);
 		this.runDiagnostics.push(...this.index.diagnostics);
 		if (this.settings.publishRootLanding && paths.length > 0 && !this.index.structure?.rootLandingFile) {
@@ -351,15 +369,14 @@ export default class ObsidianAdaptor implements NoteLoader {
 	/**
 	 * Build the page tree for a batch of notes (see folderTree.ts).
 	 *
-	 * @param notConverted notes whose text cannot be converted. One that is the page
+	 * @param notConverted notes that cannot be read or converted. One that is the page
 	 *   of a folder still gives the notes below it their place.
 	 */
 	async buildPageTree(notes: MarkdownFile[], notConverted: ReadonlySet<string>): Promise<FolderTreeNode> {
 		const { structure, rootLanding } = this.index;
 		const conversion = {
 			folderFileAdf: folderFile,
-			convertFile: (note: MarkdownFile) =>
-				this.convert(notConverted.has(note.absoluteFilePath) ? withoutContent(note) : note),
+			convertFile: (note: MarkdownFile) => this.convert(note),
 		};
 		if (!structure) return buildFlatTree(notes, conversion);
 
@@ -370,12 +387,8 @@ export default class ObsidianAdaptor implements NoteLoader {
 		const landings = new Set([...inBatch].flatMap((path) => this.index.landingNotesAbove(path)));
 		const around: MarkdownFile[] = [];
 		for (const path of landings) {
-			if (inBatch.has(path)) continue;
-			try {
-				around.push(await this.loadMarkdownFile(path));
-			} catch (error) {
-				console.warn(`[Confluence] Could not load the landing note ${path}:`, error);
-			}
+			if (inBatch.has(path) || !this.exists(path)) continue;
+			around.push(notConverted.has(path) ? this.withoutContent(path) : await this.loadMarkdownFile(path));
 		}
 		return buildTree([...notes, ...around], {
 			...conversion,
@@ -451,15 +464,38 @@ export default class ObsidianAdaptor implements NoteLoader {
 	}
 
 	async loadMarkdownFile(path: string): Promise<MarkdownFile> {
-		return (await this.renderPage(path)).file;
+		try {
+			return (await this.renderPage(path)).file;
+		} catch (error) {
+			throw new NoteNotConverted(path, error);
+		}
+	}
+
+	/** A note with nothing in it but what identifies its page and where that page belongs. */
+	private withoutContent(path: string): MarkdownFile {
+		const pinned = "connie-dont-change-parent-page";
+		return this.markdownFile(path, "", { [pinned]: this.frontmatterOf(path)?.[pinned] });
+	}
+
+	/** A note as the library wants it. */
+	private markdownFile(path: string, contents: string, frontmatter: Frontmatter): MarkdownFile {
+		const pageTitle = this.index.titleOf(path) ?? "";
+		return {
+			pageTitle,
+			folderName: baseName(parentOf(path)),
+			absoluteFilePath: path,
+			fileName: baseName(path),
+			contents,
+			// The library reads the title from connie-title before anything else.
+			frontmatter: { ...frontmatter, "connie-title": pageTitle, "connie-page-id": this.pageIdOf(path) },
+		};
 	}
 
 	/** Turn a note into the Markdown the library can parse. The note itself is not changed. */
 	private async renderPage(path: string): Promise<RenderedPage> {
 		const file = this.vault.getAbstractFileByPath(path);
-		const title = this.index.titleOf(path);
 		const plainTitle = this.index.plainTitleOf(path);
-		if (!(file instanceof TFile) || title === undefined || plainTitle === undefined) {
+		if (!(file instanceof TFile) || plainTitle === undefined) {
 			throw new Error(`${path} is not in the publish set.`);
 		}
 		const frontmatter = this.frontmatterOf(path) ?? {};
@@ -486,21 +522,8 @@ export default class ObsidianAdaptor implements NoteLoader {
 
 		const { labels, dropped } = derivePageLabels(frontmatter, this.settings, this.labelAllowlist);
 		const page: RenderedPage = {
-			file: {
-				pageTitle: title,
-				folderName: file.parent?.name || "",
-				absoluteFilePath: path,
-				fileName: file.name,
-				contents,
-				// The library reads the title from connie-title before anything else,
-				// and publishes whatever is in `tags` as labels.
-				frontmatter: {
-					...frontmatter,
-					"connie-title": title,
-					"connie-page-id": this.pageIdOf(path),
-					tags: labels,
-				},
-			},
+			// The library publishes whatever is in `tags` as labels.
+			file: this.markdownFile(path, contents, { ...frontmatter, tags: labels }),
 			diagnostics,
 			attachments: links.attachments,
 			images: [...links.images],
