@@ -25,7 +25,7 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 - `src/obsidianPreprocess.ts`: the order of the passes that turn Obsidian syntax into Markdown the library reads correctly. The passes are in `src/comments.ts`, `src/quoteBlocks.ts` (quotes and callouts), `src/maths.ts`, `src/linkSyntax.ts` (links and embeds) and `src/nestedBlocks.ts` (tables, and headings and rules in lists).
 - `src/sentinels.ts`: how those passes tell `src/AdfToStorageFormat.ts` about links, images, code spans, maths and quotes, as marks in the text that the library lets through. `src/parsedPage.ts` completes the page after the library has parsed it, and `src/missingText.ts` finds text that the library lost.
 - `src/markdownBlocks.ts`: the block structure of a note, read with the same parser as the library. `src/maskedMarkdown.ts` takes the code out of a note, so that no pass changes it.
-- `src/ConfluenceSettingTab.ts`, `src/CompletedModal.tsx` and `src/ConfluencePerPageForm.tsx`: the user interface. `src/pageSettings.ts` reads and checks the fields of the last one.
+- `src/ConfluenceSettingTab.ts` and `src/CompletedModal.tsx`: the user interface.
 - `src/MermaidElectronPNGRenderer.ts` draws Mermaid diagrams with Electron, and `src/mermaidSvg.ts` prepares their SVG for that.
 - `src/diagnostics.ts` has every kind of problem that is reported to the author. `src/paths.ts`, `src/text.ts` and `src/plainText.ts` are small helpers.
 - Modules without an `obsidian` import, such as `titleResolution.ts`, `publishFilter.ts` and `dryRun.ts`, hold the logic that `tests/` covers.

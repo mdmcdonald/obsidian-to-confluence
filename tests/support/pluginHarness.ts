@@ -3,7 +3,6 @@
  * Center, so a test can drive `doPublish` the way the commands do.
  */
 import { getFrontMatterInfo, parseYaml, TFile, TFolder } from "obsidian";
-import type { ConfluencePerPageForm } from "../../src/ConfluencePerPageForm";
 import ConfluencePlugin from "../../src/main";
 import type { UploadResults } from "../../src/publishResults";
 import type { ObsidianPluginSettings } from "../../src/settings";
@@ -134,13 +133,6 @@ export class Harness {
 	/** Run a command that needs no open note, and wait for it. */
 	async run(id: string): Promise<void> {
 		await this.quietly(async () => (this.plugin as unknown as StubPlugin).commands.get(id)?.callback?.());
-	}
-
-	/** Open the page settings form of a note. `save` is what its Submit button calls. */
-	pageSettingsForm(path: string): { save: ConfluencePerPageForm["save"] } {
-		const command = (this.plugin as unknown as StubPlugin).commands.get("page-settings");
-		command?.editorCallback?.(null, { file: this.file(path) });
-		return shown.modals.at(-1) as { save: ConfluencePerPageForm["save"] };
 	}
 
 	/** The Confluence page id the publisher wrote into a note. */

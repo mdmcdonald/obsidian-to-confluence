@@ -7,6 +7,8 @@
 * Sign in with a Personal Access Token only. If you used a username and password, make a token in
   your Confluence profile and enter it in the settings. The plugin removes the stored password
   the next time it saves its settings.
+* Remove the command "Update Confluence Page Settings" and its window. Edit the properties of the
+  note in Obsidian instead. They work as before.
 * Show an `adf` code block, which put Confluence Cloud's page format into a page, as code.
 * Leave Atlassian's client for feature flags out of the plugin. It was never set up and never
   connected to anything, but the file held the addresses of Atlassian's services.
@@ -253,10 +255,6 @@ Known limitations:
 
 * Refuse a number that is not valid, and say which value is in force. Before, a half-typed
   number was saved.
-* "Update Confluence Page Settings": open on a note without properties or with values of an
-  unexpected type, keep every edit, save `false`, and remove a property when its text is
-  emptied. Say so when the note cannot be changed.
-  `connie-dont-change-parent-page` is no longer shown as `true` in a note without it.
 * Results: show every page that has a problem. List the published pages, instead of a table that
   counted every page as updated. Do not say that there was nothing to publish when all notes
   were unchanged. Give a folder page that failed the name of its folder.

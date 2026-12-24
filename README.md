@@ -69,7 +69,6 @@ HTTPS address. You can revoke a token in Confluence at any time.
 | Publish Current File to Confluence | Publishes the open note. So does a click on the plugin's text in the status bar. |
 | Force republish all to Confluence (ignore unchanged) | Publishes every note, changed or not. |
 | Enable or Disable publishing to Confluence | Includes the open note, or leaves it out. |
-| Update Confluence Page Settings | Edits the Confluence properties of the open note. |
 
 A window with the results opens at the end. It lists the notes that failed, with the reason,
 and links, images and diagrams that could not be published as they are.

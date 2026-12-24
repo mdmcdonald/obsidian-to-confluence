@@ -1,13 +1,11 @@
 import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
 import ObsidianAdaptor from "./adaptors/obsidian";
 import { CompletedModal } from "./CompletedModal";
-import { ConfluencePerPageForm } from "./ConfluencePerPageForm";
 import { ConfluenceSettingTab } from "./ConfluenceSettingTab";
 import { DataCenterClient } from "./DataCenterClient";
 import { isError } from "./diagnostics";
 import { checkNotes, formatDryRunReport, type DryRunResult } from "./dryRun";
 import { clearDiagramCache, MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
-import { pageFields, type valuesToWrite } from "./pageSettings";
 import type { UploadResults } from "./publishResults";
 import { PublishRun } from "./publishRun";
 import { runSettings, settingsFrom, type ObsidianPluginSettings } from "./settings";
@@ -221,15 +219,13 @@ export default class ConfluencePlugin extends Plugin {
 		this.statusBarEl.setText(`Confluence: ${summary} · ${ago} ago`);
 	}
 
-	/** Write settings into a note, and say whether that worked. */
-	private async writePageSettings(path: string, values: ReturnType<typeof valuesToWrite>): Promise<boolean> {
+	/** Write `connie-publish` into a note, or take it out when it is undefined. */
+	private async setPublish(path: string, publish: boolean | undefined): Promise<void> {
 		try {
-			await this.adaptor.writePageSettings(path, values);
-			return true;
+			await this.adaptor.writeProperty(path, "connie-publish", publish);
 		} catch (error) {
 			console.error(`[Confluence] Could not update ${path}:`, error);
 			new Notice(`Could not update ${path}: ${errorText(error)}`);
-			return false;
 		}
 	}
 
@@ -273,10 +269,7 @@ export default class ConfluencePlugin extends Plugin {
 			name: "Enable publishing to Confluence",
 			editorCheckCallback: (checking, _editor, { file }) => {
 				if (!file || ["published", "not-a-note"].includes(this.adaptor.publishStatus(file.path))) return false;
-				if (!checking) {
-					const publish = this.adaptor.needsOptIn(file.path) ? true : undefined;
-					void this.writePageSettings(file.path, { publish });
-				}
+				if (!checking) void this.setPublish(file.path, this.adaptor.needsOptIn(file.path) ? true : undefined);
 				return true;
 			},
 		});
@@ -286,18 +279,8 @@ export default class ConfluencePlugin extends Plugin {
 			name: "Disable publishing to Confluence",
 			editorCheckCallback: (checking, _editor, { file }) => {
 				if (!file || this.adaptor.publishStatus(file.path) !== "published") return false;
-				if (!checking) void this.writePageSettings(file.path, { publish: false });
+				if (!checking) void this.setPublish(file.path, false);
 				return true;
-			},
-		});
-
-		this.addCommand({
-			id: "page-settings",
-			name: "Update Confluence Page Settings",
-			editorCallback: (_editor, { file }) => {
-				if (!file) return;
-				const fields = pageFields(this.app.metadataCache.getCache(file.path)?.frontmatter);
-				new ConfluencePerPageForm(this.app, fields, (values) => this.writePageSettings(file.path, values)).open();
 			},
 		});
 
