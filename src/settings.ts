@@ -1,9 +1,17 @@
 /** The plugin's settings: what they are, their defaults, and how old ones are carried over. */
-import type { LatexRendering } from "./AdfToStorageFormat";
 import { vaultPath } from "./paths";
-import type { DeletedNoteAction } from "./publishResults";
 import { DEFAULT_PANEL_PROPERTIES } from "./propertyLists";
-import type { TitleSource } from "./titleResolution";
+
+/** The words that a setting can be, for those that take one of a few. */
+const CHOICES = {
+	titleSource: ["frontmatter", "first-heading", "filename"],
+	onDeletedNote: ["off", "report", "trash"],
+	latexRendering: ["appfire", "fallback"],
+} as const;
+
+export type TitleSource = (typeof CHOICES.titleSource)[number];
+export type DeletedNoteAction = (typeof CHOICES.onDeletedNote)[number];
+export type LatexRendering = (typeof CHOICES.latexRendering)[number];
 
 export interface ObsidianPluginSettings {
 	confluenceBaseUrl: string;
@@ -67,13 +75,6 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	latexRendering: "appfire",
 };
 
-/** The words that a setting can be, for those that take one of a few. */
-const CHOICES = new Map<string, readonly unknown[]>([
-	["titleSource", ["frontmatter", "first-heading", "filename"] satisfies TitleSource[]],
-	["onDeletedNote", ["off", "report", "trash"] satisfies DeletedNoteAction[]],
-	["latexRendering", ["appfire", "fallback"] satisfies LatexRendering[]],
-]);
-
 type StoredSettings = Readonly<Record<string, unknown>>;
 
 /** What the settings of earlier versions come to now. */
@@ -108,7 +109,9 @@ function labelLines({ labelSources, mapTaxonomyToLabels, labelPrefixes }: Stored
 
 /** Whether a stored setting still exists, and has a value. An earlier version stored null for "not set". */
 function isCurrent([key, value]: [string, unknown]): boolean {
-	return Object.keys(DEFAULT_SETTINGS).includes(key) && value != null && (CHOICES.get(key)?.includes(value) ?? true);
+	if (value == null || !Object.keys(DEFAULT_SETTINGS).includes(key)) return false;
+	const choices: Readonly<Record<string, readonly unknown[]>> = CHOICES;
+	return choices[key]?.includes(value) ?? true;
 }
 
 /**
