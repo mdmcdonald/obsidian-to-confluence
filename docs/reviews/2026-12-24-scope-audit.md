@@ -1,6 +1,8 @@
 # Scope audit: what the plugin does not need
 
-24 December 2026, at `d6cd696`. Nothing has been removed. This is a proposal for the owner to decide on.
+24 December 2026, at `d6cd696`. This was a proposal. The owner approved it the same day, with sign-in by token only, and [the specification](../settings-and-properties-spec.md) carries it out.
+
+Corrected on the same day: mentions do not only come from `adf` blocks. `[Ann](mention:userkey)` makes one too, and it works in Data Center, so mentions stay.
 
 The owner has set the scope:
 
@@ -23,7 +25,7 @@ Three things were checked: what in the code exists only for Cloud, what the main
 
 | What | Evidence | Proposal |
 |---|---|---|
-| `adf` code blocks, which put Cloud's own page format into a note. Only they can produce a status, a mention, a task list, a panel, an emoji, underlining and coloured text in `src/AdfToStorageFormat.ts` | No note in the main corpus has one, and the README does not mention them | Remove, and show such a block as code |
+| `adf` code blocks, which put Cloud's own page format into a note. Only they can produce a status, a task list, a panel, an emoji, underlining and coloured text in `src/AdfToStorageFormat.ts` | No note in the main corpus has one, and the README does not mention them | Remove, and show such a block as code |
 | Atlassian's feature-flag client. The library brings it in | Loaded with the network blocked, the plugin makes no attempt to connect. But the bundle holds the addresses of `statsigapi.net`, `xp.atlassian.com` and others, which a security scan would find | Put an empty stand-in into the build. 138 KB less |
 | Settings taken over from the library: an API token, a content root and its own switch for titles | `atlassianApiToken` and `contentRoot` are not used in `src/` | Stop extending the library's settings. Build what it needs in `publishRun.ts` |
 | The default folder "Confluence Pages", and the change of the old choice `archive` | Both come from the original plugin | Remove. The folder becomes empty by default, which means the whole vault |

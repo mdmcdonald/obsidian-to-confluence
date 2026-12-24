@@ -8,7 +8,6 @@
  */
 
 import { INLINE_TAGS } from "./plainText";
-import { calloutMacro } from "./quoteBlocks";
 import {
 	decodeBlock,
 	decodeMark,
@@ -335,14 +334,6 @@ function applyMark(mark: AdfNode, innerHtml: string): string {
 			return `<code>${innerHtml}</code>`;
 		case "strike":
 			return `<span style="text-decoration: line-through;">${innerHtml}</span>`;
-		case "underline":
-			return `<u>${innerHtml}</u>`;
-		case "subsup":
-			if (mark.attrs?.type === "sub") return `<sub>${innerHtml}</sub>`;
-			if (mark.attrs?.type === "sup") return `<sup>${innerHtml}</sup>`;
-			return innerHtml;
-		case "textColor":
-			return `<span style="color: ${escapeHtml(mark.attrs?.color ?? "")}">${innerHtml}</span>`;
 		case "link": {
 			const href: string = mark.attrs?.href ?? "";
 			// A leftover "wikilinks:" href means the library parsed a [[...]] we
@@ -414,43 +405,16 @@ function convertMedia(node: AdfNode, context: PageContext): string {
 }
 
 /**
- * A panel or an expand section from an `adf` code block. Callouts do not come this
- * way: see quoteBlocks.ts.
+ * A Confluence macro. The library puts one on the page of a folder without a landing note: a page
+ * tree. Its parameters are in `attrs.parameters.macroParams`, each as `{ value }`.
  */
-function convertPanel(node: AdfNode, context: PageContext): string {
-	return (
-		openMacro(calloutMacro(node.attrs?.panelType ?? "info"), undefined) + convertChildren(node, context) + MACRO_END
-	);
-}
-
-function convertExpand(node: AdfNode, context: PageContext): string {
-	return openMacro("expand", node.attrs?.title) + convertChildren(node, context) + MACRO_END;
-}
-
-/**
- * Convert an ADF extension node — a Confluence macro — to a storage-format
- * `<ac:structured-macro>`. Covers `extension`/`inlineExtension`/`bodiedExtension`.
- * Without this, macro nodes fall through to the "unknown node" path and render as
- * empty content: notably the library's folder landing pages, whose body is a Page
- * Tree macro (`extensionKey: "pagetree"`), were publishing blank on Data Center.
- * Macro params come from `attrs.parameters.macroParams` (each `{ value }`); a
- * bodiedExtension's children become the macro's rich-text body.
- */
-function convertExtension(node: AdfNode, context: PageContext): string {
-	const macro = node.attrs?.extensionKey;
-	if (!macro) return convertChildren(node, context); // not a macro we can name — fall back
-	const macroParams = node.attrs?.parameters?.macroParams ?? {};
-	let params = "";
-	for (const key of Object.keys(macroParams)) {
-		const value = macroParams[key]?.value;
-		if (value === undefined || value === null) continue;
-		params += `<ac:parameter ac:name="${escapeHtml(key)}">${escapeHtml(String(value))}</ac:parameter>`;
-	}
-	const body =
-		node.content && node.content.length > 0
-			? `<ac:rich-text-body>${convertChildren(node, context)}</ac:rich-text-body>`
-			: "";
-	return `<ac:structured-macro ac:name="${escapeHtml(String(macro))}">${params}${body}</ac:structured-macro>`;
+function convertMacro({ attrs }: AdfNode): string {
+	const params = Object.entries<{ value?: unknown }>(attrs.parameters?.macroParams ?? {})
+		.filter(([, { value }]) => value !== undefined && value !== null)
+		.map(
+			([key, { value }]) => `<ac:parameter ac:name="${escapeHtml(key)}">${escapeHtml(String(value))}</ac:parameter>`,
+		);
+	return `<ac:structured-macro ac:name="${escapeHtml(String(attrs.extensionKey))}">${params.join("")}</ac:structured-macro>`;
 }
 
 function cellPlainText(node: AdfNode): string {
@@ -483,73 +447,32 @@ function isPlaceholderCell(text: string): boolean {
 }
 
 function convertTable(node: AdfNode, context: PageContext): string {
-	const width = node.attrs?.width;
 	const layout = node.attrs?.layout;
-	let style = "";
-	if (width) style += `width: ${width}px;`;
-	const styleAttr = style ? ` style="${style}"` : "";
 	const classAttr = layout ? ` class="${escapeHtml(layout)}"` : "";
-
-	const rows: AdfNode[] = Array.isArray(node.content) ? node.content : [];
-	// Decide per-column right-alignment from the data rows (skip the header).
+	const rows: AdfNode[][] = (node.content ?? []).map((row: AdfNode) => row.content ?? []);
+	// The rows after the header decide which columns are aligned to the right.
 	const numeric: number[] = [];
-	const dataCount: number[] = [];
-	rows.forEach((row, ri) => {
-		if (ri === 0) return;
-		let ci = 0;
-		(row.content ?? []).forEach((cell: AdfNode) => {
-			const txt = cellPlainText(cell);
-			if (!isPlaceholderCell(txt)) {
-				dataCount[ci] = (dataCount[ci] ?? 0) + 1;
-				if (isNumericCell(txt)) numeric[ci] = (numeric[ci] ?? 0) + 1;
-			}
-			ci += Math.max(1, cell.attrs?.colspan ?? 1);
+	const filled: number[] = [];
+	for (const row of rows.slice(1)) {
+		row.forEach((cell, column) => {
+			const text = cellPlainText(cell);
+			if (isPlaceholderCell(text)) return;
+			filled[column] = (filled[column] ?? 0) + 1;
+			if (isNumericCell(text)) numeric[column] = (numeric[column] ?? 0) + 1;
 		});
+	}
+	const isRight = filled.map((count, column) => count >= 2 && (numeric[column] ?? 0) >= count * 0.6);
+	const body = rows.map((row) => {
+		const cells = row.map((cell, column) => {
+			const tag = cell.type === "tableHeader" ? "th" : "td";
+			const style = isRight[column] ? ` style="text-align: right"` : "";
+			// A cell can hold text that is in no paragraph, and that can have a highlight in it.
+			return `<${tag}${style}>${convertInlineContent(cell.content, context)}</${tag}>`;
+		});
+		return `<tr>${cells.join("")}</tr>`;
 	});
-	const rightCol = dataCount.map((dc, ci) => dc >= 2 && (numeric[ci] ?? 0) >= dc * 0.6);
-
-	const body = rows
-		.map((row) => {
-			let ci = 0;
-			const cells = (row.content ?? [])
-				.map((cell: AdfNode) => {
-					const tag = cell.type === "tableHeader" ? "th" : "td";
-					const align = rightCol[ci] ? "right" : undefined;
-					ci += Math.max(1, cell.attrs?.colspan ?? 1);
-					return convertTableCell(tag, cell, context, align);
-				})
-				.join("");
-			return `<tr>${cells}</tr>`;
-		})
-		.join("");
-	return `<table${classAttr}${styleAttr}><tbody>${body}</tbody></table>`;
+	return `<table${classAttr}><tbody>${body.join("")}</tbody></table>`;
 }
-
-function convertTableCell(tag: string, node: AdfNode, context: PageContext, align?: string): string {
-	const attrs = node.attrs ?? {};
-	const parts: string[] = [];
-	if (attrs.colspan && attrs.colspan > 1) parts.push(` colspan="${attrs.colspan}"`);
-	if (attrs.rowspan && attrs.rowspan > 1) parts.push(` rowspan="${attrs.rowspan}"`);
-	const styles: string[] = [];
-	if (attrs.background) styles.push(`background-color: ${escapeHtml(attrs.background)}`);
-	if (align) styles.push(`text-align: ${align}`);
-	if (styles.length) parts.push(` style="${styles.join("; ")}"`);
-	// convertInlineContent (not convertChildren) so ==highlights== render in
-	// cells too. Harmless when a cell wraps block content (paragraphs): those
-	// nodes are passed through convertNode unchanged.
-	return `<${tag}${parts.join("")}>${convertInlineContent(node.content, context)}</${tag}>`;
-}
-
-const STATUS_COLOUR_TO_DC: Record<string, string> = {
-	neutral: "Grey",
-	grey: "Grey",
-	gray: "Grey",
-	red: "Red",
-	yellow: "Yellow",
-	green: "Green",
-	blue: "Blue",
-	purple: "Blue",
-};
 
 function convertNode(node: AdfNode, context: PageContext): string {
 	if (!node || !node.type) return "";
@@ -572,7 +495,7 @@ function convertNode(node: AdfNode, context: PageContext): string {
 		case "bulletList":
 			return `<ul>${convertChildren(node, context)}</ul>`;
 		case "orderedList":
-			return `<ol${node.attrs?.order > 1 ? ` start="${Number(node.attrs.order)}"` : ""}>${convertChildren(node, context)}</ol>`;
+			return `<ol>${convertChildren(node, context)}</ol>`;
 		case "listItem":
 			return `<li>${convertChildren(node, context)}</li>`;
 		case "blockquote":
@@ -581,52 +504,18 @@ function convertNode(node: AdfNode, context: PageContext): string {
 			return convertCodeBlock(node, context);
 		case "table":
 			return convertTable(node, context);
-		case "tableRow":
-			return `<tr>${convertChildren(node, context)}</tr>`;
-		case "tableHeader":
-			return convertTableCell("th", node, context);
-		case "tableCell":
-			return convertTableCell("td", node, context);
 		case "mediaSingle":
-			return convertChildren(node, context);
-		case "mediaGroup":
 			return convertChildren(node, context);
 		case "media":
 			return convertMedia(node, context);
 		case "inlineCard":
 			return `<a href="${escapeHtml(node.attrs?.url ?? "")}">${escapeHtml(node.attrs?.url ?? "")}</a>`;
-		case "emoji":
-			return escapeHtml(String(node.attrs?.text ?? node.attrs?.shortName ?? ""));
-		case "panel":
-			return convertPanel(node, context);
-		case "expand":
-		case "nestedExpand":
-			return convertExpand(node, context);
-		case "status": {
-			const text = node.attrs?.text ?? "";
-			const rawColor = String(node.attrs?.color ?? "neutral").toLowerCase();
-			const color = STATUS_COLOUR_TO_DC[rawColor] ?? "Grey";
-			return (
-				`<ac:structured-macro ac:name="status">` +
-				`<ac:parameter ac:name="title">${escapeHtml(text)}</ac:parameter>` +
-				`<ac:parameter ac:name="colour">${escapeHtml(color)}</ac:parameter>` +
-				`</ac:structured-macro>`
-			);
-		}
-		case "taskList":
-			return `<ac:task-list>${convertChildren(node, context)}</ac:task-list>`;
-		case "taskItem": {
-			const status = node.attrs?.state === "DONE" ? "complete" : "incomplete";
-			return `<ac:task><ac:task-status>${status}</ac:task-status><ac:task-body>${convertInlineContent(node.content, context)}</ac:task-body></ac:task>`;
-		}
 		case "mention": {
 			const userKey = String(node.attrs?.id ?? "");
 			return `<ac:link><ri:user ri:userkey="${escapeHtml(userKey)}" /></ac:link>`;
 		}
-		case "extension":
 		case "inlineExtension":
-		case "bodiedExtension":
-			return convertExtension(node, context);
+			return convertMacro(node);
 		default:
 			// Unknown node type: render children if any, otherwise empty
 			console.warn(`[ADF→Storage] Unknown node type: ${node.type}`);

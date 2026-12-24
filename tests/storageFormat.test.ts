@@ -113,52 +113,21 @@ test("an empty paragraph is left out", () => {
 	);
 });
 
-test("a task list uses Data Center's own elements", () => {
-	const item = (state: string, name: string) => ({ type: "taskItem", attrs: { state }, content: [text(name)] });
-	assert.equal(
-		convert({ type: "taskList", content: [item("TODO", "Open"), item("DONE", "Done")] }),
-		"<ac:task-list><ac:task><ac:task-status>incomplete</ac:task-status><ac:task-body>Open</ac:task-body></ac:task>" +
-			"<ac:task><ac:task-status>complete</ac:task-status><ac:task-body>Done</ac:task-body></ac:task></ac:task-list>",
-	);
-});
-
-test("a mention names the user, and a status has one of Data Center's colours", () => {
+test("a mention names the user", () => {
 	assert.equal(
 		inline({ type: "mention", attrs: { id: "user-key" } }),
 		`<p><ac:link><ri:user ri:userkey="user-key" /></ac:link></p>`,
-	);
-	assert.match(
-		inline({ type: "status", attrs: { text: "Blocked", color: "purple" } }),
-		/<ac:parameter ac:name="title">Blocked<\/ac:parameter><ac:parameter ac:name="colour">Blue</,
 	);
 });
 
 // -- Macros ---------------------------------------------------------------------
 
-test("a panel from an adf code block becomes the closest Data Center macro", () => {
-	const panel = (panelType: string) =>
-		convert({ type: "panel", attrs: { panelType }, content: [paragraph(text("x"))] });
-	const macro = (name: string) =>
-		`<ac:structured-macro ac:name="${name}"><ac:rich-text-body><p>x</p></ac:rich-text-body></ac:structured-macro>`;
-	assert.equal(panel("info"), macro("info"));
-	assert.equal(panel("success"), macro("tip"));
-	assert.equal(panel("error"), macro("warning"));
-	assert.equal(panel("custom"), macro("info"));
-});
-
-test("a macro without a body keeps its parameters, as on the library's folder pages", () => {
+test("the page tree on the library's folder pages keeps its parameters", () => {
 	const macroParams = { root: { value: "@self" }, startDepth: { value: 1 }, unset: {} };
 	assert.equal(
 		inline({ type: "inlineExtension", attrs: { extensionKey: "pagetree", parameters: { macroParams } } }),
 		`<p><ac:structured-macro ac:name="pagetree"><ac:parameter ac:name="root">@self</ac:parameter>` +
 			`<ac:parameter ac:name="startDepth">1</ac:parameter></ac:structured-macro></p>`,
-	);
-});
-
-test("a macro with a body keeps its content", () => {
-	assert.equal(
-		convert({ type: "bodiedExtension", attrs: { extensionKey: "info" }, content: [paragraph(text("hi"))] }),
-		`<ac:structured-macro ac:name="info"><ac:rich-text-body><p>hi</p></ac:rich-text-body></ac:structured-macro>`,
 	);
 });
 

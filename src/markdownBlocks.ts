@@ -193,8 +193,8 @@ function isTable(paragraph: string): boolean {
  * places.
  */
 export function visibleText(markdown: string): string[] {
-	return textParser.parse(markdown, {}).flatMap(({ type, content, info, children }) => {
-		if (type === "code_block" || type === "fence") return info.trim() === "adf" ? [] : [content];
+	return textParser.parse(markdown, {}).flatMap(({ type, content, children }) => {
+		if (type === "code_block" || type === "fence") return [content];
 		if (type !== "inline") return [];
 		const lines = (children ?? []).map(textOf).join("").split("\n");
 		// An address does not go on in the next cell.

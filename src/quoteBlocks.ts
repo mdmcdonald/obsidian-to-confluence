@@ -20,7 +20,7 @@ const MACRO_TYPES: Record<string, readonly string[]> = {
 	warning: ["warning", "caution", "attention", "failure", "fail", "missing", "danger", "error", "bug"],
 };
 
-export function calloutMacro(type: string): string {
+function calloutMacro(type: string): string {
 	const name = type.trim().toLowerCase();
 	return Object.keys(MACRO_TYPES).find((macro) => MACRO_TYPES[macro].includes(name)) ?? "info";
 }
