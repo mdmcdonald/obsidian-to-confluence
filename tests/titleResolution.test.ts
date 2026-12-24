@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import {
 	MAX_TITLE_LENGTH,
 	consumeFirstHeading,
-	findFirstHeadingLine,
 	normaliseForHeadingMatch,
 	resolveTitle,
 	stripLeadingSymbols,
@@ -112,33 +111,6 @@ test("a title longer than 255 characters is truncated at 252 with an ellipsis", 
 
 	// A title exactly at the limit is left alone.
 	assert.equal(truncateTitle("y".repeat(MAX_TITLE_LENGTH)).truncated, false);
-});
-
-// ---------------------------------------------------------------------------
-// Heading discovery
-// ---------------------------------------------------------------------------
-
-test("findFirstHeadingLine ignores headings inside fenced code", () => {
-	const lines = ["```", "# not a heading", "```", "", "# Real one", "text"];
-	const found = findFirstHeadingLine(lines);
-	assert.equal(found?.text, "Real one");
-	assert.equal(found?.index, 4);
-	// Only H1 is a title candidate — a deeper heading is body structure.
-	assert.equal(findFirstHeadingLine(["## Section", "# Title"])?.text, "Title");
-});
-
-test("findFirstHeadingLine reads code the way Markdown does", () => {
-	const first = (...lines: string[]) => findFirstHeadingLine(lines)?.text;
-	assert.equal(
-		first("````", "```", "# in code", "```", "````", "# Real"),
-		"Real",
-		"a longer fence holds a shorter one",
-	);
-	assert.equal(first("```", "~~~", "# in code", "```", "# Real"), "Real", "only the same mark closes a fence");
-	assert.equal(first("    # indented code", "# Real"), "Real");
-	assert.equal(first("```", "# in a fence that never closes"), undefined);
-	assert.equal(first("   # Closed #"), "Closed");
-	assert.equal(first("# About C#"), "About C#");
 });
 
 // ---------------------------------------------------------------------------

@@ -7,14 +7,18 @@
  * without needing to call any conversion endpoint.
  */
 
+import { calloutMacro } from "./quoteBlocks";
 import {
-	decodeWikilink,
-	WIKILINK_SENTINEL_PREFIX,
-	WikilinkPayload,
-	decodeMetadataBlock,
-	METADATA_FENCE_LANG,
-	MetaField,
-} from "./obsidianPreprocess";
+	decodeBlock,
+	decodeMark,
+	INVISIBLE,
+	METADATA_LANGUAGE,
+	splitAtMarks,
+	type Mark,
+	type MetaField,
+	type PageLink,
+	type QuoteMark,
+} from "./sentinels";
 
 type AdfNode = any;
 
@@ -26,8 +30,20 @@ type AdfNode = any;
 const HIGHLIGHT_OPEN = `<span style="background-color: rgb(255,248,179)">`;
 const HIGHLIGHT_CLOSE = `</span>`;
 
+/** Characters that XML has no way to write. One of them makes Confluence refuse the whole page. */
+const NOT_IN_XML =
+	// eslint-disable-next-line no-control-regex
+	/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
 function escapeHtml(text: string): string {
-	return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+	return text
+		.replace(NOT_IN_XML, "")
+		.split(INVISIBLE)
+		.join("")
+		.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;")
+		.replace(/"/g, "&quot;");
 }
 
 // Inline HTML the parser (html:false) hands us as literal text but which is
@@ -54,91 +70,122 @@ const SAFE_INLINE_HTML = new Set([
 	"var",
 	"samp",
 ]);
-// Only bare tags (optional whitespace + optional self-close), NOT attributes.
-// This deliberately does NOT match "<strong value>" so that prose like
-// "max<strong value>100" is escaped intact rather than losing " value".
-const INLINE_TAG_RE = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)\s*\/?>/g;
-
-/**
- * Like escapeHtml, but passes a whitelist of safe, attribute-less inline HTML
- * tags through unescaped (`<br>` normalised to `<br/>`). Used for plain text
- * nodes so e.g. `a<br>b` and `H<sub>2</sub>O` render rather than showing literal
- * `&lt;br&gt;`. Anything that is not a clean whitelisted tag (`a < b`, `x<5`,
- * `<note>`, `<b foo>`) is still escaped normally — no surrounding text is lost.
- */
-function escapeHtmlAllowingInline(text: string): string {
-	if (text.indexOf("<") === -1) return escapeHtml(text);
-	let out = "";
-	let last = 0;
-	let m: RegExpExecArray | null;
-	INLINE_TAG_RE.lastIndex = 0;
-	while ((m = INLINE_TAG_RE.exec(text)) !== null) {
-		const tag = m[2].toLowerCase();
-		if (!SAFE_INLINE_HTML.has(tag)) continue;
-		out += escapeHtml(text.slice(last, m.index));
-		out += tag === "br" ? "<br/>" : m[1] === "/" ? `</${tag}>` : `<${tag}>`;
-		last = INLINE_TAG_RE.lastIndex;
-	}
-	out += escapeHtml(text.slice(last));
-	return out;
-}
+// Only bare tags, not ones with attributes: "max<strong value>100" is prose.
+const INLINE_TAG_OR_HIGHLIGHT = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)\s*\/?>|==/g;
 
 function convertChildren(node: AdfNode): string {
 	if (!node.content || !Array.isArray(node.content)) return "";
-	return node.content.map(convertNode).join("");
+	return convertBlocks(node.content);
+}
+
+/** Convert siblings, and put quotes and callouts back together (see quoteBlocks.ts). */
+function convertBlocks(nodes: AdfNode[]): string {
+	const unclosed: string[] = [];
+	let out = "";
+	for (const node of nodes) {
+		const mark = quoteMarkOf(node);
+		if (mark === undefined) {
+			const html = convertNode(node);
+			// What is left of a comment, for example.
+			if (html !== "<p></p>") out += html;
+		} else if (mark.kind === "end") {
+			out += unclosed.pop() ?? "";
+		} else if (mark.kind === "quote") {
+			out += "<blockquote>";
+			unclosed.push("</blockquote>");
+		} else {
+			out += openMacro(mark.macro, mark.title);
+			unclosed.push(MACRO_END);
+		}
+	}
+	return out + unclosed.reverse().join("");
+}
+
+function quoteMarkOf(node: AdfNode): QuoteMark | undefined {
+	if (node?.type !== "paragraph" || node.content?.length !== 1) return undefined;
+	return decodeMark(node.content[0].text ?? "")?.quote;
+}
+
+/** Maths on lines of its own ends the paragraph it is in, and the text after it starts another. */
+function convertParagraph(node: AdfNode): string {
+	const content: AdfNode[] = (node.content ?? []).flatMap(splitNode);
+	const mathsAt = content.findIndex((child) => mathsBlockOf(child) !== undefined);
+	if (mathsAt < 0) return `<p>${convertInlineContent(content)}</p>`;
+	return (
+		convertPart(content.slice(0, mathsAt)) +
+		renderBlockMaths(mathsBlockOf(content[mathsAt]) ?? "") +
+		convertPart(content.slice(mathsAt + 1))
+	);
+}
+
+function mathsBlockOf(node: AdfNode): string | undefined {
+	return node?.type === "text" ? decodeMark(node.text ?? "")?.mathsBlock : undefined;
+}
+
+/** One side of the maths in a paragraph, without the line break next to it. */
+function convertPart(content: AdfNode[]): string {
+	const html = convertParagraph({ content });
+	return html
+		.replace(/^<p>(?:\s|<br \/>)+/, "<p>")
+		.replace(/(?:\s|<br \/>)+<\/p>$/, "</p>")
+		.replace(/^<p><\/p>$/, "");
+}
+
+function openMacro(macro: string, title: string | undefined): string {
+	const titleParam = title ? `<ac:parameter ac:name="title">${escapeHtml(title)}</ac:parameter>` : "";
+	return `<ac:structured-macro ac:name="${macro}">${titleParam}<ac:rich-text-body>`;
+}
+const MACRO_END = "</ac:rich-text-body></ac:structured-macro>";
+
+function isCode(node: AdfNode): boolean {
+	return Array.isArray(node?.marks) && node.marks.some((mark: AdfNode) => mark?.type === "code");
 }
 
 function convertText(node: AdfNode): string {
-	// Inline LaTeX: text with a `code` mark whose content is prefixed with
-	// "latex-math-inline:" was produced by LatexPreprocessor. Emit the
-	// Appfire mathinline macro and skip the normal code wrapping.
-	const rawText: string = node.text ?? "";
-	const hasCodeMark = Array.isArray(node.marks) && node.marks.some((m: AdfNode) => m?.type === "code");
+	const text: string = node.text ?? "";
+	const marks: AdfNode[] = (node.marks ?? []).filter((mark: AdfNode) => mark && !isFileNameLink(mark, text));
+	const mark = isCode(node) ? undefined : decodeMark(text);
+	if (!mark) return applyMarks(marks, escapeHtml(text));
+	// Neither a page link nor a macro can be in another link.
+	return applyMarks(
+		marks.filter(({ type }) => type !== "link"),
+		renderMark(mark),
+	);
+}
 
-	// Wikilink: an inline-code sentinel produced by preprocessWikilinks carrying
-	// the resolved Confluence page title / anchor / display. Emit an ac:link.
-	if (hasCodeMark && rawText.startsWith(WIKILINK_SENTINEL_PREFIX)) {
-		const payload = decodeWikilink(rawText);
-		if (payload) return renderWikilink(payload);
-		// Should not happen (we encode these ourselves) — surface it rather
-		// than silently emitting the raw sentinel as code.
-		console.warn(`[ADF→Storage] Failed to decode wikilink sentinel: ${rawText.slice(0, 80)}`);
-	}
+function renderMark({ link, maths, mathsBlock }: Mark): string {
+	if (link) return renderLink(link);
+	if (maths !== undefined) return renderInlineMaths(maths);
+	return mathsBlock === undefined ? "" : renderBlockMaths(mathsBlock);
+}
 
-	const LATEX_INLINE_PREFIX = "latex-math-inline:";
-	if (hasCodeMark && rawText.startsWith(LATEX_INLINE_PREFIX)) {
-		const eq = rawText.substring(LATEX_INLINE_PREFIX.length);
-		// Without the Appfire LaTeX Math app installed, `mathinline` renders as an
-		// "unknown macro" error box. The fallback keeps the TeX readable as code.
-		if (activeLatexRendering === "fallback") {
-			return `<code>${escapeHtml(eq)}</code>`;
-		}
-		return (
-			`<ac:structured-macro ac:name="mathinline">` +
-			`<ac:parameter ac:name="body">${escapeHtml(eq)}</ac:parameter>` +
-			`</ac:structured-macro>`
-		);
-	}
+/** The first mark is the outermost. */
+function applyMarks(marks: AdfNode[], html: string): string {
+	return marks.reduceRight((inner, mark) => applyMark(mark, inner), html);
+}
 
-	// Inline code stays fully escaped (literal); other text may contain a small
-	// whitelist of inline HTML (e.g. <br>, <sub>) that should render.
-	let html = hasCodeMark ? escapeHtml(rawText) : escapeHtmlAllowingInline(rawText);
-	if (node.marks && Array.isArray(node.marks)) {
-		// Apply marks inside-out (first mark is outermost)
-		for (const mark of [...node.marks].reverse()) {
-			html = applyMark(mark, html);
-		}
-	}
-	return html;
+/** The library takes the name of a file, such as README.md, for an address in Moldova. */
+function isFileNameLink({ type, attrs }: AdfNode, text: string): boolean {
+	return type === "link" && attrs?.href === `http://${text}` && /^[^/]+\.(?:md|py|rs|sh|so)$/i.test(text);
+}
+
+function renderInlineMaths(tex: string): string {
+	// Without the LaTeX Math app, `mathinline` shows as an "unknown macro" error.
+	if (activeLatexRendering === "fallback") return `<code>${escapeHtml(tex)}</code>`;
+	return (
+		`<ac:structured-macro ac:name="mathinline">` +
+		`<ac:parameter ac:name="body">${escapeHtml(tex)}</ac:parameter>` +
+		`</ac:structured-macro>`
+	);
 }
 
 function escapeCdataEnd(text: string): string {
 	// CDATA sections terminate at "]]>". Splitting it into two CDATA sections
 	// preserves the literal bytes safely.
-	return text.replace(/]]>/g, "]]]]><![CDATA[>");
+	return text.replace(NOT_IN_XML, "").replace(/]]>/g, "]]]]><![CDATA[>");
 }
 
-function renderWikilink(p: WikilinkPayload): string {
+function renderLink(p: PageLink): string {
 	const body = `<ac:plain-text-link-body><![CDATA[${escapeCdataEnd(p.display ?? "")}]]></ac:plain-text-link-body>`;
 	// Confluence heading auto-anchors are the heading text with whitespace
 	// removed (case + punctuation preserved) — verified against Atlassian DC
@@ -170,13 +217,13 @@ function renderMetadataPanel(fields: MetaField[]): string {
 			const vals = f.values
 				.map((v) =>
 					v.link
-						? renderWikilink({
+						? renderLink({
 								kind: "page",
 								title: v.link.title,
 								anchor: v.link.anchor,
 								display: v.link.display,
 							})
-						: escapeHtmlAllowingInline(v.text),
+						: convertInlineContent([{ type: "text", text: v.text }]),
 				)
 				.join(", ");
 			return `<tr><th><p>${escapeHtml(f.label)}</p></th><td><p>${vals}</p></td></tr>`;
@@ -190,113 +237,89 @@ function renderMetadataPanel(fields: MetaField[]): string {
 	);
 }
 
-// --- Obsidian highlight (==text==) rendering ------------------------------
-// `==` passes through the library's CommonMark parser as literal text, so the
-// markers survive into the ADF (split across sibling nodes when the highlight
-// wraps formatting, e.g. ==**bold**==). We detect them on the flattened inline
-// token stream so inner formatting is preserved.
+// --- Inline HTML and Obsidian highlights ------------------------------------
+// The library's parser passes both `<sub>2</sub>` and `==text==` on as plain text.
+// A pair of tags can start in one text node and end in another, for example around
+// a link, so pairs are looked for in the whole paragraph.
 
-function isScannableText(node: AdfNode): boolean {
-	if (!node || node.type !== "text" || typeof node.text !== "string") return false;
-	// Highlights never apply inside inline code / our sentinels.
-	if (Array.isArray(node.marks) && node.marks.some((m: AdfNode) => m?.type === "code")) {
-		return false;
+/** A tag that is written as text, or an `==`. Shown as `literal` when it has no partner. */
+interface Tag {
+	name: string;
+	role: "open" | "close" | "either";
+	literal: AdfNode;
+}
+type InlinePiece = { node: AdfNode } | { tag: Tag };
+
+const HIGHLIGHT = "==";
+
+/** Give each mark from the preprocessing passes a node of its own. */
+function splitNode(node: AdfNode): AdfNode[] {
+	if (node?.type !== "text" || isCode(node)) return [node];
+	return splitAtMarks(node.text ?? "").map((text) => ({ ...node, text }));
+}
+
+function splitAtTags(node: AdfNode): InlinePiece[] {
+	if (node?.type !== "text" || typeof node.text !== "string" || isCode(node)) return [{ node }];
+	const text: string = node.text;
+	const pieces: InlinePiece[] = [];
+	const push = (part: string) => part && pieces.push({ node: { ...node, text: part } });
+	let done = 0;
+	for (const { 0: whole, 1: slash, 2: tagName, index } of text.matchAll(INLINE_TAG_OR_HIGHLIGHT)) {
+		const name = tagName?.toLowerCase() ?? HIGHLIGHT;
+		if (name !== HIGHLIGHT && !SAFE_INLINE_HTML.has(name)) continue;
+		push(text.slice(done, index));
+		done = index + whole.length;
+		if (name === "br") pieces.push({ node: { type: "hardBreak" } });
+		else {
+			const role = name === HIGHLIGHT ? "either" : slash ? "close" : "open";
+			pieces.push({ tag: { name, role, literal: { ...node, text: whole } } });
+		}
 	}
-	return true;
-}
-
-type InlineToken = { marker: true } | { marker: false; node: AdfNode };
-
-function leadingNonSpace(node: AdfNode): boolean {
-	if (node?.type === "text" && typeof node.text === "string") return /^\S/.test(node.text);
-	return true; // formatted / atomic inline node — treat as visible content
-}
-function trailingNonSpace(node: AdfNode): boolean {
-	if (node?.type === "text" && typeof node.text === "string") return /\S$/.test(node.text);
-	return true;
+	push(text.slice(done));
+	return pieces;
 }
 
 /**
- * Render an inline content array, converting Obsidian highlight runs
- * (==text==) into background-color spans while preserving any inner formatting.
- *
- * Pairing is non-nested and honours CommonMark flanking: an opening `==` must
- * be immediately followed by a non-space character and a closing `==`
- * immediately preceded by one, matching Obsidian's reading-view behaviour
- * (so `== text ==` is NOT a highlight). Unpaired markers render literally.
+ * Which tags have a partner. Confluence refuses a page whose tags are not nested
+ * properly, so a tag that would cross another pair has none.
  */
+function pairTags(pieces: readonly InlinePiece[]): Map<number, "open" | "close"> {
+	const paired = new Map<number, "open" | "close">();
+	let open: { name: string; at: number }[] = [];
+	pieces.forEach((piece, at) => {
+		if (!("tag" in piece)) return;
+		const { name, role } = piece.tag;
+		const partner = role === "open" ? undefined : open.filter((tag) => tag.name === name).pop();
+		// An `==` only counts at the edge of a word, as in Obsidian: not in `a == b`.
+		if (partner && (name !== HIGHLIGHT || touchesText(pieces[at - 1], /\S$/))) {
+			paired.set(partner.at, "open").set(at, "close");
+			open = open.slice(0, open.indexOf(partner));
+		} else if (role !== "close" && !partner && (name !== HIGHLIGHT || touchesText(pieces[at + 1], /^\S/))) {
+			open.push({ name, at });
+		}
+	});
+	return paired;
+}
+
+function touchesText(piece: InlinePiece | undefined, edge: RegExp): boolean {
+	if (!piece || "tag" in piece) return piece !== undefined && piece.tag.name !== HIGHLIGHT;
+	return piece.node?.type !== "text" || edge.test(piece.node.text ?? "");
+}
+
 function convertInlineContent(content: AdfNode[] | undefined): string {
-	if (!Array.isArray(content) || content.length === 0) return "";
-
-	// 1. Flatten to tokens, splitting scannable text nodes on "==".
-	const toks: InlineToken[] = [];
-	for (const node of content) {
-		// Drop empty text nodes: they render to nothing but would break the
-		// flanking adjacency check (a "" neighbour has no leading/trailing char).
-		if (node?.type === "text" && node.text === "") continue;
-		if (!isScannableText(node)) {
-			toks.push({ marker: false, node });
-			continue;
-		}
-		const text: string = node.text;
-		let last = 0;
-		let idx = text.indexOf("==", last);
-		if (idx < 0) {
-			toks.push({ marker: false, node });
-			continue;
-		}
-		while (idx >= 0) {
-			if (idx > last) {
-				toks.push({
-					marker: false,
-					node: { ...node, text: text.slice(last, idx) },
-				});
-			}
-			toks.push({ marker: true });
-			last = idx + 2;
-			idx = text.indexOf("==", last);
-		}
-		if (last < text.length) {
-			toks.push({ marker: false, node: { ...node, text: text.slice(last) } });
-		}
-	}
-
-	// 2. Pair markers (first valid opener → next valid closer).
-	const canOpen = (i: number): boolean => {
-		const t = toks[i + 1];
-		return !!t && !t.marker && leadingNonSpace(t.node);
-	};
-	const canClose = (i: number): boolean => {
-		const t = toks[i - 1];
-		return !!t && !t.marker && trailingNonSpace(t.node);
-	};
-	const openMarkers = new Set<number>();
-	const closeMarkers = new Set<number>();
-	let pendingOpen: number | null = null;
-	for (let i = 0; i < toks.length; i++) {
-		if (!toks[i].marker) continue;
-		if (pendingOpen === null) {
-			if (canOpen(i)) pendingOpen = i;
-		} else if (canClose(i)) {
-			openMarkers.add(pendingOpen);
-			closeMarkers.add(i);
-			pendingOpen = null;
-		}
-	}
-
-	// 3. Emit.
-	let out = "";
-	for (let i = 0; i < toks.length; i++) {
-		const t = toks[i];
-		if (t.marker) {
-			if (openMarkers.has(i)) out += HIGHLIGHT_OPEN;
-			else if (closeMarkers.has(i)) out += HIGHLIGHT_CLOSE;
-			else out += "==";
-		} else {
-			out += convertNode(t.node);
-		}
-	}
-	return out;
+	if (!Array.isArray(content)) return "";
+	const pieces = content.flatMap(splitNode).flatMap(splitAtTags);
+	const paired = pairTags(pieces);
+	return pieces
+		.map((piece, at) => {
+			if ("node" in piece) return convertNode(piece.node);
+			const { name, literal } = piece.tag;
+			const role = paired.get(at);
+			if (role === undefined) return convertText(literal);
+			if (name === HIGHLIGHT) return role === "open" ? HIGHLIGHT_OPEN : HIGHLIGHT_CLOSE;
+			return role === "open" ? `<${name}>` : `</${name}>`;
+		})
+		.join("");
 }
 
 function applyMark(mark: AdfNode, innerHtml: string): string {
@@ -331,41 +354,30 @@ function applyMark(mark: AdfNode, innerHtml: string): string {
 }
 
 function convertCodeBlock(node: AdfNode): string {
-	const language = node.attrs?.language;
-	const code = node.content?.map((child: AdfNode) => child.text ?? "").join("") ?? "";
-
-	// Metadata panel: a fenced sentinel produced from frontmatter by the adaptor.
-	// Emit a Confluence Page Properties (details) macro.
-	if (language === METADATA_FENCE_LANG) {
-		const fields = decodeMetadataBlock(code);
+	const language: string | undefined = node.attrs?.language;
+	const code: string = node.content?.map((child: AdfNode) => child.text ?? "").join("") ?? "";
+	if (language === METADATA_LANGUAGE) {
+		const fields = decodeBlock(METADATA_LANGUAGE, code);
 		if (fields) return renderMetadataPanel(fields);
-		console.warn(`[ADF→Storage] Failed to decode metadata block`);
-		return "";
 	}
+	return renderCode(code, language);
+}
 
-	// Block LaTeX: language sentinel set by LatexPreprocessor. Emit the
-	// Appfire mathblock macro instead of a generic code macro.
-	if (language === "latex-math-block") {
-		if (activeLatexRendering === "fallback") {
-			return (
-				`<ac:structured-macro ac:name="code">` +
-				`<ac:parameter ac:name="language">latex</ac:parameter>` +
-				`<ac:plain-text-body><![CDATA[${escapeCdataEnd(code)}]]></ac:plain-text-body>` +
-				`</ac:structured-macro>`
-			);
-		}
-		return (
-			`<ac:structured-macro ac:name="mathblock">` +
-			`<ac:plain-text-body><![CDATA[${escapeCdataEnd(code)}]]></ac:plain-text-body>` +
-			`</ac:structured-macro>`
-		);
-	}
-
+function renderCode(code: string, language?: string): string {
 	const langParam = language ? `<ac:parameter ac:name="language">${escapeHtml(language)}</ac:parameter>` : "";
 	return (
 		`<ac:structured-macro ac:name="code">` +
 		langParam +
 		`<ac:plain-text-body><![CDATA[${escapeCdataEnd(code)}]]></ac:plain-text-body>` +
+		`</ac:structured-macro>`
+	);
+}
+
+function renderBlockMaths(tex: string): string {
+	if (activeLatexRendering === "fallback") return renderCode(tex, "latex");
+	return (
+		`<ac:structured-macro ac:name="mathblock">` +
+		`<ac:plain-text-body><![CDATA[${escapeCdataEnd(tex)}]]></ac:plain-text-body>` +
 		`</ac:structured-macro>`
 	);
 }
@@ -382,7 +394,8 @@ let activeLatexRendering: LatexRendering = "appfire";
 function convertMedia(node: AdfNode): string {
 	const attrs = node.attrs ?? {};
 	let filename = attrs.__fileName || attrs.alt || "";
-	const width = attrs.width ? ` ac:width="${escapeHtml(String(attrs.width))}"` : "";
+	const displayWidth = attrs.__displayWidth ?? attrs.width;
+	const width = displayWidth ? ` ac:width="${escapeHtml(String(displayWidth))}"` : "";
 
 	if (attrs.type === "external") {
 		return `<ac:image${width}>` + `<ri:url ri:value="${escapeHtml(attrs.url ?? "")}" />` + `</ac:image>`;
@@ -406,222 +419,16 @@ function convertMedia(node: AdfNode): string {
 	return "";
 }
 
-// ADF panelType → Confluence DC admonition macro name. DC has NO generic
-// "panel" macro that understands a panelType parameter (that is Cloud/ADF
-// only) — info/note/warning/tip are separate first-class macros. The bundled
-// library pre-converts Obsidian callouts to panel nodes but collapses many
-// types (tip, abstract, todo, question, example, quote, bug, danger) to
-// "custom" before we see them, so those degrade to "info".
-const CALLOUT_TYPE_TO_DC_MACRO: Record<string, string> = {
-	info: "info",
-	abstract: "info",
-	summary: "info",
-	tldr: "info",
-	example: "info",
-	note: "note",
-	todo: "note",
-	question: "note",
-	help: "note",
-	important: "note",
-	tip: "tip",
-	hint: "tip",
-	check: "tip",
-	done: "tip",
-	caution: "warning",
-	attention: "warning",
-	failure: "warning",
-	fail: "warning",
-	missing: "warning",
-	danger: "warning",
-	warning: "warning",
-	error: "warning",
-	bug: "warning",
-	success: "tip",
-};
-
 /**
- * The library bakes the callout title (the user's title, or the capitalised
- * type when none was given) into the panel body as the first text node,
- * followed by a hardBreak before the body (same source line) or as its own
- * paragraph (blank line after the marker). Lift it into the macro's `title`
- * parameter so it renders in the panel header, matching convertCallout. Falls
- * back to leaving the node untouched for any shape we don't recognise.
+ * A panel or an expand section from an `adf` code block. Callouts do not come this
+ * way: see quoteBlocks.ts.
  */
-function extractPanelTitle(node: AdfNode): {
-	title: string | undefined;
-	body: AdfNode;
-} {
-	const content = node.content;
-	if (!Array.isArray(content) || content.length === 0) return { title: undefined, body: node };
-	const first = content[0];
-	if (first?.type !== "paragraph" || !Array.isArray(first.content) || first.content.length === 0) {
-		return { title: undefined, body: node };
-	}
-	const inline = first.content;
-	const head = inline[0];
-	if (head?.type !== "text" || typeof head.text !== "string" || head.text.length === 0) {
-		return { title: undefined, body: node };
-	}
-	// Title + hardBreak + rest of the body on the same source line.
-	if (inline.length >= 2 && inline[1]?.type === "hardBreak") {
-		const rest = inline.slice(2);
-		const restParas = rest.length > 0 ? [{ ...first, content: rest }] : [];
-		const body = { ...node, content: [...restParas, ...content.slice(1)] };
-		if (Array.isArray(body.content) && body.content.length > 0) {
-			return { title: head.text, body };
-		}
-		return { title: undefined, body: node }; // would leave an empty body — keep inline
-	}
-	// Title is its own paragraph (blank line separated it from the body).
-	if (inline.length === 1 && content.length >= 2) {
-		return { title: head.text, body: { ...node, content: content.slice(1) } };
-	}
-	return { title: undefined, body: node };
-}
-
-/**
- * The bundled library sometimes fails to strip the `[!type]` marker — e.g. when
- * trailing whitespace after the marker becomes a markdown hard break — leaving
- * it in the title text. Strip a leftover marker so it never surfaces literally.
- */
-function stripLeftoverCalloutMarker(title: string): string | undefined {
-	const m = title.match(/^[\t ]*\[!([a-zA-Z]+)\][-+]?[\t ]*(.*)$/);
-	if (!m) return title;
-	const rest = m[2].trim();
-	return rest.length > 0 ? rest : undefined;
-}
-
-/**
- * Remove a leading `[!type]` marker the library left in the panel body. It
- * fails to strip the marker when the callout's first line carries inline
- * formatting (inline code, math, links), leaving e.g. "[!note] …" as the first
- * body text. If the marker was the whole first text node, also drop a following
- * hardBreak (the trailing-whitespace case).
- */
-function stripLeadingMarker(node: AdfNode): AdfNode {
-	const content = node.content;
-	if (!Array.isArray(content) || content.length === 0) return node;
-	const first = content[0];
-	if (first?.type !== "paragraph" || !Array.isArray(first.content) || first.content.length === 0) {
-		return node;
-	}
-	const inline = first.content;
-	const head = inline[0];
-	if (head?.type !== "text" || typeof head.text !== "string") return node;
-	const m = head.text.match(/^[\t ]*\[!([a-zA-Z]+)\][-+]?[\t ]*/);
-	if (!m) return node;
-	const rest = head.text.slice(m[0].length);
-	let newInline: AdfNode[];
-	if (rest.length > 0) {
-		newInline = [{ ...head, text: rest }, ...inline.slice(1)];
-	} else {
-		newInline = inline.slice(1);
-		if (newInline[0]?.type === "hardBreak") newInline = newInline.slice(1);
-	}
-	const newContent = newInline.length > 0 ? [{ ...first, content: newInline }, ...content.slice(1)] : content.slice(1);
-	return { ...node, content: newContent };
-}
-
 function convertPanel(node: AdfNode): string {
-	const panelType: string = node.attrs?.panelType ?? "info";
-	const macro = CALLOUT_TYPE_TO_DC_MACRO[panelType] ?? "info";
-	const extracted = extractPanelTitle(stripLeadingMarker(node));
-	const body = extracted.body;
-	const title = extracted.title !== undefined ? stripLeftoverCalloutMarker(extracted.title) : undefined;
-	const titleParam = title ? `<ac:parameter ac:name="title">${escapeHtml(title)}</ac:parameter>` : "";
-	return (
-		`<ac:structured-macro ac:name="${macro}">` +
-		titleParam +
-		`<ac:rich-text-body>${convertChildren(body)}</ac:rich-text-body>` +
-		`</ac:structured-macro>`
-	);
-}
-
-/**
- * Detect an Obsidian callout encoded as a blockquote whose first paragraph
- * starts with `[!type]` (optionally `[!type]+` / `[!type]-` for foldable,
- * and an optional title on the same line). Returns the Confluence macro
- * name, optional title, and a modified node tree with the marker stripped.
- * Returns null if this isn't a callout — caller falls back to plain
- * blockquote rendering.
- *
- * NB: the bundled library's own callout plugin normally pre-converts
- * `> [!type]` blockquotes into `panel` nodes (handled by convertPanel) before
- * we get here, so this path is a fallback. It is kept because it maps the
- * original callout type directly (preserving e.g. `tip`, which the library
- * otherwise collapses to a generic "custom" panel).
- */
-function detectCallout(blockquote: AdfNode): { macro: string; title: string | undefined; body: AdfNode } | null {
-	const content = blockquote?.content;
-	if (!Array.isArray(content) || content.length === 0) return null;
-	const firstPara = content[0];
-	if (firstPara?.type !== "paragraph") return null;
-	const paraContent = firstPara.content;
-	if (!Array.isArray(paraContent) || paraContent.length === 0) return null;
-	const firstText = paraContent[0];
-	if (firstText?.type !== "text" || typeof firstText.text !== "string") return null;
-
-	// `[!type]` at the very start, optional fold marker, optional title up to newline.
-	const m = firstText.text.match(/^\[!([a-zA-Z]+)\][+-]?[\t ]*([^\n]*)/);
-	if (!m) return null;
-	const calloutType = m[1].toLowerCase();
-	// Unknown callout types fall back to an info panel (matching Obsidian, which
-	// renders an unrecognised [!type] as a default callout) rather than leaking
-	// the literal `[!type]` marker into the page as a plain blockquote.
-	const macro = CALLOUT_TYPE_TO_DC_MACRO[calloutType] ?? "info";
-
-	const restOfFirstLine = m[2].trim();
-	const remainderAfterMarker = firstText.text.substring(m[0].length).replace(/^\n/, "");
-
-	// Build a body that's the blockquote stripped of the marker line.
-	let bodyFirstPara: AdfNode | null;
-	if (remainderAfterMarker.length === 0 && paraContent.length === 1) {
-		// Whole first paragraph was just the marker (title may have been on
-		// same line and is now consumed). Drop the paragraph entirely.
-		bodyFirstPara = null;
-	} else {
-		const newFirstTextNodes: AdfNode[] = [];
-		if (remainderAfterMarker.length > 0) {
-			newFirstTextNodes.push({ ...firstText, text: remainderAfterMarker });
-		}
-		bodyFirstPara = {
-			...firstPara,
-			content: [...newFirstTextNodes, ...paraContent.slice(1)],
-		};
-		// If the first paragraph still has zero content nodes after stripping,
-		// drop it (avoid emitting an empty <p></p>).
-		if (Array.isArray(bodyFirstPara.content) && bodyFirstPara.content.length === 0) {
-			bodyFirstPara = null;
-		}
-	}
-
-	const bodyContent = bodyFirstPara ? [bodyFirstPara, ...content.slice(1)] : content.slice(1);
-
-	return {
-		macro,
-		title: restOfFirstLine.length > 0 ? restOfFirstLine : undefined,
-		body: { ...blockquote, content: bodyContent },
-	};
-}
-
-function convertCallout(macro: string, title: string | undefined, body: AdfNode): string {
-	const titleParam = title ? `<ac:parameter ac:name="title">${escapeHtml(title)}</ac:parameter>` : "";
-	return (
-		`<ac:structured-macro ac:name="${macro}">` +
-		titleParam +
-		`<ac:rich-text-body>${convertChildren(body)}</ac:rich-text-body>` +
-		`</ac:structured-macro>`
-	);
+	return openMacro(calloutMacro(node.attrs?.panelType ?? "info"), undefined) + convertChildren(node) + MACRO_END;
 }
 
 function convertExpand(node: AdfNode): string {
-	const title = node.attrs?.title ?? "";
-	return (
-		`<ac:structured-macro ac:name="expand">` +
-		`<ac:parameter ac:name="title">${escapeHtml(title)}</ac:parameter>` +
-		`<ac:rich-text-body>${convertChildren(node)}</ac:rich-text-body>` +
-		`</ac:structured-macro>`
-	);
+	return openMacro("expand", node.attrs?.title) + convertChildren(node) + MACRO_END;
 }
 
 /**
@@ -750,7 +557,7 @@ function convertNode(node: AdfNode): string {
 		case "doc":
 			return convertChildren(node);
 		case "paragraph":
-			return `<p>${convertInlineContent(node.content)}</p>`;
+			return convertParagraph(node);
 		case "heading": {
 			const level = node.attrs?.level ?? 1;
 			return `<h${level}>${convertInlineContent(node.content)}</h${level}>`;
@@ -767,13 +574,8 @@ function convertNode(node: AdfNode): string {
 			return `<ol${node.attrs?.order > 1 ? ` start="${Number(node.attrs.order)}"` : ""}>${convertChildren(node)}</ol>`;
 		case "listItem":
 			return `<li>${convertChildren(node)}</li>`;
-		case "blockquote": {
-			const callout = detectCallout(node);
-			if (callout) {
-				return convertCallout(callout.macro, callout.title, callout.body);
-			}
+		case "blockquote":
 			return `<blockquote>${convertChildren(node)}</blockquote>`;
-		}
 		case "codeBlock":
 			return convertCodeBlock(node);
 		case "table":

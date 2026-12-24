@@ -32,6 +32,13 @@ export const DIAGNOSTICS = {
 	"folder-not-published": { severity: "warning", label: "Folder link has no published folder page" },
 	"asset-link-dropped": { severity: "warning", label: "Link to a file rendered as plain text" },
 	"absolute-link-unresolved": { severity: "warning", label: "Absolute path did not resolve to a published page" },
+	"heading-not-found": { severity: "warning", label: "Linked heading does not exist, so the link leads to the page" },
+	"embed-not-supported": { severity: "warning", label: "Embedded note or file shown as a link" },
+	"image-not-found": { severity: "error", label: "Image not found in the vault" },
+	"content-dropped": {
+		severity: "error",
+		label: "Text missing from the page, because Confluence cannot nest it there",
+	},
 	"block-ref-dropped": { severity: "warning", label: "Block reference dropped (no Confluence equivalent)" },
 	"landing-conflict": { severity: "error", label: "Folder has more than one landing-file candidate" },
 	"title-truncated": { severity: "warning", label: "Title shortened to fit Confluence's 255-character limit" },

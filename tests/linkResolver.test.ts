@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { LinkResolver, type VaultLinks } from "../src/linkResolver";
-import type { LinkDestination } from "../src/obsidianPreprocess";
+import type { LinkDestination } from "../src/linkSyntax";
 import { PublishIndex } from "../src/publishIndex";
 import { DEFAULT_SETTINGS, type ObsidianPluginSettings } from "../src/settings";
 
@@ -27,6 +27,7 @@ function linksWith(settings: Partial<ObsidianPluginSettings> = {}, parentTitle?:
 			return path === "" || all.some((file) => file.startsWith(`${path}/`)) ? "folder" : undefined;
 		},
 		isHeldBack: (path) => HELD_BACK.includes(path),
+		headingsOf: (path) => (path.endsWith("Antenna.md") ? ["Gain"] : undefined),
 	};
 	const merged = { ...DEFAULT_SETTINGS, folderToPublish: "Docs", ...settings };
 	const notes = published.map((path) => ({
@@ -56,6 +57,7 @@ test("a relative path means that file, and is never ambiguous", () => {
 	assert.deepEqual(links.relativeLink("../ew/Overview.md"), {
 		kind: "page",
 		title: linksWith().index.titleOf("Docs/ew/Overview.md"),
+		headings: undefined,
 		problem: undefined,
 	});
 	assert.equal(shown(links.relativeLink("../ew/index.md")), "page ew");
@@ -90,6 +92,7 @@ test("a bare name goes to the published note rather than the draft Obsidian woul
 	assert.deepEqual(links.wikilink("Antenna"), {
 		kind: "page",
 		title: "Antenna",
+		headings: ["Gain"],
 		problem: { kind: "ambiguous-stem-resolved", detail: "Docs/radar/Antenna.md" },
 	});
 });
@@ -157,4 +160,12 @@ test("an absolute path starts at the publish folder, then at the vault root", ()
 	assert.equal(shown(links.relativeLink("/ew/index.md")), "page ew");
 	assert.equal(shown(links.relativeLink("/Docs/ew/index")), "page ew");
 	assert.equal(shown(links.relativeLink("/gone.md")), "text [absolute-link-unresolved]");
+});
+
+test("an image is looked up from the page, then the way Obsidian does", () => {
+	const { links } = linksWith();
+	assert.equal(links.image("photo.png"), "Docs/radar/photo.png");
+	assert.equal(links.image("../radar/photo.png"), "Docs/radar/photo.png");
+	assert.equal(links.image("radar/photo.png"), "Docs/radar/photo.png");
+	assert.equal(links.image("gone.png"), undefined);
 });

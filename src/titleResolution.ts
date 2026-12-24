@@ -9,7 +9,7 @@
  *
  * Pure (no Obsidian, no library) so it can be unit-tested.
  */
-import { closesFence, openingFence, type Fence } from "./markdownTokenizer";
+import { firstHeading } from "./markdownBlocks";
 import { stripQuotes } from "./text";
 
 /** Where a page's title comes from, before `connie-title` overrides. */
@@ -29,29 +29,6 @@ export interface ResolvedTitle {
 	source: ResolvedTitleSource;
 	/** True when the title was longer than 255 chars and had to be shortened. */
 	truncated: boolean;
-}
-
-const ATX_HEADING_RE = /^ {0,3}#[\t ]+(.+?)(?:[\t ]+#+)?[\t ]*$/;
-
-export interface HeadingLine {
-	index: number;
-	text: string;
-}
-
-/** Find the first `# heading` line of a note's body, ignoring any inside code. */
-export function findFirstHeadingLine(lines: readonly string[]): HeadingLine | null {
-	let fence: Fence | null = null;
-	for (const [index, line] of lines.entries()) {
-		if (fence) {
-			if (closesFence(line, fence)) fence = null;
-			continue;
-		}
-		fence = openingFence(line);
-		if (fence) continue;
-		const heading = ATX_HEADING_RE.exec(line);
-		if (heading) return { index, text: heading[1].trim() };
-	}
-	return null;
 }
 
 // Leading decoration authors put in front of a heading: emoji, pictographs and
@@ -122,7 +99,7 @@ export function resolveTitle(
 	}
 
 	if (titleSource !== "filename") {
-		const heading = collapseWhitespace(stripLeadingSymbols(findFirstHeadingLine(body.split("\n"))?.text ?? ""));
+		const heading = collapseWhitespace(stripLeadingSymbols(firstHeading(body)?.text ?? ""));
 		if (heading) return finish(heading, "first-heading");
 	}
 
@@ -158,8 +135,7 @@ export function normaliseForHeadingMatch(value: string): string {
 export function consumeFirstHeading(body: string, title: string, mode: ConsumeFirstHeading): string {
 	if (mode === "never") return body;
 
-	const lines = body.split("\n");
-	const heading = findFirstHeadingLine(lines);
+	const heading = firstHeading(body);
 	if (!heading) return body;
 
 	if (mode === "when-matching") {
@@ -167,7 +143,8 @@ export function consumeFirstHeading(body: string, title: string, mode: ConsumeFi
 		if (!shared || shared !== normaliseForHeadingMatch(title)) return body;
 	}
 
-	const blankAfter = lines[heading.index + 1]?.trim() === "";
-	lines.splice(heading.index, blankAfter ? 2 : 1);
+	const lines = body.split("\n");
+	const blankAfter = lines[heading.line + 1]?.trim() === "";
+	lines.splice(heading.line, blankAfter ? 2 : 1);
 	return lines.join("\n");
 }

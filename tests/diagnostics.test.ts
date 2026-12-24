@@ -8,13 +8,9 @@ import {
 	rankPagesByDiagnostics,
 	summariseDiagnostics,
 } from "../src/linkDiagnostics";
-import {
-	preprocessMarkdownLinks,
-	preprocessWikilinks,
-	type LinkDestination,
-	type PageLinks,
-	type ReportLink,
-} from "../src/obsidianPreprocess";
+import type { LinkDestination } from "../src/linkSyntax";
+import { preprocessMarkdown } from "../src/obsidianPreprocess";
+import { LINKS } from "./support/pipeline";
 
 // ---------------------------------------------------------------------------
 // Tables (F5)
@@ -78,61 +74,41 @@ test("pages with equal counts are ordered by path, so a report is stable", () =>
 });
 
 // ---------------------------------------------------------------------------
-// Emission from the preprocessors (F5)
+// What a report says (F5)
 // ---------------------------------------------------------------------------
 
-const missing: LinkDestination = { kind: "text", problem: { kind: "target-not-in-vault" } };
-const page = (title: string): LinkDestination => ({ kind: "page", title });
-
-/** Run a link pass and collect what it reports. */
-function collect(
-	pass: (md: string, links: PageLinks, report: ReportLink) => string,
-	md: string,
-	resolve: (target: string) => LinkDestination,
-) {
+/** What is reported about a note whose links all go to one place. */
+function reportsOn(markdown: string, destination: LinkDestination): string[] {
 	const reports: string[] = [];
-	const out = pass(md, { wikilink: resolve, relativeLink: resolve }, (kind, target, detail) => {
+	const links = { ...LINKS, wikilink: () => destination, relativeLink: () => destination };
+	preprocessMarkdown(markdown, links, (kind, target, detail) => {
 		reports.push(`${kind}: ${target} (${detail})`);
 	});
-	return { out, reports };
+	return reports;
 }
 
-test("a link that goes nowhere is reported once, with its text, and stays readable", () => {
-	assert.deepEqual(
-		collect(preprocessWikilinks, "see [[Target|that]]", () => missing),
-		{ out: "see that", reports: ["target-not-in-vault: Target|that (that)"] },
-	);
-	assert.deepEqual(
-		collect(preprocessMarkdownLinks, "see [that](../a%20b.md)", () => missing),
-		{ out: "see that", reports: ["target-not-in-vault: ../a%20b.md (that)"] },
-	);
+const missing: LinkDestination = { kind: "text", problem: { kind: "target-not-in-vault" } };
+const page: LinkDestination = { kind: "page", title: "Target Page", headings: ["Intro"] };
+
+test("a report names the target as written, and the text the reader sees", () => {
+	assert.deepEqual(reportsOn("see [[Target|that]]", missing), ["target-not-in-vault: Target|that (that)"]);
+	assert.deepEqual(reportsOn("see [*that*](../a%20b.md)", missing), ["target-not-in-vault: ../a%20b.md (that)"]);
 });
 
 test("a link that leads somewhere can still have a problem to report", () => {
-	const ambiguous: LinkDestination = {
-		kind: "page",
-		title: "Overview",
-		problem: { kind: "ambiguous-stem-unresolved", detail: "x/Overview.md, y/Overview.md" },
-	};
-	const { out, reports } = collect(preprocessWikilinks, "[[Overview]]", () => ambiguous);
-	assert.match(out, /confluence-wikilink:/);
-	assert.deepEqual(reports, ["ambiguous-stem-unresolved: Overview (x/Overview.md, y/Overview.md)"]);
-});
-
-test("a block reference is reported and the link still goes to the page", () => {
-	const { out, reports } = collect(preprocessWikilinks, "see [[Target#^abc123]]", () => page("Target Page"));
-	assert.match(out, /confluence-wikilink:/);
-	assert.deepEqual(reports, ["block-ref-dropped: Target#^abc123 (Target)"]);
-	// The page is the first thing to fix when that is missing too.
-	assert.deepEqual(collect(preprocessWikilinks, "[[Gone#^abc]]", () => missing).reports, [
-		"target-not-in-vault: Gone#^abc (Gone)",
-	]);
-	assert.deepEqual(collect(preprocessWikilinks, "see [[#^abc]]", () => missing).reports, [
-		"block-ref-dropped: #^abc (#^abc)",
+	const problem = { kind: "ambiguous-stem-unresolved", detail: "x/Overview.md, y/Overview.md" } as const;
+	assert.deepEqual(reportsOn("[[Overview]]", { kind: "page", title: "Overview", problem }), [
+		"ambiguous-stem-unresolved: Overview (x/Overview.md, y/Overview.md)",
 	]);
 });
 
-test("a resolved link reports nothing", () => {
-	assert.deepEqual(collect(preprocessWikilinks, "see [[Target]]", () => page("Target Page")).reports, []);
-	assert.deepEqual(collect(preprocessMarkdownLinks, "see [t](Target.md)", () => page("Target Page")).reports, []);
+test("a missing heading is reported with the page it should be on", () => {
+	assert.deepEqual(reportsOn("[[Target#Gone]]", page), ["heading-not-found: Gone (Target Page)"]);
+	assert.deepEqual(reportsOn("[[Target#Intro]] [t](Target.md#intro)", page), []);
+});
+
+test("a block reference is only reported when its page is there", () => {
+	assert.deepEqual(reportsOn("see [[Target#^abc123]]", page), ["block-ref-dropped: Target#^abc123 (Target)"]);
+	assert.deepEqual(reportsOn("[[Gone#^abc]]", missing), ["target-not-in-vault: Gone#^abc (Gone)"]);
+	assert.deepEqual(reportsOn("see [[#^abc]]", missing), ["block-ref-dropped: #^abc (#^abc)"]);
 });

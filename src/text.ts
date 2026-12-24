@@ -55,3 +55,18 @@ export function errorText(error: unknown): string {
 	if (error instanceof Error) return error.message;
 	return typeof error === "string" ? error : (JSON.stringify(error) ?? String(error));
 }
+
+/** The start of a text, on one line, for a message about it. */
+export function excerpt(text: string): string {
+	const line = text.replace(/\s+/g, " ").trim();
+	return line.length > 80 ? `${line.slice(0, 80)}…` : line;
+}
+
+/** Decode a percent-encoded address, or return it as it is when it is not valid. */
+export function decodeAddress(address: string): string {
+	try {
+		return decodeURIComponent(address);
+	} catch {
+		return address;
+	}
+}

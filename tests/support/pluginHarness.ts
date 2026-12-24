@@ -171,7 +171,9 @@ export class Harness {
 					if (!file || this.unindexed.has(path)) return null;
 					const sections = getFrontMatterInfo(file.raw).exists ? [{ type: "yaml" }] : [];
 					try {
-						return { frontmatter: parseNote(file.raw).frontmatter, sections };
+						const { frontmatter, body } = parseNote(file.raw);
+						const headings = [...body.matchAll(/^#+ (.+)$/gm)].map(([, heading]) => ({ heading }));
+						return { frontmatter, sections, headings };
 					} catch {
 						return { sections };
 					}
@@ -179,7 +181,9 @@ export class Harness {
 				getFirstLinkpathDest: (link: string) =>
 					this.files.get(link) ??
 					this.files.get(`${link}.md`) ??
-					[...this.files.values()].find((f) => f.basename === link || f.path.endsWith(`/${link}.md`)) ??
+					[...this.files.values()].find(
+						(f) => f.basename === link || f.path.endsWith(`/${link}.md`) || f.path.endsWith(`/${link}`),
+					) ??
 					null,
 			},
 			workspace: {
