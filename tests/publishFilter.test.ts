@@ -122,7 +122,6 @@ test("a leading slash anchors to the publish folder, and a leading ./ is ignored
 const SCOPE: PublishScope = {
 	folderToPublish: "Docs",
 	excludes: compileExcludes(["_drafts/"]).excludes,
-	reportPath: "Docs/_check.md",
 	unreadable: new Set(["Docs/broken.md"]),
 };
 const status = (path: string, frontmatter?: Record<string, unknown>) => publishStatus(path, { frontmatter }, SCOPE);
@@ -148,7 +147,7 @@ test("connie-publish: true beats a pattern and the publish folder", () => {
 
 test("drawings and the check report are never published, even when opted in", () => {
 	const optIn = { "connie-publish": true };
-	assert.equal(status("Docs/_check.md", optIn), "not-a-note");
+	assert.equal(status("_confluence-check.md", optIn), "not-a-note");
 	assert.equal(status("Docs/Sketch.excalidraw.md", optIn), "not-a-note");
 	assert.equal(status("Docs/Sketch.md", { ...optIn, "excalidraw-plugin": "parsed" }), "not-a-note");
 	assert.equal(status("Docs/About excalidraw.md"), "published");

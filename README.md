@@ -69,6 +69,8 @@ HTTPS address. You can revoke a token in Confluence at any time.
 | Publish Current File to Confluence | Publishes the open note. So does a click on the plugin's text in the status bar. |
 | Force republish all to Confluence (ignore unchanged) | Publishes every note, changed or not. |
 | Enable or Disable publishing to Confluence | Includes the open note, or leaves it out. |
+| Forget what has been published to Confluence | The next **Publish All** sends every note again, and keeps the pages of notes that you deleted before it. |
+| Clear the cache of Mermaid diagrams | Diagrams are drawn again when their notes are next published. |
 
 A window with the results opens at the end. It lists the notes that failed, with the reason,
 and links, images and diagrams that could not be published as they are.
@@ -135,8 +137,7 @@ The plugin never overwrites these pages. It reports the note instead:
   or empty such a folder, delete its old page in Confluence yourself. Before you choose another
   parent page in the same space, move the old pages below it.
 - Titles come from the file name, the first heading or the `title` property (**Page title
-  source**). Folder pages can take the title of their landing note (**Folder page title
-  source**).
+  source**). The page of a folder with a landing note has the title of that note.
 - Titles are unique in a Confluence space. Notes that share one get a short code, and folders
   that share one get the name of their parent folder in front.
 - **Publish the root landing note into the parent page** writes the landing note of the folder

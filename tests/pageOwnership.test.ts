@@ -49,21 +49,6 @@ test("two notes that swap names are told how to get out of it", async () => {
 	for (const { reason } of failedFiles) assert.match(reason, /give one of them a third title, publish, and change it/);
 });
 
-test("of two notes with one title, the second never overwrites the first, in any batch", async () => {
-	for (const batchSize of [1, 20]) {
-		const h = await startPlugin(
-			{ "Docs/x/Same.md": "First", "Docs/y/Same.md": "Second", "Docs/z.md": "Z" },
-			{ deduplicateTitles: false, batchSize },
-		);
-		const results = await h.publish();
-		assert.deepEqual(
-			results.failedFiles.map(({ fileName }) => fileName),
-			["Docs/y/Same.md"],
-		);
-		assert.match(h.dc.page("Same").body, /First/);
-	}
-});
-
 test("a page deleted in Confluence is made again, without failing the rest of the batch", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/c.md": "C" });
 	await h.publish();
@@ -240,7 +225,7 @@ test("a folder titled by its landing note keeps its page while that note cannot 
 	const properties = { title: "Radar Overview" };
 	const h = await startPlugin(
 		{ "Docs/Sub/README.md": { frontmatter: properties, body: "R" }, "Docs/Sub/a.md": "A", "Docs/z.md": "Z" },
-		{ titleSource: "frontmatter", folderTitleSource: "landing", onDeletedNote: "trash" },
+		{ titleSource: "frontmatter", onDeletedNote: "trash" },
 	);
 	await h.publish();
 	const titles = h.dc.titles();
@@ -357,8 +342,4 @@ test("notes and folders whose titles differ only in case get different titles", 
 	assert.deepEqual((await h.publish()).failedFiles, []);
 	assert.match(h.dc.page("radar").body, /The note/);
 	assert.equal(new Set(h.dc.titles().map((title) => title.toLowerCase())).size, 6);
-
-	await h.configure({ deduplicateTitles: false });
-	const { failedFiles } = await h.publish();
-	assert.match(failedFiles[0].reason, /is also the title of/);
 });

@@ -10,6 +10,18 @@
 /** Statuses worth retrying: rate limiting and transient gateway failures. */
 export const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
+/** How often to try again, and how long to wait. */
+export interface RetryPolicy {
+	/** The most retries of one request. */
+	retryMax: number;
+	/** The wait before the first retry, in milliseconds. It doubles for each further one. */
+	retryBaseMs: number;
+	/** How long to wait for an answer, in milliseconds. */
+	timeoutMs: number;
+}
+
+export const DEFAULT_RETRY_POLICY: RetryPolicy = { retryMax: 3, retryBaseMs: 1000, timeoutMs: 60_000 };
+
 /** Upper bound on the random jitter added to each backoff, in milliseconds. */
 export const JITTER_MAX_MS = 250;
 

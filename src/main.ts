@@ -6,6 +6,7 @@ import { DataCenterClient } from "./DataCenterClient";
 import { isError } from "./diagnostics";
 import { checkNotes, formatDryRunReport, type DryRunResult } from "./dryRun";
 import { clearDiagramCache, MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
+import { CHECK_REPORT_PATH } from "./publishFilter";
 import type { UploadResults } from "./publishResults";
 import { PublishRun } from "./publishRun";
 import { runSettings, settingsFrom, type ObsidianPluginSettings } from "./settings";
@@ -46,7 +47,7 @@ export default class ConfluencePlugin extends Plugin {
 		const settings = runSettings(this.settings);
 		const findings = await checkNotes(this.createAdaptor(settings), settings);
 		const report = formatDryRunReport(findings);
-		const reportPath = await this.writeDryRunReport(settings.dryRunReportPath, report);
+		const reportPath = await this.writeDryRunReport(report);
 		return { ...findings, report, reportPath };
 	}
 
@@ -55,16 +56,13 @@ export default class ConfluencePlugin extends Plugin {
 	 * landed at, or "" when the write failed — a report we could not save is
 	 * still returned in memory rather than lost.
 	 */
-	private async writeDryRunReport(path: string, report: string): Promise<string> {
+	private async writeDryRunReport(report: string): Promise<string> {
+		const path = CHECK_REPORT_PATH;
 		try {
 			const existing = this.app.vault.getAbstractFileByPath(path);
 			if (existing instanceof TFile) {
 				await this.app.vault.modify(existing, report);
 			} else {
-				const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
-				if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
-					await this.app.vault.createFolder(folder);
-				}
 				await this.app.vault.create(path, report);
 			}
 			const file = this.app.vault.getAbstractFileByPath(path);
@@ -85,7 +83,7 @@ export default class ConfluencePlugin extends Plugin {
 			settings,
 			adaptor: this.createAdaptor(settings),
 			client: new DataCenterClient(settings),
-			diagrams: new MermaidElectronPNGRenderer(settings.mermaidQuality, this),
+			diagrams: new MermaidElectronPNGRenderer(this),
 			store: this.publishStore(),
 			onProgress: (message) => {
 				notice.setMessage(`Publishing to Confluence\n${message}`);
@@ -170,23 +168,52 @@ export default class ConfluencePlugin extends Plugin {
 		else new Notice("No active markdown file to publish");
 	}
 
-	private checkAndReport(): Promise<void> {
+	/**
+	 * Run a task that sends nothing to Confluence.
+	 *
+	 * @param purpose completes "Could not …".
+	 * @param task returns what to tell the user.
+	 */
+	private runAndTell(purpose: string, task: () => Promise<string>): Promise<void> {
 		return this.runExclusive(async () => {
+			try {
+				new Notice(await task(), 5000);
+			} catch (error) {
+				console.error(`[Confluence] Could not ${purpose}:`, error);
+				new Notice(`Could not ${purpose}: ${errorText(error)}`, 10_000);
+			}
+		});
+	}
+
+	private checkAndReport(): Promise<void> {
+		return this.runAndTell("check the links and titles", async () => {
 			const notice = new Notice("Checking Confluence links and titles…", 0);
 			try {
 				const { counts, diagnostics, renames } = await this.runDryRun();
 				const errors = diagnostics.filter(isError).length;
-				new Notice(
+				return (
 					`Confluence check done — ${counts.publishablePages} page(s), ${renames.length} rename(s), ` +
-						`✗${errors} ⚠${diagnostics.length - errors}`,
-					5000,
+					`✗${errors} ⚠${diagnostics.length - errors}`
 				);
-			} catch (error) {
-				console.error("[Confluence] The check failed:", error);
-				new Notice(`Could not check the links and titles: ${errorText(error)}`, 10_000);
 			} finally {
 				notice.hide();
 			}
+		});
+	}
+
+	private clearDiagrams(): Promise<void> {
+		return this.runAndTell("clear the cache of Mermaid diagrams", async () => {
+			const count = await clearDiagramCache(this);
+			return `Removed ${count} diagram(s). To draw them again, run "Force republish all to Confluence".`;
+		});
+	}
+
+	private forgetPublished(): Promise<void> {
+		return this.runAndTell("forget what has been published", async () => {
+			const store = this.publishStore();
+			store.records = {};
+			await store.save();
+			return "The next publish sends every note again.";
 		});
 	}
 
@@ -229,11 +256,6 @@ export default class ConfluencePlugin extends Plugin {
 		}
 	}
 
-	/** Remove the diagrams that are kept. Returns how many there were. */
-	clearMermaidCache(): Promise<number> {
-		return clearDiagramCache(this);
-	}
-
 	override async onload() {
 		await this.loadSettings();
 		this.adaptor = this.createAdaptor();
@@ -262,6 +284,17 @@ export default class ConfluencePlugin extends Plugin {
 			id: "check-links",
 			name: "Check Confluence links and titles (dry run)",
 			callback: () => this.checkAndReport(),
+		});
+
+		this.addCommand({
+			id: "clear-diagram-cache",
+			name: "Clear the cache of Mermaid diagrams",
+			callback: () => this.clearDiagrams(),
+		});
+		this.addCommand({
+			id: "forget-published",
+			name: "Forget what has been published to Confluence",
+			callback: () => this.forgetPublished(),
 		});
 
 		this.addCommand({

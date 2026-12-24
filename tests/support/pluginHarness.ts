@@ -50,6 +50,8 @@ export class Harness {
 	/** Files that the system does not let Obsidian read, or write. */
 	readonly unreadable = new Set<string>();
 	readonly readOnly = new Set<string>();
+	/** Paths of the files that the plugin keeps for itself, such as drawn diagrams. */
+	readonly pluginFiles = new Set<string>();
 	private readonly files = new Map<string, VaultFile>();
 	/** File name, with and without its extension → the files called that, oldest first. */
 	private readonly named = new Map<string, Set<VaultFile>>();
@@ -197,8 +199,13 @@ export class Harness {
 				readBinary: async (f: VaultFile) => new TextEncoder().encode(f.raw).buffer,
 				modify: async (f: VaultFile, raw: string) => this.put(f.path, raw),
 				create: async (path: string, raw: string) => this.put(path, raw),
-				createFolder: async () => {},
-				adapter: { exists: async () => false },
+				adapter: {
+					exists: async (path: string) => [...this.pluginFiles].some((file) => `${file}/`.startsWith(`${path}/`)),
+					list: async (folder: string) => ({
+						files: [...this.pluginFiles].filter((file) => file.startsWith(`${folder}/`)),
+					}),
+					remove: async (path: string) => void this.pluginFiles.delete(path),
+				},
 			},
 			metadataCache: {
 				getCache: (path: string) => {
@@ -244,7 +251,6 @@ export async function startPlugin(
 		confluenceParentId: PARENT_ID,
 		accessToken: "pat",
 		folderToPublish: "Docs",
-		retryMax: 0,
 		...settings,
 	});
 	return harness;

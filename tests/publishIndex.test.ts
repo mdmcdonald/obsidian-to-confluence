@@ -47,13 +47,6 @@ test("a suffix keeps a long title within Confluence's limit", () => {
 	assert.notEqual(index.titleOf("r/a.md"), index.titleOf("r/b.md"));
 });
 
-test("without deduplication, notes with the same title are reported", () => {
-	const index = indexOf({ "r/a/x.md": {}, "r/b/x.md": {}, "r/y.md": {} }, { deduplicateTitles: false });
-	assert.equal(index.titleOf("r/a/x.md"), "x");
-	assert.deepEqual(index.renames, []);
-	assert.deepEqual(problems(index), ["title-not-unique: r/a/x.md", "title-not-unique: r/b/x.md"]);
-});
-
 test("landing notes carry their folder's title and are never renamed", () => {
 	const index = indexOf({ "r/A/README.md": {}, "r/B/README.md": {}, "r/B/n.md": {}, "r/top.md": {} });
 	assert.deepEqual(index.renames, []);
@@ -69,7 +62,7 @@ test("a folder is titled from its landing note, unless that is only titled from 
 			"r/plain/README.md": {},
 			"r/plain/nodes/c.md": {},
 		},
-		{ ...FRONTMATTER, folderTitleSource: "landing" },
+		FRONTMATTER,
 	);
 	assert.deepEqual(folderTitles(index), [
 		"ew: Electronic Warfare [landing]",
@@ -82,7 +75,7 @@ test("a folder is titled from its landing note, unless that is only titled from 
 test("an ordinary note gives way to a folder titled the same by its landing note", () => {
 	const index = indexOf(
 		{ "r/radar/index.md": { frontmatter: { title: "Radar" } }, "r/x.md": { frontmatter: { title: "Radar" } } },
-		{ ...FRONTMATTER, folderTitleSource: "landing" },
+		FRONTMATTER,
 	);
 	assert.equal(index.titleOf("r/radar/index.md"), "Radar");
 	assert.match(index.titleOf("r/x.md") ?? "", /^Radar \(/);
@@ -115,11 +108,11 @@ test("a folder's page is only found for a folder inside the publish set", () => 
 	assert.equal(index.titleOfFolder("Docs"), undefined, "a folder above the set");
 });
 
-test("a shortened title is reported once, and not for a landing note that never shows it", () => {
+test("a shortened title is reported once, and not for a root landing note that never shows it", () => {
 	const long = { frontmatter: { "connie-title": "T".repeat(300) } };
-	assert.deepEqual(problems(indexOf({ "r/a.md": long, "r/A/index.md": long, "r/A/x.md": {} })), [
-		"title-truncated: r/a.md",
-	]);
+	const notes = { "r/index.md": long, "r/a.md": long, "r/A/index.md": {}, "r/A/x.md": {} };
+	assert.deepEqual(problems(indexOf(notes, { publishRootLanding: true }, "Home")), ["title-truncated: r/a.md"]);
+	assert.deepEqual(problems(indexOf({ "r/A/index.md": long, "r/b.md": {} })), ["title-truncated: r/A/index.md"]);
 });
 
 test("notes are found by file name in any case, and by graph id", () => {
@@ -137,7 +130,7 @@ test("notes are found by file name in any case, and by graph id", () => {
 });
 
 test("a landing note that does not name its folder does not compete for its own title", () => {
-	const index = indexOf({ "r/README.md": {}, "r/A/README.md": {}, "r/b.md": {} }, { folderTitleSource: "landing" });
+	const index = indexOf({ "r/README.md": {}, "r/A/README.md": {}, "r/b.md": {} });
 	assert.equal(index.titleOf("r/README.md"), "README");
 	assert.equal(index.titleOf("r/A/README.md"), "A");
 });

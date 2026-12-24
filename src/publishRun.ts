@@ -109,7 +109,7 @@ export class PublishRun {
 		if (!onlyPath) this.reportNotIndexed();
 
 		const owners = this.settleOwnership(allPaths);
-		const canSkip = !onlyPath && settings.skipUnchanged && !force;
+		const canSkip = !onlyPath && !force;
 		const due = await this.notesToPublish(onlyPath ? [onlyPath] : allPaths, canSkip ? owners : undefined);
 		this.due = new Set(due);
 		const publisher = this.publisherFor(owners, parentPage, accountId);
@@ -271,8 +271,7 @@ export class PublishRun {
 	}
 
 	private async publishInBatches(paths: string[], publisher: StructuredPublisher): Promise<void> {
-		const { batchDelayMs, batchSize } = this.parts.settings;
-		const size = Math.max(1, batchSize || 20);
+		const size = Math.max(1, this.parts.settings.batchSize || 20);
 		for (let start = 0; start < paths.length; start += size) {
 			if (this.parts.isStopped()) return;
 			const { filesUploadResult, skipped } = this.results;
@@ -280,9 +279,6 @@ export class PublishRun {
 				`${start} of ${paths.length} (✓${filesUploadResult.length} ✗${this.failures.size}${skipped ? ` ⏭${skipped}` : ""})`,
 			);
 			await this.publishBatch(paths.slice(start, start + size), publisher);
-			if (batchDelayMs > 0 && start + size < paths.length) {
-				await new Promise((resolve) => setTimeout(resolve, batchDelayMs));
-			}
 		}
 	}
 
@@ -407,7 +403,7 @@ export class PublishRun {
 		// Nothing to publish but pages tracked is far more likely to be a wrong
 		// "Folder to publish" than the deletion of every note.
 		if (livePaths.length === 0 && tracked > 0) {
-			this.results.warning = `No note is published now, but ${tracked} were before. Their pages were left alone, because this looks like a wrong "Folder to publish". If it is intended, use "Reset publish cache".`;
+			this.results.warning = `No note is published now, but ${tracked} were before. Their pages were left alone, because this looks like a wrong "Folder to publish". If it is intended, use the command "Forget what has been published to Confluence".`;
 			return null;
 		}
 

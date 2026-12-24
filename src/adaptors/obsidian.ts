@@ -116,7 +116,6 @@ export default class ObsidianAdaptor implements NoteLoader {
 		return {
 			folderToPublish: this.settings.folderToPublish,
 			excludes: this.excludes,
-			reportPath: this.settings.dryRunReportPath,
 			unreadable: this.unreadable,
 		};
 	}

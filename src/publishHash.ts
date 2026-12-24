@@ -20,7 +20,6 @@ const RENDER_SETTINGS = [
 	"confluenceBaseUrl",
 	"confluenceParentId",
 	"latexRendering",
-	"mermaidQuality",
 ] as const satisfies readonly (keyof ObsidianPluginSettings)[];
 
 /** Frontmatter that publishing writes, or that says nothing about the page. */

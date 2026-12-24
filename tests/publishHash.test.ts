@@ -32,7 +32,6 @@ test("everything that decides the page or its place changes the hash", () => {
 		{ confluenceBaseUrl: "https://other.example.com" },
 		{ confluenceParentId: "2" },
 		{ latexRendering: "fallback" },
-		{ mermaidQuality: "low" },
 	];
 	const hashes = [hash(), ...changes.map((change) => hash(change)), ...settings.map((change) => hash({}, change))];
 	assert.equal(new Set(hashes).size, hashes.length);

@@ -20,12 +20,11 @@ import {
 } from "./dataCenterRequest";
 import { addCloudFields, attachmentNames } from "./dataCenterResponse";
 import { HTTPError } from "./httpError";
-import { parseRetryAfter, runWithRetry } from "./retry";
+import { DEFAULT_RETRY_POLICY, parseRetryAfter, runWithRetry, type RetryPolicy } from "./retry";
 import { runSettings, type ObsidianPluginSettings } from "./settings";
 import { errorText } from "./text";
 
-type ClientSettings = ConnectionSettings &
-	Pick<ObsidianPluginSettings, "debugLogging" | "latexRendering" | "retryMax" | "retryBaseMs" | "requestTimeoutMs">;
+type ClientSettings = ConnectionSettings & Pick<ObsidianPluginSettings, "debugLogging" | "latexRendering">;
 
 /** How much of a request or response the debug log shows. */
 const DEBUG_LENGTH = 2000;
@@ -44,7 +43,10 @@ export class DataCenterClient implements Client, RequiredConfluenceClient {
 	private readonly attachmentFileNames = new Map<string, string>();
 
 	/** @param settings as returned by `runSettings`. */
-	constructor(private readonly settings: ClientSettings) {}
+	constructor(
+		private readonly settings: ClientSettings,
+		private readonly retryPolicy: RetryPolicy = DEFAULT_RETRY_POLICY,
+	) {}
 
 	/** The account the token belongs to. Throws when Confluence does not know it. */
 	async currentAccount(): Promise<{ id: string; name: string }> {
@@ -125,7 +127,8 @@ export class DataCenterClient implements Client, RequiredConfluenceClient {
 	 */
 	private async send(method: string, path: string, body = encodeBody(undefined)): Promise<RequestUrlResponse> {
 		const { content, contentType } = body;
-		const { accessToken, confluenceBaseUrl, retryBaseMs, retryMax } = this.settings;
+		const { accessToken, confluenceBaseUrl } = this.settings;
+		const { retryBaseMs, retryMax } = this.retryPolicy;
 		this.debug(`${method} ${path}`, typeof content === "string" ? content : "");
 		let unanswered: unknown;
 		const response = await runWithRetry<RequestUrlResponse>({
@@ -177,8 +180,7 @@ export class DataCenterClient implements Client, RequiredConfluenceClient {
 	}
 
 	private async withTimeout<T>(promise: Promise<T>): Promise<T> {
-		const ms = this.settings.requestTimeoutMs;
-		if (ms <= 0) return promise;
+		const ms = this.retryPolicy.timeoutMs;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const timeout = new Promise<never>((_resolve, reject) => {
 			timer = setTimeout(() => reject(new Error(`No answer from Confluence within ${ms} ms`)), ms);

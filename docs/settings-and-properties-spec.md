@@ -177,7 +177,7 @@ Removing blog posts must not put a blog post in danger. The plugin only looks pa
 Two buttons of the settings page become commands. Both wait until no publish is running.
 
 - **Clear the cache of Mermaid diagrams**, for diagrams that look wrong after an update of Obsidian.
-- **Forget what has been published**: the next publish sends every note, and pages that have already lost their note are no longer found.
+- **Forget what has been published to Confluence**: the next publish sends every note, and pages that have already lost their note are no longer found.
 
 ## 7. The build
 

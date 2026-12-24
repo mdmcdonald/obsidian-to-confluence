@@ -211,13 +211,14 @@ export type PublishStatus =
 	| "excluded"
 	| "out-of-scope";
 
+/** Where "Check Confluence links and titles" writes its report, which is never published. */
+export const CHECK_REPORT_PATH = "_confluence-check.md";
+
 export interface PublishScope {
 	/** The configured folder. Empty or "/" is the whole vault. */
 	folderToPublish: string;
 	/** Compiled exclusion patterns, matched relative to the publish folder. */
 	excludes: ExcludePredicate;
-	/** Where the dry run writes its report, which must never be published. */
-	reportPath: string;
 	/** Notes whose frontmatter is not valid YAML. */
 	unreadable: ReadonlySet<string>;
 }
@@ -244,7 +245,7 @@ export function publishStatus(
 	cache: { frontmatter?: Frontmatter } | null,
 	scope: PublishScope,
 ): PublishStatus {
-	if (path === scope.reportPath || isDrawing(path, cache?.frontmatter)) return "not-a-note";
+	if (path === CHECK_REPORT_PATH || isDrawing(path, cache?.frontmatter)) return "not-a-note";
 	if (!cache) return "not-indexed";
 	if (scope.unreadable.has(path)) return "unreadable";
 	const choice = cache.frontmatter?.["connie-publish"];

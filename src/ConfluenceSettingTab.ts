@@ -93,17 +93,6 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 			"A file in the vault with more exclusion patterns. A .yaml or .yml file has them in a list called exclude. Any other file has one per line, with # for comments. If the file is missing or cannot be read, nothing is published.",
 			"Governance/confluence-exclusions.yaml",
 		);
-		this.addText(
-			"dryRunReportPath",
-			"Report of the link and title check",
-			'Where "Check Confluence links and titles" writes its report in the vault. The report is never published.',
-			DEFAULT_SETTINGS.dryRunReportPath,
-		);
-		this.addToggle(
-			"skipUnchanged",
-			"Skip unchanged notes",
-			'With "Publish All", leave out the notes whose page would stay the same. A page that you delete in Confluence comes back only when its note changes, or after "Publish Current File" or "Force republish all".',
-		);
 		this.addChoice(
 			"onDeletedNote",
 			"When a note is deleted",
@@ -129,21 +118,12 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 				frontmatter: "Title property, or else the first heading or the file name",
 			},
 		);
-		this.addToggle(
-			"deduplicateTitles",
-			"Deduplicate page titles",
-			"Titles are unique in a Confluence space. When several notes have the same one, add a short code to each, so that all of them can be published. Without this, only the first is published. The results list the renamed pages.",
-		);
 		this.addChoice(
 			"consumeFirstHeading",
 			"Remove the first heading",
 			"Confluence shows the title above the text, so a note that starts with its own title shows it twice. The comparison ignores case, emoji, an identifier in front, and a remark in brackets at the end.",
 			{ never: "Never (default)", "when-matching": "When it is the same as the title", always: "Always" },
 		);
-		this.addChoice("folderTitleSource", "Folder page title source", "Where the title of a folder's page comes from.", {
-			segment: "Folder name (default)",
-			landing: "Title of its landing note, or else the folder name",
-		});
 		this.addToggle(
 			"publishRootLanding",
 			"Publish the root landing note into the parent page",
@@ -158,11 +138,6 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 			"Metadata panel",
 			"Start each page with a Page Properties table of the note's id, type, status, subject and relationships, such as parent and requires. Relationships link to their pages. Page Properties Reports in Confluence can use the table.",
 		);
-		this.addChoice("mermaidQuality", "Mermaid diagram quality", "Size of the images made from Mermaid diagrams.", {
-			low: "Low (actual size)",
-			medium: "Medium (1.5 times)",
-			high: "High (2 times, default)",
-		});
 		this.addChoice(
 			"latexRendering",
 			"LaTeX rendering",
@@ -209,68 +184,16 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 			"JSON that gives the labels of a property a prefix. With the prefix type-, the note type hub becomes type-hub, and stays apart from the tag hub. Tags never get a prefix.",
 			'{\n  "type": "type-"\n}',
 		);
-		this.addNumber("labelMaxPerPage", "Maximum labels per page", "0 means no maximum.");
 	}
 
 	private showSpeedAndErrors(): void {
 		this.addHeading("Speed and errors");
 		this.addNumber("batchSize", "Batch size", "How many notes to publish at the same time.", 1, 100);
-		this.addNumber(
-			"batchDelayMs",
-			"Delay between batches (ms)",
-			"Raise this if Confluence limits how many requests you can send.",
-		);
-		this.addNumber(
-			"retryMax",
-			"Request retries",
-			"How many times to send a request again after a rate limit (429), a gateway error (502, 503 or 504) or no answer. An attachment is only sent again after a rate limit.",
-		);
-		this.addNumber(
-			"retryBaseMs",
-			"Retry backoff (ms)",
-			"Wait before the first retry. It doubles for each further one. If Confluence asks for a longer wait, that is used instead, up to one minute.",
-		);
-		this.addNumber(
-			"requestTimeoutMs",
-			"Request timeout (ms)",
-			"Stop waiting for an answer to a request after this long. 0 waits for ever.",
-		);
 		this.addToggle(
 			"debugLogging",
 			"Debug logging",
 			"Write the start of every request and answer to the developer console. Leave this off for a large publish.",
 		);
-		this.addSetting(
-			"Mermaid cache",
-			'Diagrams are drawn once and kept. Clear them if they look wrong after an Obsidian update, then run "Force republish all".',
-		).addButton((button) =>
-			button.setButtonText("Clear cache").onClick(async () => {
-				await this.reportFailure("clear the Mermaid cache", async () => {
-					new Notice(`Cleared ${await this.plugin.clearMermaidCache()} cached diagram(s).`);
-				});
-			}),
-		);
-		this.addSetting(
-			"Publish cache",
-			"What was published from each note, which tells unchanged and deleted notes apart. Without it, the next publish sends everything again, and pages that have already lost their note are no longer found.",
-		).addButton((button) =>
-			button.setButtonText("Reset publish cache").onClick(async () => {
-				await this.reportFailure("reset the publish cache", async () => {
-					this.plugin.settings.publishedPages = {};
-					await this.plugin.saveSettings();
-					new Notice("Publish cache reset. The next publish sends everything again.");
-				});
-			}),
-		);
-	}
-
-	private async reportFailure(what: string, action: () => Promise<void>): Promise<void> {
-		try {
-			await action();
-		} catch (error) {
-			console.error(`[Confluence] Could not ${what}:`, error);
-			new Notice(`Could not ${what}: ${errorText(error)}`);
-		}
 	}
 
 	// -- Controls ---------------------------------------------------------------
