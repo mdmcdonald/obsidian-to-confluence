@@ -8,10 +8,9 @@ import {
 	mapFrontmatterToConfluencePerPageUIValues,
 } from "./ConfluencePerPageForm";
 import { ConfluenceSettingTab } from "./ConfluenceSettingTab";
-import { DataCenterSettingsLoader } from "./DataCenterSettingsLoader";
+import { DataCenterClient } from "./DataCenterClient";
 import { formatDryRunReport, type DryRunInput, type DryRunResult } from "./dryRun";
 import { MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
-import { ObsidianConfluenceClient } from "./MyBaseClient";
 import type { UploadResults } from "./publishResults";
 import { PublishRun } from "./publishRun";
 import { runSettings, settingsFrom, type ObsidianPluginSettings } from "./settings";
@@ -36,43 +35,6 @@ export default class ConfluencePlugin extends Plugin {
 	private isBusy = false;
 	private isUnloaded = false;
 	private statusBarEl: HTMLElement | null = null;
-
-	getConfluenceClient(settings = runSettings(this.settings)): ObsidianConfluenceClient {
-		const authentication = settings.usePersonalAccessToken
-			? { bearer: settings.accessToken }
-			: { basic: { username: settings.atlassianUserName, password: settings.atlassianPassword } };
-
-		return new ObsidianConfluenceClient({
-			host: settings.confluenceBaseUrl,
-
-			authentication: authentication as any,
-			debugLogging: settings.debugLogging,
-			latexRendering: settings.latexRendering,
-			retryMax: settings.retryMax,
-			retryBaseMs: settings.retryBaseMs,
-			requestTimeoutMs: settings.requestTimeoutMs,
-			middlewares: {
-				onError(e) {
-					console.error("Confluence API Error:", e);
-					if (
-						e &&
-						typeof e === "object" &&
-						"response" in e &&
-						e.response &&
-						typeof e.response === "object" &&
-						"data" in e.response
-					) {
-						(e as { message?: string }).message =
-							typeof e.response.data === "string" ? e.response.data : JSON.stringify(e.response.data);
-					}
-				},
-				onResponse: (data: unknown) => {
-					polyfillRecursive(data);
-					return data;
-				},
-			},
-		});
-	}
 
 	private createAdaptor(settings = runSettings(this.settings)): ObsidianAdaptor {
 		return new ObsidianAdaptor(this.app.vault, this.app.metadataCache, settings, this.app);
@@ -182,9 +144,8 @@ export default class ConfluencePlugin extends Plugin {
 		const notice = new Notice("Publishing to Confluence…", 0);
 		const run = new PublishRun({
 			settings,
-			settingsLoader: new DataCenterSettingsLoader({ ...settings }),
 			adaptor: this.createAdaptor(settings),
-			client: this.getConfluenceClient(settings),
+			client: new DataCenterClient(settings),
 			plugins: [new MermaidRendererPlugin(new MermaidElectronPNGRenderer(settings.mermaidQuality, this))],
 			store: this.publishStore(),
 			onProgress: (message) => {
@@ -439,50 +400,5 @@ export default class ConfluencePlugin extends Plugin {
 	/** A publish that is running stops after its current batch. */
 	override onunload(): void {
 		this.isUnloaded = true;
-	}
-}
-
-function polyfillRecursive(obj: any) {
-	if (obj && typeof obj === "object") {
-		if ("username" in obj && !("accountId" in obj)) {
-			obj.accountId = obj.username;
-		}
-		// Data Center attachment responses differ from Cloud in several ways.
-		// The library expects Cloud-style fields. Polyfill them for Data Center:
-		//
-		// Publisher.js:82-91 builds currentAttachments using:
-		//   - curr.metadata.comment       → CRASH if metadata absent
-		//   - curr.extensions.fileId       → absent on DC
-		//   - curr.extensions.collectionName → absent on DC
-		//
-		// Attachments.js:37,87 reads:
-		//   - attachmentUploadResponse.extensions.fileId → absent on DC
-		//
-		if ("type" in obj && obj.type === "attachment" && "id" in obj) {
-			// Ensure extensions object exists
-			if (!obj.extensions) {
-				obj.extensions = {};
-			}
-			// Polyfill fileId from the attachment's top-level id
-			if (!obj.extensions.fileId) {
-				obj.extensions.fileId = obj.id;
-			}
-			// Polyfill collectionName from the container id
-			if (!obj.extensions.collectionName && obj.container?.id) {
-				obj.extensions.collectionName = `contentId-${obj.container.id}`;
-			}
-			// Ensure metadata.comment exists (used as file hash for dedup)
-			if (!obj.metadata) {
-				obj.metadata = {};
-			}
-			if (obj.metadata.comment === undefined) {
-				obj.metadata.comment = "";
-			}
-		}
-		for (const key in obj) {
-			if (Object.prototype.hasOwnProperty.call(obj, key)) {
-				polyfillRecursive(obj[key]);
-			}
-		}
 	}
 }

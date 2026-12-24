@@ -1,6 +1,8 @@
 import { App, Setting, PluginSettingTab, Notice } from "obsidian";
+import { testConnection } from "./DataCenterClient";
 import ConfluencePlugin from "./main";
 import type { TaxonomyLabelField } from "./taxonomyLabels";
+import { errorText } from "./text";
 
 /** Frontmatter fields offered as label sources (F8), in the order they appear. */
 const LABEL_SOURCE_FIELDS: TaxonomyLabelField[] = ["tags", "subject", "type", "domain", "status", "lifecycle_phase"];
@@ -99,22 +101,16 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Test connection")
 			.setDesc(
-				"Verify the base URL and credentials reach Confluence. Calls /api/user/current and reports who you're authenticated as.",
+				"Check the base URL and the credentials, and show which account they belong to. This does not check the parent page.",
 			)
 			.addButton((btn) =>
 				btn.setButtonText("Test").onClick(async () => {
 					btn.setDisabled(true).setButtonText("Testing…");
 					try {
-						const client = this.plugin.getConfluenceClient();
-						const user = await client.users.getCurrentUser();
-						// DC returns username; Cloud-shaped clients return displayName/accountId
-						const name =
-							(user as any).displayName || (user as any).username || (user as any).accountId || "(unknown user)";
-						new Notice(`✓ Connected as ${name}`, 5000);
-					} catch (err) {
-						const msg = err instanceof Error ? err.message : String(err);
-						new Notice(`✗ Connection failed: ${msg.substring(0, 200)}`, 8000);
-						console.error("[Confluence] Test connection failed:", err);
+						const account = await testConnection(this.plugin.settings);
+						new Notice(`✓ Connected as ${account}`, 5000);
+					} catch (error) {
+						new Notice(`✗ Connection failed: ${errorText(error)}`, 8000);
 					} finally {
 						btn.setDisabled(false).setButtonText("Test");
 					}
@@ -575,7 +571,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.addNumberSetting(
 			containerEl,
 			"Request retries",
-			"How many times to retry a request that fails with 429, 502, 503, 504 or a network error. Other 4xx responses are never retried. Default 3.",
+			"How many times to send a request again after a rate limit (429), a gateway error (502, 503 or 504) or no answer. An attachment upload is only sent again after a rate limit. Default 3.",
 			"3",
 			() => this.plugin.settings.retryMax,
 			(value) => {
@@ -586,7 +582,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.addNumberSetting(
 			containerEl,
 			"Retry backoff (ms)",
-			"Base delay before the first retry, doubled each attempt and jittered. A Retry-After header from the server wins. Default 1000.",
+			"Base delay before the first retry, doubled for each further retry. If Confluence asks for a longer wait, that is used instead, up to one minute. Default 1000.",
 			"1000",
 			() => this.plugin.settings.retryBaseMs,
 			(value) => {
@@ -597,7 +593,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.addNumberSetting(
 			containerEl,
 			"Request timeout (ms)",
-			"Abort a single API request after this long. 0 disables the timeout. Default 60000.",
+			"Stop waiting for an answer to a request after this long. 0 waits for ever. Default 60000.",
 			"60000",
 			() => this.plugin.settings.requestTimeoutMs,
 			(value) => {

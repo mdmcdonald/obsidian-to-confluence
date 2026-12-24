@@ -25,6 +25,7 @@ export interface MockRequest {
 	method: string;
 	path: string;
 	query: URLSearchParams;
+	headers: Record<string, string>;
 	body: any;
 }
 
@@ -111,12 +112,18 @@ export class MockDataCenter {
 		return this.requests.filter((r) => r.method === "PUT" && r.path === `/api/content/${pageId}`).length;
 	}
 
-	readonly transport = async (raw: { url: string; method: string; body?: unknown }) => {
+	readonly transport = async (raw: {
+		url: string;
+		method: string;
+		headers?: Record<string, string>;
+		body?: unknown;
+	}) => {
 		const url = new URL(raw.url);
 		const request: MockRequest = {
 			method: raw.method,
 			path: url.pathname.replace(/^\/rest/, ""),
 			query: url.searchParams,
+			headers: raw.headers ?? {},
 			body: typeof raw.body === "string" ? JSON.parse(raw.body) : raw.body,
 		};
 		this.requests.push(request);
@@ -186,16 +193,25 @@ export class MockDataCenter {
 		}
 
 		if (rest === "/child/attachment") {
-			if (method === "GET") return { status: 200, json: { results: page.attachments } };
-			const form = Buffer.from(body as ArrayBuffer).toString("latin1");
-			const attachment = {
-				id: `att${++this.nextId}`,
-				type: "attachment" as const,
-				title: form.match(/name="file"; filename="([^"]+)"/)?.[1] ?? "unnamed",
-				metadata: { comment: form.match(/name="comment"\r\n(?:[^\r\n]+\r\n)*\r\n([^\r\n]*)/)?.[1] ?? "" },
-			};
+			if (method === "GET") {
+				const name = query.get("filename");
+				return { status: 200, json: { results: page.attachments.filter((a) => !name || a.title === name) } };
+			}
+			if (method !== "POST") return failure(405, "Method Not Allowed");
+			const { title, comment } = readUpload(body);
+			if (page.attachments.some((a) => a.title === title)) {
+				return failure(400, `Cannot add a new attachment with same file name as an existing attachment: ${title}`);
+			}
+			const attachment = { id: `att${++this.nextId}`, type: "attachment" as const, title, metadata: { comment } };
 			page.attachments.push(attachment);
 			return { status: 200, json: { results: [attachment] } };
+		}
+		const replaced = rest.match(/^\/child\/attachment\/([^/]+)\/data$/);
+		if (replaced && method === "POST") {
+			const attachment = page.attachments.find(({ id }) => id === replaced[1]);
+			if (!attachment) return failure(404, "Attachment not found");
+			attachment.metadata = { comment: readUpload(body).comment };
+			return { status: 200, json: attachment };
 		}
 
 		const property = rest.match(/^\/property(?:\/([^/]+))?$/);
@@ -236,6 +252,14 @@ export class MockDataCenter {
 			body: { storage: { value: page.body, representation: "storage" } },
 		};
 	}
+}
+
+function readUpload(body: ArrayBuffer): { title: string; comment: string } {
+	const form = Buffer.from(body).toString("utf8");
+	return {
+		title: form.match(/name="file"; filename="([^"]+)"/)?.[1] ?? "unnamed",
+		comment: form.match(/name="comment"[^\r\n]*\r\n(?:[^\r\n]+\r\n)*\r\n([^\r\n]*)/)?.[1] ?? "",
+	};
 }
 
 /** Confluence's own JSON error shape. */

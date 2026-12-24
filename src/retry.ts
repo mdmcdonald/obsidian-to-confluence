@@ -13,6 +13,9 @@ export const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([429, 502, 503, 5
 /** Upper bound on the random jitter added to each backoff, in milliseconds. */
 export const JITTER_MAX_MS = 250;
 
+/** The longest wait a `Retry-After` can ask for, so that a mistaken one cannot stall a publish for an hour. */
+export const RETRY_AFTER_MAX_MS = 60_000;
+
 /**
  * Whether an HTTP status should be retried. Every other 4xx is a request the
  * server will reject identically next time; `undefined` means the transport
@@ -26,9 +29,9 @@ export function isRetryableStatus(status: number | undefined): boolean {
 /**
  * Delay before attempt `attempt` (0-based) of a retry.
  *
- * Exponential backoff from `baseMs` plus jitter, capped by the server's
- * `Retry-After` when it sent one — the cap keeps a hostile or mistaken
- * `Retry-After: 3600` from stalling a publish for an hour.
+ * Exponential backoff from `baseMs`, or the server's `Retry-After` when that is
+ * longer, plus jitter. An earlier attempt than the server asked for would only be
+ * refused again.
  *
  * `jitterFraction` is injectable so tests are deterministic.
  */
@@ -38,12 +41,9 @@ export function retryDelay(
 	retryAfterMs?: number,
 	jitterFraction = Math.random(),
 ): number {
-	const base = Math.max(0, baseMs);
-	const backoff = base * Math.pow(2, Math.max(0, attempt)) + Math.floor(jitterFraction * JITTER_MAX_MS);
-	if (retryAfterMs !== undefined && Number.isFinite(retryAfterMs) && retryAfterMs >= 0) {
-		return Math.min(backoff, retryAfterMs);
-	}
-	return backoff;
+	const backoff = Math.max(0, baseMs) * Math.pow(2, attempt);
+	const requested = Math.min(retryAfterMs ?? 0, RETRY_AFTER_MAX_MS);
+	return Math.max(backoff, requested) + Math.floor(jitterFraction * JITTER_MAX_MS);
 }
 
 /**
@@ -60,10 +60,10 @@ export function parseRetryAfter(header: string | undefined | null, now = Date.no
 }
 
 /**
- * Attachment uploads are the one request we never retry on a 5xx: Data Center
- * may have accepted the upload before failing the response, and a blind retry
- * creates a duplicate. The existing "same file name" recovery path picks it up
- * on the next run instead.
+ * Attachment uploads are the one request that is not sent again after a 5xx or no
+ * answer. Data Center may have stored the file already, and every further upload
+ * adds a version to it. The other writes are safe to repeat: a page update names
+ * its version, and a page or property that exists is not created twice.
  */
 export function isAttachmentUpload(url: string | undefined, method: string | undefined): boolean {
 	if (!url) return false;
@@ -98,17 +98,15 @@ export function planRetry(options: {
 	return retryDelay(attempt, retryBaseMs, retryAfterMs, jitterFraction);
 }
 
-/** One transport attempt's outcome, normalised away from any HTTP client. */
-export interface AttemptOutcome<R> {
-	/** The response, when the transport produced one. */
-	response?: R;
-	/** HTTP status, or undefined for a transport-level failure. */
-	status?: number;
-	/** The thrown error, when the transport failed before producing a status. */
-	error?: unknown;
-	/** Milliseconds the server asked us to wait, if it sent Retry-After. */
-	retryAfterMs?: number;
-}
+/** One attempt's outcome: an answer from the server, or the error that prevented one. */
+export type AttemptOutcome<R> =
+	| {
+			response: R;
+			status: number;
+			/** Milliseconds the server asked us to wait, if it sent Retry-After. */
+			retryAfterMs?: number;
+	  }
+	| { error: unknown };
 
 export interface RunWithRetryOptions<R> {
 	/** Perform one attempt. Must not throw — failures come back as `error`. */
@@ -134,14 +132,15 @@ export interface RunWithRetryOptions<R> {
  * Pure apart from the injected transport and sleeper, so the whole loop — not
  * just the policy it consults — is unit-testable.
  */
-export async function runWithRetry<R>(options: RunWithRetryOptions<R>): Promise<R | undefined> {
+export async function runWithRetry<R>(options: RunWithRetryOptions<R>): Promise<R> {
 	const { attempt, wait, retryMax, retryBaseMs, url, method, onRetry, jitterFraction } = options;
 	for (let i = 0; ; i++) {
 		const outcome = await attempt(i);
-		const failed = outcome.error !== undefined || (typeof outcome.status === "number" && outcome.status >= 400);
-		if (!failed) return outcome.response;
+		const answer = "response" in outcome ? outcome : undefined;
+		const error = "error" in outcome ? outcome.error : undefined;
+		if (answer && answer.status < 400) return answer.response;
 
-		const status = outcome.error !== undefined ? undefined : outcome.status;
+		const status = answer?.status;
 		const delay = planRetry({
 			attempt: i,
 			retryMax,
@@ -149,14 +148,14 @@ export async function runWithRetry<R>(options: RunWithRetryOptions<R>): Promise<
 			status,
 			url,
 			method,
-			retryAfterMs: outcome.retryAfterMs,
+			retryAfterMs: answer?.retryAfterMs,
 			jitterFraction,
 		});
 		if (delay === null) {
-			if (outcome.error !== undefined) throw outcome.error;
-			return outcome.response;
+			if (answer) return answer.response;
+			throw error;
 		}
-		onRetry?.({ attempt: i, delay, status, error: outcome.error });
+		onRetry?.({ attempt: i, delay, status, error });
 		await wait(delay);
 	}
 }

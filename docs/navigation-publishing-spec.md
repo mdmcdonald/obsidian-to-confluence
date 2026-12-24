@@ -229,14 +229,14 @@ labelMaxPerPage: number;        // default 0 (no cap)
 1. **Normalise** every candidate label: trim, strip a `namespace:` prefix, lowercase, replace any run of characters outside `[a-z0-9]` and Unicode letters/digits with `-`, trim hyphens, cap at 255 characters. Existing `slugifyLabel` is the base; apply it to `tags` too (today they pass through verbatim).
 2. **Filter** through the allowlist when set: a label survives if its normalised form equals the normalised form of any allowlisted entry. Dropped labels are counted in the F6 report.
 3. **Prefix** derived labels per `labelPrefixes` before uniqueness, so `type-hub` and a tag `hub` can coexist.
-4. **Ownership.** The publish record (`PublishRecord`) gains `labels: string[]`, the set the plugin last applied. On publish, the plugin computes `toRemove = previousOwned − current` and `toAdd = current − remote`, and performs those two operations itself against `/rest/api/content/{id}/label` *after* the library's publish, restoring any remote label the library removed that was not plugin-owned. Implement by intercepting the library's two label calls in `MyBaseClient.sendRequest`: record the labels the library removes, and re-add those not in the previous owned set. Simpler alternative if interception is fragile: pre-fetch remote labels, let the library run, then re-add `remote − previousOwned`.
+4. **Ownership.** The publish record (`PublishRecord`) gains `labels: string[]`, the set the plugin last applied. On publish, the plugin computes `toRemove = previousOwned − current` and `toAdd = current − remote`, and performs those two operations itself against `/rest/api/content/{id}/label` *after* the library's publish, restoring any remote label the library removed that was not plugin-owned. Implement by intercepting the library's two label calls in `sendRequest`: record the labels the library removes, and re-add those not in the previous owned set. Simpler alternative if interception is fragile: pre-fetch remote labels, let the library run, then re-add `remote − previousOwned`.
 5. Labels participate in `computePublishHash` as today.
 
 **Tests** (extend `tests/taxonomyLabels.test.ts`, `tests/publishState.test.ts`): normalisation of `DO-178C`, `L3`, `Risk & Compliance`; allowlist filtering; prefixing; owned-label diff logic (pure function `planLabelChanges(previousOwned, current, remote)`).
 
 ### F9. Bounded retry and per-batch checkpoint
 
-**Files:** `src/MyBaseClient.ts` (`sendRequest`), `src/main.ts` (`doPublish`, `persistPublishState`).
+**Files:** `src/DataCenterClient.ts` (`send`), `src/retry.ts`, `src/publishRun.ts`.
 
 **Settings**
 
@@ -248,7 +248,7 @@ requestTimeoutMs: number; // default 60000
 
 **Behaviour**
 
-In `sendRequest`, wrap the transport call: on HTTP 429, 502, 503, 504, or a network error, wait `min(retryBaseMs × 2^attempt + jitter(0..250ms), Retry-After header if present)` and retry up to `retryMax` times; never retry 4xx other than 429; never retry a request whose body is an attachment upload after the server may have accepted it (treat 5xx on `/child/attachment` POST as non-retryable and let the existing duplicate handling recover on the next run). Apply `requestTimeoutMs` through `AbortController`.
+In `sendRequest`, wrap the transport call: on HTTP 429, 502, 503, 504, or a network error, wait `max(retryBaseMs × 2^attempt, min(Retry-After, 60 s)) + jitter(0..250ms)` and retry up to `retryMax` times; never retry 4xx other than 429; never retry a request whose body is an attachment upload after the server may have accepted it (treat 5xx on `/child/attachment` POST as non-retryable and let the existing duplicate handling recover on the next run). Apply `requestTimeoutMs` through a race with a timer, because `requestUrl` cannot be aborted.
 
 In `doPublish`, after each batch, merge that batch's successful results into `settings.publishedPages` and save, instead of only at the end. Orphan reconciliation still runs once at the end of a full publish.
 
@@ -288,7 +288,7 @@ Add `is-part-of`, `has-part`, `conforms-to`, `replaces`, `broader`, `related` af
 
 ### F13. Update payload ancestors (optional)
 
-`Publisher.updatePageContent` sends the full root-first ancestor chain on update. In `MyBaseClient.sendRequest`, for `PUT /api/content/{id}` bodies with more than one `ancestors` entry, keep only the last. The move pass in `StructuredPublisher` stays as the corrective step and its applied/ignored/failed log is unchanged.
+`Publisher.updatePageContent` sends the full root-first ancestor chain on update. In `toDataCenterRequest` (`src/dataCenterRequest.ts`), for `PUT /api/content/{id}` bodies with more than one `ancestors` entry, keep only the last. The move pass in `StructuredPublisher` stays as the corrective step and its applied/ignored/failed log is unchanged.
 
 ## 4. Settings baseline for the Engineering-knowledge-vault
 
