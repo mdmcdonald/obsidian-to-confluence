@@ -5,17 +5,10 @@
  */
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import type { FolderTitle, FolderTitleOrigin, LandingConflict } from "./folderTree";
-import {
-	DIAGNOSTIC_KINDS,
-	DIAGNOSTICS,
-	makeDiagnostic,
-	summariseDiagnostics,
-	type Diagnostic,
-	type DiagnosticKind,
-} from "./diagnostics";
+import { groupBy } from "./collections";
+import { DIAGNOSTIC_KINDS, DIAGNOSTICS, makeDiagnostic, summariseDiagnostics, type Diagnostic } from "./diagnostics";
 import { NOT_PUBLISHED_REASON } from "./publishFilter";
 import type { TitleRename } from "./publishIndex";
-import type { ObsidianPluginSettings } from "./settings";
 import { errorText } from "./text";
 
 interface LabelCount {
@@ -61,20 +54,18 @@ export interface DryRunResult extends DryRunInput {
 	report: string;
 }
 
-function byCount(labels: ReadonlyMap<string, number>): LabelCount[] {
-	return [...labels]
-		.map(([label, count]) => ({ label, count }))
+/** How many pages have each label, the most frequent first. */
+function byCount(labels: readonly string[]): LabelCount[] {
+	return [...groupBy(labels, (label) => label)]
+		.map(([label, pages]) => ({ label, count: pages.length }))
 		.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
 const TOP_LABELS = 30;
 
-/**
- * Prepare every note as a publish would, and collect what there is to say about it.
- *
- * @param settings as returned by `runSettings`.
- */
-export async function checkNotes(adaptor: ObsidianAdaptor, settings: ObsidianPluginSettings): Promise<DryRunInput> {
+/** Prepare every note as a publish would, and collect what there is to say about it. */
+export async function checkNotes(adaptor: ObsidianAdaptor): Promise<DryRunInput> {
+	const { settings } = adaptor;
 	// Whether the root landing note may be written into the parent page takes the network to
 	// find out, and so does the title of that page.
 	const paths = await adaptor.computePublishContext(settings.publishRootLanding ? "the parent page" : undefined);
@@ -91,7 +82,7 @@ export async function checkNotes(adaptor: ObsidianAdaptor, settings: ObsidianPlu
 	const { excluded, optedOut, overruled } = adaptor.getExclusions();
 	const { index } = adaptor;
 	const folderTitles = index.folderTitles();
-	const labels = byCount(adaptor.getAllDerivedLabels());
+	const labels = byCount(paths.flatMap((path) => adaptor.getLabelsFor(path)));
 	return {
 		folderToPublish: settings.folderToPublish,
 		generatedAt: new Date().toISOString(),
@@ -109,10 +100,20 @@ export async function checkNotes(adaptor: ObsidianAdaptor, settings: ObsidianPlu
 		diagnostics: adaptor.getDiagnostics(),
 		labels: {
 			distinct: labels.length,
-			dropped: byCount(adaptor.getDroppedLabelCounts()),
+			dropped: byCount(paths.flatMap((path) => adaptor.getDroppedLabelsFor(path))),
 			top: labels.slice(0, TOP_LABELS),
 		},
 	};
+}
+
+/** A section of the report. Each block is a paragraph, a heading, or the lines of a list or a table. */
+function section(title: string, ...blocks: (string | string[])[]): string {
+	const texts = blocks.map((block) => (typeof block === "string" ? block : block.join("\n")));
+	return [`## ${title}`, ...texts].join("\n\n");
+}
+
+function table(head: string[], alignment: string[], rows: string[][]): string[] {
+	return [head, alignment, ...rows].map((cells) => `| ${cells.join(" | ")} |`);
 }
 
 /** Escape the pipe characters that would break a markdown table cell. */
@@ -120,80 +121,74 @@ function cell(value: string): string {
 	return value.replace(/\|/g, "\\|").replace(/\n+/g, " ");
 }
 
-function renderSummary(input: DryRunInput, summary: Record<DiagnosticKind, number>): string[] {
-	const lines: string[] = ["## Summary", "", "| Measure | Count |", "| --- | ---: |"];
-	lines.push(`| Publishable pages | ${input.counts.publishablePages} |`);
-	lines.push(`| Folder pages | ${input.counts.folderPages} |`);
-	lines.push(`| Excluded by a pattern | ${input.counts.excludedByPattern} |`);
-	lines.push(`| Excluded by a pattern, but published anyway | ${input.overruledExclusions.length} |`);
-	lines.push(`| Excluded by connie-publish: false | ${input.counts.optedOut} |`);
-	lines.push(`| Title renames | ${input.renames.length} |`);
-	lines.push(`| Landing conflicts | ${input.landingConflicts.length} |`);
-	for (const kind of DIAGNOSTIC_KINDS) {
-		lines.push(`| ${cell(DIAGNOSTICS[kind].label)} (\`${kind}\`) | ${summary[kind]} |`);
-	}
-	lines.push("");
-	return lines;
+function renderSummary({ counts, diagnostics, landingConflicts, overruledExclusions, renames }: DryRunInput): string {
+	const summary = summariseDiagnostics(diagnostics);
+	const measures: [string, number][] = [
+		["Publishable pages", counts.publishablePages],
+		["Folder pages", counts.folderPages],
+		["Excluded by a pattern", counts.excludedByPattern],
+		["Excluded by a pattern, but published anyway", overruledExclusions.length],
+		["Excluded by connie-publish: false", counts.optedOut],
+		["Title renames", renames.length],
+		["Landing conflicts", landingConflicts.length],
+		...DIAGNOSTIC_KINDS.map((kind): [string, number] => [
+			`${cell(DIAGNOSTICS[kind].label)} (\`${kind}\`)`,
+			summary[kind],
+		]),
+	];
+	const rows = measures.map(([measure, count]) => [measure, String(count)]);
+	return section("Summary", table(["Measure", "Count"], ["---", "---:"], rows));
 }
 
-function renderOverruledExclusions(input: DryRunInput): string[] {
-	const lines: string[] = ["## Exclusions overruled by a note", ""];
-	if (input.overruledExclusions.length === 0) {
-		lines.push("None — no excluded note is published.", "");
-		return lines;
-	}
-	lines.push(
-		"An exclusion pattern matches these notes, but `connie-publish: true` in their",
-		"properties publishes them anyway. Earlier versions of this plugin wrote that",
-		"property into every note they published, so it may not be your choice. Remove it to",
-		"exclude the note.",
-		"",
+function renderOverruledExclusions({ overruledExclusions }: DryRunInput): string {
+	const title = "Exclusions overruled by a note";
+	if (overruledExclusions.length === 0) return section(title, "None — no excluded note is published.");
+	return section(
+		title,
+		[
+			"An exclusion pattern matches these notes, but `connie-publish: true` in their",
+			"properties publishes them anyway. Earlier versions of this plugin wrote that",
+			"property into every note they published, so it may not be your choice. Remove it to",
+			"exclude the note.",
+		],
+		overruledExclusions.map((path) => `- \`${path}\``),
 	);
-	for (const path of input.overruledExclusions) lines.push(`- \`${path}\``);
-	lines.push("");
-	return lines;
 }
 
-function renderRenames(input: DryRunInput): string[] {
-	const lines: string[] = ["## Title renames", ""];
-	if (input.renames.length === 0) {
-		lines.push("None — no title had to be changed.", "");
-		return lines;
-	}
-	lines.push(
-		"Several notes have the same title, so each gets a short code that is made from its",
-		"path. Give them different titles to remove the codes.",
-		"",
-		"| Note | Title | Published as |",
-		"| --- | --- | --- |",
+function renderRenames({ renames }: DryRunInput): string {
+	const title = "Title renames";
+	if (renames.length === 0) return section(title, "None — no title had to be changed.");
+	const rows = renames.map((rename) => [
+		`\`${cell(rename.filePath)}\``,
+		cell(rename.originalTitle),
+		cell(rename.renamedTitle),
+	]);
+	return section(
+		title,
+		[
+			"Several notes have the same title, so each gets a short code that is made from its",
+			"path. Give them different titles to remove the codes.",
+		],
+		table(["Note", "Title", "Published as"], ["---", "---", "---"], rows),
 	);
-	for (const r of input.renames) {
-		lines.push(`| \`${cell(r.filePath)}\` | ${cell(r.originalTitle)} | ${cell(r.renamedTitle)} |`);
-	}
-	lines.push("");
-	return lines;
 }
 
-function renderLandingConflicts(input: DryRunInput): string[] {
-	const lines: string[] = ["## Landing conflicts", ""];
-	if (input.landingConflicts.length === 0) {
-		lines.push("None — every folder has at most one landing note.", "");
-		return lines;
-	}
-	lines.push(
-		"These folders have more than one note that can be the page of the folder",
-		"(`index.md`, then `README.md`, then a note with the name of the folder). The first",
-		"one is used. Remove or rename the others.",
-		"",
+function renderLandingConflicts({ landingConflicts }: DryRunInput): string {
+	const title = "Landing conflicts";
+	if (landingConflicts.length === 0) return section(title, "None — every folder has at most one landing note.");
+	return section(
+		title,
+		[
+			"These folders have more than one note that can be the page of the folder",
+			"(`index.md`, then `README.md`, then a note with the name of the folder). The first",
+			"one is used. Remove or rename the others.",
+		],
+		landingConflicts.flatMap(({ folderRelPath, candidates: [used, ...ignored] }) => [
+			`- \`${folderRelPath || "(publish root)"}\``,
+			`  - **used**: \`${used}\``,
+			...ignored.map((candidate) => `  - ignored: \`${candidate}\``),
+		]),
 	);
-	for (const c of input.landingConflicts) {
-		lines.push(`- \`${c.folderRelPath || "(publish root)"}\``);
-		c.candidates.forEach((candidate, i) => {
-			lines.push(`  ${i === 0 ? "- **used**" : "- ignored"}: \`${candidate}\``);
-		});
-	}
-	lines.push("");
-	return lines;
 }
 
 const ORIGIN_LABEL: Record<FolderTitleOrigin, string> = {
@@ -203,77 +198,56 @@ const ORIGIN_LABEL: Record<FolderTitleOrigin, string> = {
 	hash: "short code added, because the title is not unique",
 };
 
-function renderFolderTitles(input: DryRunInput): string[] {
-	const lines: string[] = ["## Folder titles", ""];
-	if (input.rootLanding) {
-		lines.push(
-			`\`${input.rootLanding}\` replaces the text of the parent page, if that page is empty or your`,
-			"account was the last to edit it.",
-			"",
-		);
-	}
-	if (input.folderTitles.length === 0) {
-		lines.push("No folder pages.", "");
-		return lines;
-	}
-	lines.push("| Folder | Page title | Source |", "| --- | --- | --- |");
-	for (const f of input.folderTitles) {
-		lines.push(`| \`${cell(f.relPath)}\` | ${cell(f.title)} | ${ORIGIN_LABEL[f.origin]} |`);
-	}
-	lines.push("");
-	return lines;
+function renderFolderTitles({ folderTitles, rootLanding }: DryRunInput): string {
+	const parentPage = [
+		`\`${rootLanding}\` replaces the text of the parent page, if that page is empty or your`,
+		"account was the last to edit it.",
+	];
+	const rows = folderTitles.map(({ relPath, title, origin }) => [
+		`\`${cell(relPath)}\``,
+		cell(title),
+		ORIGIN_LABEL[origin],
+	]);
+	return section(
+		"Folder titles",
+		...(rootLanding ? [parentPage] : []),
+		rows.length > 0 ? table(["Folder", "Page title", "Source"], ["---", "---", "---"], rows) : "No folder pages.",
+	);
 }
 
-function renderDiagnostics(input: DryRunInput): string[] {
-	const lines: string[] = ["## Diagnostics", ""];
-	if (input.diagnostics.length === 0) {
-		lines.push("None — every link and title resolved.", "");
-		return lines;
-	}
-	const byKind = new Map<DiagnosticKind, Diagnostic[]>();
-	for (const d of input.diagnostics) {
-		const arr = byKind.get(d.kind) ?? [];
-		arr.push(d);
-		byKind.set(d.kind, arr);
-	}
-	for (const kind of DIAGNOSTIC_KINDS) {
-		const items = byKind.get(kind);
-		if (!items || items.length === 0) continue;
-		lines.push(`### ${DIAGNOSTICS[kind].label} (${items.length})`, "");
-		const bySource = new Map<string, Diagnostic[]>();
-		for (const d of items) {
-			const arr = bySource.get(d.sourcePath) ?? [];
-			arr.push(d);
-			bySource.set(d.sourcePath, arr);
-		}
-		for (const sourcePath of [...bySource.keys()].sort()) {
-			lines.push(`- \`${sourcePath || "(unknown page)"}\``);
-			for (const d of bySource.get(sourcePath) as Diagnostic[]) {
-				const shown = d.detail && d.detail !== d.subject ? ` (${d.detail})` : "";
-				lines.push(`  - ${d.sourcePath || "?"} → ${d.subject}${shown}`);
-			}
-		}
-		lines.push("");
-	}
-	return lines;
+function renderDiagnostics({ diagnostics }: DryRunInput): string {
+	const title = "Diagnostics";
+	if (diagnostics.length === 0) return section(title, "None — every link and title resolved.");
+	const byKind = groupBy(diagnostics, ({ kind }) => kind);
+	const blocks = DIAGNOSTIC_KINDS.flatMap((kind) => {
+		const found = byKind.get(kind) ?? [];
+		if (found.length === 0) return [];
+		const bySource = [...groupBy(found, ({ sourcePath }) => sourcePath)].sort(([a], [b]) => (a < b ? -1 : 1));
+		const list = bySource.flatMap(([sourcePath, own]) => [
+			`- \`${sourcePath}\``,
+			...own.map(({ subject, detail }) => {
+				const shown = detail && detail !== subject ? ` (${detail})` : "";
+				return `  - ${sourcePath} → ${subject}${shown}`;
+			}),
+		]);
+		return [`### ${DIAGNOSTICS[kind].label} (${found.length})`, list];
+	});
+	return section(title, ...blocks);
 }
 
-function renderLabels(input: DryRunInput): string[] {
-	const lines: string[] = ["## Label preview", ""];
-	lines.push(`Distinct labels: **${input.labels.distinct}**`, "");
-	if (input.labels.dropped.length > 0) {
-		lines.push(`Tags that are not in the vocabulary, so not used (${input.labels.dropped.length}):`, "");
-		for (const d of input.labels.dropped) lines.push(`- \`${cell(d.label)}\` × ${d.count}`);
-		lines.push("");
-	} else {
-		lines.push("The vocabulary left out no tags.", "");
-	}
-	if (input.labels.top.length > 0) {
-		lines.push("| Label | Pages |", "| --- | ---: |");
-		for (const t of input.labels.top) lines.push(`| \`${cell(t.label)}\` | ${t.count} |`);
-		lines.push("");
-	}
-	return lines;
+function renderLabels({ labels: { distinct, dropped, top } }: DryRunInput): string {
+	const rows = top.map(({ label, count }) => [`\`${cell(label)}\``, String(count)]);
+	return section(
+		"Label preview",
+		`Distinct labels: **${distinct}**`,
+		...(dropped.length > 0
+			? [
+					`Tags that are not in the vocabulary, so not used (${dropped.length}):`,
+					dropped.map(({ label, count }) => `- \`${cell(label)}\` × ${count}`),
+				]
+			: ["The vocabulary left out no tags."]),
+		...(rows.length > 0 ? [table(["Label", "Pages"], ["---", "---:"], rows)] : []),
+	);
 }
 
 /**
@@ -282,32 +256,19 @@ function renderLabels(input: DryRunInput): string[] {
  * "None", not an absent heading.
  */
 export function formatDryRunReport(input: DryRunInput): string {
-	const summary = summariseDiagnostics(input.diagnostics);
-	const lines: string[] = [
-		"---",
-		"connie-publish: false",
-		"---",
-		"",
+	const blocks = [
+		"---\nconnie-publish: false\n---",
 		"# Confluence publish check",
-		"",
 		`Folder to publish: \`${input.folderToPublish || "(vault root)"}\``,
-		"",
 		`Generated: ${input.generatedAt}`,
-		"",
 		"This report is generated. Nothing was published and no note was modified.",
-		"",
-		...renderSummary(input, summary),
-		...renderOverruledExclusions(input),
-		...renderRenames(input),
-		...renderLandingConflicts(input),
-		...renderFolderTitles(input),
-		...renderDiagnostics(input),
-		...renderLabels(input),
+		renderSummary(input),
+		renderOverruledExclusions(input),
+		renderRenames(input),
+		renderLandingConflicts(input),
+		renderFolderTitles(input),
+		renderDiagnostics(input),
+		renderLabels(input),
 	];
-	return (
-		lines
-			.join("\n")
-			.replace(/\n{3,}/g, "\n\n")
-			.trimEnd() + "\n"
-	);
+	return `${blocks.join("\n\n")}\n`;
 }

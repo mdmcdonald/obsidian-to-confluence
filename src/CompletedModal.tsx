@@ -109,7 +109,7 @@ const OrphanedPages: React.FC<{ summary: OrphanSummary }> = ({ summary }) => {
 
 const PageDiagnostics: React.FC<{ page: PageDiagnosticCount }> = ({ page }) => (
 	<li>
-		<Expandable label={`${page.sourcePath || "(unknown page)"} — ✗${page.errors} ⚠${page.warnings}`}>
+		<Expandable label={`${page.sourcePath} — ✗${page.errors} ⚠${page.warnings}`}>
 			<ul style={{ ...LIST, paddingLeft: "16px" }}>
 				{page.diagnostics.map((diagnostic, index) => (
 					<li key={index}>

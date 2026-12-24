@@ -53,12 +53,6 @@ interface RenderedPage {
 	hash?: string;
 }
 
-function countBy(values: Iterable<string>): Map<string, number> {
-	const counts = new Map<string, number>();
-	for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
-	return counts;
-}
-
 /** As `parseYaml`, but with an error of one line. Obsidian's goes on with the text around the mistake. */
 function readYaml(text: string): unknown {
 	try {
@@ -362,14 +356,9 @@ export default class ObsidianAdaptor implements NoteLoader {
 		return this.pages.get(sourcePath)?.labels ?? [];
 	}
 
-	/** Label → number of pages that carry it. */
-	getAllDerivedLabels(): Map<string, number> {
-		return countBy([...this.pages.values()].flatMap((page) => page.labels));
-	}
-
-	/** Label the vocabulary rejected → number of pages that asked for it. */
-	getDroppedLabelCounts(): Map<string, number> {
-		return countBy([...this.pages.values()].flatMap((page) => page.droppedLabels));
+	/** The labels that the vocabulary kept off a page. */
+	getDroppedLabelsFor(sourcePath: string): string[] {
+		return this.pages.get(sourcePath)?.droppedLabels ?? [];
 	}
 
 	/**

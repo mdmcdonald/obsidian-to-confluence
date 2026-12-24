@@ -44,8 +44,7 @@ export default class ConfluencePlugin extends Plugin {
 
 	/** Check every note without publishing any, and write a report into the vault. See dryRun.ts. */
 	async runDryRun(): Promise<DryRunResult> {
-		const settings = runSettings(this.settings);
-		const findings = await checkNotes(this.createAdaptor(settings), settings);
+		const findings = await checkNotes(this.createAdaptor());
 		const report = formatDryRunReport(findings);
 		const reportPath = await this.writeDryRunReport(report);
 		return { ...findings, report, reportPath };
