@@ -65,15 +65,9 @@ function collapseWhitespace(value: string): string {
 	return value.replace(/\s+/g, " ").trim();
 }
 
-/** Shorten an over-long title deterministically (Confluence caps at 255). */
-export function truncateTitle(title: string): { title: string; truncated: boolean } {
-	if (title.length <= MAX_TITLE_LENGTH) return { title, truncated: false };
-	return { title: `${title.slice(0, MAX_TITLE_LENGTH - 3)}...`, truncated: true };
-}
-
 /**
  * Add a suffix that makes a title unique, shortening the title itself when the
- * two together would be too long for Confluence.
+ * two together would be too long for Confluence. An empty suffix only shortens.
  */
 export function withTitleSuffix(title: string, suffix: string): string {
 	const room = MAX_TITLE_LENGTH - suffix.length;
@@ -123,7 +117,11 @@ export function resolveTitle(
 	body: string,
 	titleSource: TitleSource,
 ): ResolvedTitle {
-	const finish = (title: string, source: ResolvedTitleSource): ResolvedTitle => ({ ...truncateTitle(title), source });
+	const finish = (title: string, source: ResolvedTitleSource): ResolvedTitle => ({
+		title: withTitleSuffix(title, ""),
+		truncated: title.length > MAX_TITLE_LENGTH,
+		source,
+	});
 
 	const connie = frontmatterTitle(frontmatter?.["connie-title"]);
 	if (connie) return finish(connie, "connie-title");

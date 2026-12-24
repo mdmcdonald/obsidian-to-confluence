@@ -76,7 +76,7 @@ function splitTarget(target: string, decode = (part: string) => part): Target {
 }
 
 /** Split the inside of a wikilink into its page, heading and alias. */
-export function parseWikilink(inner: string): ParsedWikilink {
+function parseWikilink(inner: string): ParsedWikilink {
 	// In a table the "|" before an alias has to be escaped.
 	const [, target, aliasText] = /^([\s\S]*?)(?:\\?\|([\s\S]*))?$/.exec(inner)!;
 	const { pageName, ...rest } = splitTarget(target);
