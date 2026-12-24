@@ -96,7 +96,7 @@ test("a link in a comment is not reported", () => {
 test("a percent sign in code does not start or end a comment", () => {
 	assert.equal(
 		pageOf("100%% sure\n\n```mermaid\n%% theme\n```\n\nend"),
-		`<p>100%% sure</p>${code("%% theme", "mermaid")}<p>end</p>`,
+		`<p>100%% sure</p>${code("%% theme")}<p>end</p>`,
 	);
 });
 

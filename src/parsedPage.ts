@@ -6,7 +6,7 @@ import { parseMarkdownToADF } from "@markdown-confluence/lib/dist/MdToADF.js";
 import { missingText } from "./missingText";
 import { decodeBlock, decodeMark, NESTED_BLOCK_LANGUAGE, splitAtMarks, type PageImage } from "./sentinels";
 
-interface AdfNode {
+export interface AdfNode {
 	type?: string;
 	text?: string;
 	attrs?: object;
@@ -37,6 +37,12 @@ export function completePage(page: AdfNode, markdown: string, confluenceBaseUrl:
 	};
 	complete(page);
 	return missing;
+}
+
+/** The text of every code block on a page. */
+export function codeBlocks({ type, content = [] }: AdfNode): string[] {
+	if (type === "codeBlock") return [content[0]?.text ?? ""];
+	return content.flatMap((child) => (child ? codeBlocks(child) : []));
 }
 
 function nestedMarkdown({ type, attrs, content }: AdfNode): string | undefined {

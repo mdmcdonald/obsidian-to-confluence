@@ -1,5 +1,5 @@
 import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
-import { ConfluencePageConfig, MermaidRendererPlugin } from "@markdown-confluence/lib";
+import { ConfluencePageConfig } from "@markdown-confluence/lib";
 import ObsidianAdaptor from "./adaptors/obsidian";
 import { CompletedModal } from "./CompletedModal";
 import {
@@ -146,7 +146,7 @@ export default class ConfluencePlugin extends Plugin {
 			settings,
 			adaptor: this.createAdaptor(settings),
 			client: new DataCenterClient(settings),
-			plugins: [new MermaidRendererPlugin(new MermaidElectronPNGRenderer(settings.mermaidQuality, this))],
+			diagrams: new MermaidElectronPNGRenderer(settings.mermaidQuality, this),
 			store: this.publishStore(),
 			onProgress: (message) => {
 				notice.setMessage(`Publishing to Confluence\n${message}`);

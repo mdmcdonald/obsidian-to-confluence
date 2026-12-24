@@ -123,8 +123,16 @@ export function parseYaml(yaml: string): Record<string, unknown> | null {
 	);
 }
 
+let mermaid: unknown;
+
+/** Stand in for the Mermaid that comes with Obsidian. */
+export function setMermaid(next: unknown): void {
+	mermaid = next;
+}
+
 export async function loadMermaid(): Promise<unknown> {
-	return {};
+	if (!mermaid) throw new Error("No mock Mermaid installed");
+	return mermaid;
 }
 
 type HttpRequest = { url: string; method: string; headers?: Record<string, string>; body?: unknown };

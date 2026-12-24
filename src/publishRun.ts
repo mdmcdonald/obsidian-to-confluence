@@ -5,19 +5,21 @@
  * after every batch, so a run that is interrupted does not start again from the
  * first note.
  */
-import { Publisher, SettingsLoader, type LoaderAdaptor } from "@markdown-confluence/lib";
+import { MermaidRendererPlugin, Publisher, SettingsLoader, type LoaderAdaptor } from "@markdown-confluence/lib";
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import { publishProblem } from "./connection";
 import type { DataCenterClient } from "./DataCenterClient";
 import { makeDiagnostic } from "./linkDiagnostics";
+import type { MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
 import { handleOrphanPages } from "./orphanPages";
+import { codeBlocks, type AdfNode } from "./parsedPage";
 import { NOT_PUBLISHED_REASON } from "./publishFilter";
 import type { OrphanSummary, UploadResults } from "./publishResults";
 import { detectOrphans, isOnServer, ownedLabels, pageOwners, type PublishRecord } from "./publishState";
 import { rootLandingRefusal, type ParentPage } from "./rootLanding";
 import type { ObsidianPluginSettings } from "./settings";
 import { StructuredPublisher, type PageResult } from "./StructuredPublisher";
-import { errorText } from "./text";
+import { errorText, excerpt } from "./text";
 
 /** Where the publish records are kept between runs. */
 export interface PublishStore {
@@ -30,8 +32,7 @@ export interface PublishRunParts {
 	settings: ObsidianPluginSettings;
 	adaptor: ObsidianAdaptor & LoaderAdaptor;
 	client: DataCenterClient;
-	/** The library's processing plugins, such as the Mermaid renderer. */
-	plugins: ConstructorParameters<typeof Publisher>[3];
+	diagrams: Pick<MermaidElectronPNGRenderer, "captureMermaidCharts" | "failures">;
 	store: PublishStore;
 	/** Called with a short text while the publish goes on. */
 	onProgress(message: string): void;
@@ -183,8 +184,9 @@ export class PublishRun {
 		parentPage: ParentPage,
 		accountId: string,
 	): BatchPublisher {
-		const { adaptor, client, plugins, settings, store } = this.parts;
+		const { adaptor, client, diagrams, settings, store } = this.parts;
 		const loader = new LibrarySettings(settings);
+		const plugins = [new MermaidRendererPlugin(diagrams)];
 		if (!settings.preserveFolderStructure) return new Publisher(adaptor, loader, client, plugins);
 		// A note that cannot be read just now still has its page.
 		const holders = [...allPaths, ...adaptor.notesWithStatus("not-indexed", "unreadable")];
@@ -285,14 +287,32 @@ export class PublishRun {
 		adfFile.pageUrl = pageUrl(settings.confluenceBaseUrl, pageId);
 		this.failures.delete(path);
 		this.results.filesUploadResult.push(successfulUploadResult);
+		const isComplete = this.reportDiagrams(path, adfFile.contents) && !publisher.incomplete?.has(path);
 		store.records[path] = {
 			pageId,
 			server: settings.confluenceBaseUrl,
 			// An empty hash never matches, so the note is published again next time.
-			hash: publisher.incomplete?.has(path) ? "" : (this.hashes.get(path) ?? ""),
+			hash: isComplete ? (this.hashes.get(path) ?? "") : "",
 			labels: adaptor.getLabelsFor(path),
 			...(pageId === settings.confluenceParentId ? { isParentPage: true as const } : {}),
 		};
+	}
+
+	/**
+	 * Report the diagrams on a page that could not be drawn.
+	 *
+	 * @returns false when it is worth trying again.
+	 */
+	private reportDiagrams(path: string, page: AdfNode): boolean {
+		const { adaptor, diagrams } = this.parts;
+		const failures = codeBlocks(page).flatMap((source) => {
+			const failure = diagrams.failures.get(source);
+			return failure ? [{ source, ...failure }] : [];
+		});
+		for (const { source, reason } of failures) {
+			adaptor.recordDiagnostic(makeDiagnostic("diagram-not-drawn", path, excerpt(source), excerpt(reason)));
+		}
+		return failures.every(({ isInSource }) => isInSource);
 	}
 
 	/** A failed note keeps its record but loses its hash, so that the next publish tries it again. */
