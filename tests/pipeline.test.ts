@@ -42,7 +42,24 @@ test("Obsidian syntax inside code is shown as it is", () => {
 	);
 	assert.equal(pageOf("````\n```\n[[Page]] $x$\n```\n````"), code("```\n[[Page]] $x$\n```"));
 	assert.equal(pageOf("Text\n\n    [[Page]] %%x%%"), `<p>Text</p>${code("[[Page]] %%x%%")}`);
-	assert.equal(pageOf("~~~\n<!-- x -->\n~~~"), code("&lt;!-- x --&gt;".replace(/&lt;/g, "<").replace(/&gt;/g, ">")));
+	assert.equal(pageOf("~~~\n<!-- x -->\n~~~"), code("<!-- x -->"));
+	assert.equal(pageOf("    echo [[Page]] ```"), code("echo [[Page]] ```"));
+	assert.equal(pageOf("- Use `[ ]` or `[x]`"), "<ul><li><p>Use <code>[ ]</code> or <code>[x]</code></p></li></ul>");
+	assert.equal(pageOf("```a `$x$` b"), "<p>```a <code>$x$</code> b</p>", "not the start of a block");
+});
+
+test("bold and other formatting goes on across code", () => {
+	assert.equal(pageOf("**see `x` now**"), "<p><strong>see <code>x</code> now</strong></p>");
+	assert.equal(
+		pageOf("*`a` b* ***`c`***"),
+		"<p><em><code>a</code> b</em> <em><strong><code>c</code></strong></em></p>",
+	);
+	assert.equal(
+		pageOf("- **`a` or\n  `b` c**"),
+		"<ul><li><p><strong><code>a</code> or</strong><br /><strong><code>b</code> c</strong></p></li></ul>",
+	);
+	assert.equal(pageOf("# Use of `code`"), "<h1>Use of <code>code</code></h1>");
+	assert.equal(pageOf("a `x\n  y` b `` `z` ``"), "<p>a <code>x y</code> b <code>`z`</code></p>");
 });
 
 test("indented text in a list is not code", () => {
@@ -75,6 +92,22 @@ test("things that touch stay separate", () => {
 	assert.equal(pageOf("$a$$b$"), `<p>${maths("a")}${maths("b")}</p>`);
 	assert.equal(pageOf("`a`**[[Page]]b**"), `<p><code>a</code><strong>${link("Page")}</strong><strong>b</strong></p>`);
 	assert.equal(pageOf("[see $x$](Other.md)"), `<p>${link("Other", "see x")}</p>`);
+	assert.equal(
+		pageOf("**See:**[[Page]] **Type:**`a`"),
+		`<p><strong>See:</strong>${link("Page")} <strong>Type:</strong><code>a</code></p>`,
+	);
+	const address = `<a href="https://e.com/a">https://e.com/a</a>`;
+	assert.equal(
+		pageOf("https://e.com/a[[Page]] (https://e.com/a`x`)"),
+		`<p>${address}${link("Page")} (${address}<code>x</code>)</p>`,
+	);
+});
+
+test("escaped formatting is shown as it is", () => {
+	assert.equal(
+		pageOf("\\<b>x\\</b> &lt;br&gt; \\==a== \\\\<b>c</b>"),
+		"<p>&lt;b&gt;x&lt;/b&gt; &lt;br&gt; ==a== \\<b>c</b></p>",
+	);
 });
 
 // -- Comments -------------------------------------------------------------------
@@ -87,6 +120,14 @@ test("comments are not published, even around code and lists", () => {
 	assert.equal(pageOf("  %%x%% <!-- y --> [[Page]]"), `<p>${link("Page")}</p>`);
 	assert.equal(pageOf("- %%x%%  a\n\n  b"), "<ul><li><p>a</p><p>b</p></li></ul>");
 	assert.equal(pageOf("<!-- nav -->\n[a](Other.md)\n<!-- end -->\n\nb"), `<p>${link("Other", "a")}</p><p>b</p>`);
+});
+
+test("a comment in a quote or a callout's title is not published", () => {
+	assert.equal(pageOf("> [!note] Title %%secret%%\n> body"), macro("note", "Title", "<p>body</p>"));
+	assert.equal(pageOf("> [!note] Title <!-- secret -->\n> body"), macro("note", "Title", "<p>body</p>"));
+	assert.equal(pageOf("> [!tip] A %%x\n> secret%%\n> body"), macro("tip", "A", "<p>body</p>"));
+	assert.equal(pageOf("> a\n>\n> %%\n> > secret\n> %%\n>\n> b"), "<blockquote><p>a</p><p>b</p></blockquote>");
+	assert.equal(pageOf("> - %%x%%\n>\n>   a"), "<blockquote><ul><li><p>a</p></li></ul></blockquote>");
 });
 
 test("a link in a comment is not reported", () => {
@@ -116,6 +157,14 @@ test("a quote keeps everything in it", () => {
 		pageOf("- > q\n  > r\n- s"),
 		"<ul><li><blockquote><p>q<br />r</p></blockquote></li><li><p>s</p></li></ul>",
 	);
+});
+
+test("a quote can be indented, in a list and outside one", () => {
+	const quotes = "<blockquote><p>a</p><blockquote><p>b</p></blockquote></blockquote>";
+	assert.equal(pageOf("  > a\n  >   > b"), quotes);
+	assert.equal(pageOf("- x\n\n     > a\n     >   > b"), `<ul><li><p>x</p>${quotes}</li></ul>`);
+	assert.equal(pageOf("  > a\n  >\n  >   - b"), "<blockquote><p>a</p><ul><li><p>b</p></li></ul></blockquote>");
+	assert.equal(pageOf(">  >  >  >  > x"), `${"<blockquote>".repeat(5)}<p>x</p>${"</blockquote>".repeat(5)}`);
 });
 
 test("a callout becomes the closest macro, with its title", () => {
@@ -198,8 +247,30 @@ test("a link to an attached file leads to the attachment", () => {
 
 test("an outside address stays an ordinary link", () => {
 	assert.equal(pageOf("[a](https://example.com/a.md)"), `<p><a href="https://example.com/a.md">a</a></p>`);
-	assert.equal(pageOf("[`npm`](https://example.com)"), `<p><a href="https://example.com">npm</a></p>`);
+	assert.equal(pageOf("[`npm` x](https://example.com)"), `<p><a href="https://example.com"><code>npm</code> x</a></p>`);
+	assert.equal(pageOf("[a $x$ b](https://example.com)"), `<p><a href="https://example.com">a x b</a></p>`);
 	assert.equal(pageOf("[a]: https://example.com\n\n[a]"), `<p><a href="https://example.com">a</a></p>`);
+	assert.equal(
+		pageOf("[t](https://e.com/x?$filter=a&$top=5) https://e.com/$a$"),
+		`<p><a href="https://e.com/x?$filter=a&amp;$top=5">t</a> <a href="https://e.com/$a$">https://e.com/$a$</a></p>`,
+	);
+});
+
+test("a link can have its address on another line", () => {
+	assert.equal(
+		pageOf('[a][r], [`R`][r], [r][] and [r]\n\n[r]: Other.md#my-heading "Title"'),
+		`<p>${["a", "R", "r"].map((text) => link("Other", text, "MyHeading")).join(", ")} and ${link("Other", "r", "MyHeading")}</p>`,
+	);
+	assert.equal(pageOf("![alt][i]\n\n[i]: <my image (1).png>"), `<p>${image("my image (1).png")}</p>`);
+	assert.equal(
+		pageOf("![alt][i]\n\n[i]: https://e.com/a.png"),
+		`<p><ac:image><ri:url ri:value="https://e.com/a.png" /></ac:image></p>`,
+	);
+	assert.deepEqual(render("[a][r]\n\n[r]: Gone.md"), {
+		page: "<p>a</p>",
+		problems: ["target-not-in-vault: Gone.md"],
+		lost: [],
+	});
 });
 
 test("a link to a heading uses the heading's text, however the link writes it", () => {
@@ -207,6 +278,10 @@ test("a link to a heading uses the heading's text, however the link writes it", 
 	assert.equal(pageOf("[[Page#Chapter#Intro|i]]"), `<p>${link("Page", "i", "Intro")}</p>`);
 	assert.equal(pageOf("[r](Page.md#degraded-mode-rules)"), `<p>${link("Page", "r", "Degraded-moderules")}</p>`);
 	assert.equal(pageOf("[u](Page.md#Use%20of%20code)"), `<p>${link("Page", "u", "Useofcode")}</p>`);
+	assert.equal(
+		pageOf("[[Other#C++|c]] [c](Other.md#c)"),
+		`<p>${link("Other", "c", "C++")} ${link("Other", "c", "C")}</p>`,
+	);
 	assert.equal(
 		pageOf("[[#Local Heading]] [l](#local-heading)"),
 		`<p>${localLink("LocalHeading", "Local Heading")} ${localLink("LocalHeading", "l")}</p>`,
@@ -226,6 +301,11 @@ test("a link that cannot be kept is reported, and its text is published", () => 
 	}
 });
 
+test("a report shows a link as its author wrote it", () => {
+	const { problems } = render("[[Gone|the $x$]] and [[`Gone`]]");
+	assert.deepEqual(problems, ["target-not-in-vault: Gone|the x", "target-not-in-vault: `Gone`"]);
+});
+
 test("a file name is not an address in Moldova", () => {
 	assert.equal(
 		pageOf("See README.md, run.sh and example.com"),
@@ -239,6 +319,10 @@ test("a footnote stays as text, however short it is", () => {
 		"<p>Text[^1] and <code>[^2]: code</code>.</p><p>[^1]: word</p>" +
 		'<ul><li><p>[^long note]: <a href="https://example.com">https://example.com</a></p></li></ul>';
 	assert.deepEqual(render(markdown), { page, problems: [], lost: [] });
+});
+
+test("brackets around a link, or around nothing, stay", () => {
+	assert.equal(pageOf("[[ [[Page]] 50% ]] and x = [[]]"), `<p>[[ ${link("Page")} 50% ]] and x = [[]]</p>`);
 });
 
 test("three brackets are not a link", () => {
@@ -280,6 +364,8 @@ test("an image has the width that its author gave it", () => {
 
 test("an image in a link is published without the link", () => {
 	assert.equal(pageOf("[![b](img.png)](https://example.com)"), `<p>${image("img.png")}</p>`);
+	assert.equal(pageOf("[![[img.png]]](https://example.com)"), `<p>${image("img.png")}</p>`);
+	assert.equal(pageOf("> [![b](img.png)](https://example.com)"), `<blockquote><p>${image("img.png")}</p></blockquote>`);
 });
 
 test("an image in code is code", () => {
@@ -309,7 +395,21 @@ test("an embedded note becomes a link to it, and is reported once", () => {
 
 test("maths is told from money", () => {
 	assert.equal(pageOf("$10^{-6}$ and $x[i](t)$"), `<p>${maths("10^{-6}")} and ${maths("x[i](t)")}</p>`);
-	assert.equal(pageOf("$5k-$10k, $1.5M/$2M, $50 + $20"), "<p>$5k-$10k, $1.5M/$2M, $50 + $20</p>");
+	for (const text of ["$5k-$10k, $1.5M/$2M, $50 + $20", "rated $, $$ or $$$", "from $5 to $6"]) {
+		assert.equal(pageOf(text), `<p>${text}</p>`);
+	}
+	assert.equal(pageOf("$a \\$ b$"), `<p>${maths("a \\$ b")}</p>`);
+});
+
+test("maths stays in its table cell", () => {
+	assert.equal(pageOf("| Cost ($) | Price ($) |\n|---|---|\n| 5 | 6 |"), table(["Cost ($)", "Price ($)"], ["5", "6"]));
+	assert.equal(pageOf("|a ($)|b|c ($)|\n|---|---|---|\n|1|2|3|"), table(["a ($)", "b", "c ($)"], ["1", "2", "3"]));
+	assert.equal(
+		pageOf("| a | b |\n|---|---|\n| $5 |$x$ |\n| $$ | y |\n| $$ | z |"),
+		table(["a", "b"], ["$5", maths("x")], ["$$", "y"], ["$$", "z"]),
+	);
+	assert.equal(pageOf("| a | b |\n|---|---|\n| $|x|$ | $\\|y\\|$ |"), table(["a", "b"], [maths("|x|"), maths("|y|")]));
+	assert.equal(pageOf("$P(A|B)$ | $P(B|A)$ | c"), `<p>${maths("P(A|B)")} | ${maths("P(B|A)")} | c</p>`, "no table");
 });
 
 test("block maths works in the text, a list, a quote and a table", () => {
@@ -322,6 +422,10 @@ test("block maths works in the text, a list, a quote and a table", () => {
 	assert.equal(pageOf("> $$\n> x = y\n> $$\n> tail"), `<blockquote>${mathsBlock("x = y")}<p>tail</p></blockquote>`);
 	assert.match(pageOf("| a |\n|---|\n| $$x^2$$ |"), /<td><ac:structured-macro ac:name="mathblock">.*x\^2/);
 	assert.equal(pageOf("$$\n  a\n\n  b\n$$"), mathsBlock("a\n\n  b"));
+	assert.equal(pageOf("$$\na\n\n    b\n$$"), mathsBlock("a\n\n    b"), "no indented code");
+	assert.equal(pageOf("$$\nx\n>= 0\n$$"), mathsBlock("x\n>= 0"), "no quote");
+	assert.equal(pageOf("> $$\n> x\n> >= 0\n> $$"), `<blockquote>${mathsBlock("x\n>= 0")}</blockquote>`);
+	assert.equal(pageOf("    kill $$\n\n    echo $$"), code("kill $$\n\necho $$"));
 	assert.equal(pageOf("$$\n$$"), mathsBlock(""));
 	assert.equal(pageOf("Then $$ one.\n\nAnd $$ two."), "<p>Then $$ one.</p><p>And $$ two.</p>");
 });
@@ -370,6 +474,35 @@ test("a cell holds text, whatever it starts with", () => {
 	assert.equal(
 		pageOf("| a | b |\n|---|:-:|\n| 2. Test | - |\n| - none | # 1 |\n| --- | *c* -1 |"),
 		table(["a", "b"], ["2. Test", "-"], ["- none", "# 1"], ["---", "<em>c</em> -1"]),
+	);
+	const cells = ["1)", "2.", "#", "***", "```", "~~~", "+", "---", "- - -"];
+	const rows = cells.map((cell) => `|${cell}|x|\n`).join("");
+	assert.equal(pageOf(`|a|b|\n|-|-|\n${rows}`), table(["a", "b"], ...cells.map((cell) => [cell, "x"])));
+	assert.equal(pageOf("|a|\n|-|-|\n|1)|x|"), table(["a"], ["1)", "x"]), "a header with a cell too few");
+});
+
+test("a row need not start with a bar", () => {
+	assert.equal(
+		pageOf("a | b\n--|--\none | two\n> 3 | 4"),
+		table(["a", "b"], ["one", "two"]) + "<blockquote><p>3 | 4</p></blockquote>",
+	);
+	assert.equal(pageOf("- a | b\n  --|--\n  one | 1)"), `<ul><li>${table(["a", "b"], ["one", "1)"])}</li></ul>`);
+});
+
+test("a bar in the code of a table is part of the code", () => {
+	assert.equal(
+		pageOf("| a | b |\n|---|---|\n| `x\\|y` | `|` and `E[|z|]` |"),
+		table(["a", "b"], ["<code>x|y</code>", "<code>|</code> and <code>E[|z|]</code>"]),
+	);
+});
+
+test("a column of numbers is aligned to the right, also when they are code", () => {
+	const right = (tag: string, text: string) => `<${tag} style="text-align: right"><p>${text}</p></${tag}>`;
+	assert.equal(
+		pageOf("| a | b |\n|---|---|\n| `1` | > 3 |\n| `2` | >= 4 |"),
+		`<table class="default"><tbody><tr>${right("th", "a")}${right("th", "b")}</tr>` +
+			`<tr>${right("td", "<code>1</code>")}${right("td", "&gt; 3")}</tr>` +
+			`<tr>${right("td", "<code>2</code>")}${right("td", "&gt;= 4")}</tr></tbody></table>`,
 	);
 });
 

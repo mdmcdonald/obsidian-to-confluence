@@ -8,7 +8,9 @@ import { decodeBlock, NESTED_BLOCK_LANGUAGE, readable } from "./sentinels";
 import { decodeAddress } from "./text";
 
 interface AdfNode {
+	type?: string;
 	text?: string;
+	attrs?: { url?: string };
 	content?: (AdfNode | undefined)[];
 }
 
@@ -16,8 +18,13 @@ interface AdfNode {
 function textBlocks(node: AdfNode | undefined): string[] {
 	const children = node?.content ?? [];
 	const isTextBlock = children.some((child) => child?.text !== undefined);
-	// A line break, or a link that the library shows as a card, still separates two words.
-	return isTextBlock ? [children.map((child) => child?.text ?? " ").join("")] : children.flatMap(textBlocks);
+	return isTextBlock ? [children.map(textOf).join("")] : children.flatMap(textBlocks);
+}
+
+function textOf(node: AdfNode | undefined): string {
+	if (node?.text !== undefined) return node.text;
+	// The library shows an address as a card. That, or a line break, separates two words.
+	return node?.type === "inlineCard" ? ` ${node.attrs?.url} ` : " ";
 }
 
 /** Letters and digits only: spacing, punctuation and task boxes change on the way, and so do addresses. */
@@ -25,7 +32,7 @@ function essence(text: string): string {
 	return text
 		.replace(/(?:%[\dA-F]{2})+/gi, decodeAddress)
 		.replace(/\[[ xX*]\]/g, "")
-		.replace(/https?:\/\/[^\s|]+/g, "")
+		.replace(/https?:\/\/[^\s|<]+/g, "")
 		.replace(/[^\p{L}\p{N}]+/gu, "");
 }
 

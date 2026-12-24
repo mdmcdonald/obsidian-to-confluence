@@ -2,13 +2,13 @@
 
 ## Decision
 
-Links, images, maths, quotes and callouts travel through `@markdown-confluence/lib` as marks in the text (`src/sentinels.ts`). Tables, headings and rules inside list items travel as a code block with a language of its own. `src/parsedPage.ts` and `src/AdfToStorageFormat.ts` turn them into their final form.
+Links, images, code spans, maths, quotes and callouts travel through `@markdown-confluence/lib` as marks in the text (`src/sentinels.ts`). Tables, headings and rules inside list items travel as a code block with a language of its own. `src/parsedPage.ts` and `src/AdfToStorageFormat.ts` turn them into their final form.
 
 `markdown-it` is a runtime dependency, pinned to the exact version that the library uses, so that `src/markdownBlocks.ts` sees the same blocks in a note as the library does.
 
 ## Context
 
-The library is abandoned and written for Confluence Cloud. Its parser drops or damages text without an error: text after a table, tables and headings in lists, images and bold text around links. On the corpus of 855 notes this lost content on many pages. The repository must not modify the library.
+The library is abandoned and written for Confluence Cloud. Its parser drops or damages text without an error: text after a table, tables and headings in lists, images, and bold text around links and code. On the corpus of 855 notes this lost content on many pages. The repository must not modify the library.
 
 ## Alternatives considered
 

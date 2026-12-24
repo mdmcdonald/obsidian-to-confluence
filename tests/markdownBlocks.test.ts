@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { firstHeading, MaskedMarkdown, outermostQuotes, visibleText } from "../src/markdownBlocks";
+import { firstHeading, outermostQuotes, visibleText } from "../src/markdownBlocks";
+import { MaskedMarkdown } from "../src/maskedMarkdown";
 
 test("the first heading is the first one a reader sees as such", () => {
 	const first = (...lines: string[]) => firstHeading(lines.join("\n"));
@@ -17,8 +18,8 @@ test("the first heading is the first one a reader sees as such", () => {
 
 test("only the outermost quotes are found, and none in code or a table", () => {
 	assert.deepEqual(outermostQuotes("a\n\n> b\n> > c\n\n- > d\n"), [
-		{ start: 2, end: 4 },
-		{ start: 5, end: 6 },
+		{ start: 2, end: 4, listIndent: 0 },
+		{ start: 5, end: 6, listIndent: 2 },
 	]);
 	assert.deepEqual(outermostQuotes("```\n> a\n```\n\n| b |\n|---|\n| > 3 |"), []);
 });

@@ -4,7 +4,6 @@
  * to the version that the library depends on.
  */
 import MarkdownIt from "markdown-it";
-import { INVISIBLE } from "./sentinels";
 
 const textParser = new MarkdownIt("commonmark", { html: false });
 const blockParser = new MarkdownIt("commonmark", { html: false }).enable("table");
@@ -22,26 +21,94 @@ function linesOf(tokens: ReturnType<typeof blockParser.parse>, ...types: string[
 		.map(({ map }) => ({ start: map![0], end: map![1] }));
 }
 
+export interface QuoteLines extends LineRange {
+	/** How far the text of the list item around the quote is indented, or 0 outside a list. */
+	listIndent: number;
+}
+
 /** The quotes and callouts that are not inside another one. */
-export function outermostQuotes(markdown: string): LineRange[] {
+export function outermostQuotes(markdown: string): QuoteLines[] {
 	if (!markdown.includes(">")) return [];
+	const lines = markdown.split("\n");
+	const quotes: QuoteLines[] = [];
+	const listIndents: number[] = [];
 	let depth = 0;
-	const outermost = blockParser.parse(markdown, {}).filter(({ type }) => {
+	for (const { type, map } of blockParser.parse(markdown, {})) {
+		if (type === "list_item_open") listIndents.push(containerPrefix(lines[map![0]]).length);
+		if (type === "list_item_close") listIndents.pop();
 		if (type === "blockquote_close") depth--;
-		return type === "blockquote_open" && depth++ === 0;
+		if (type === "blockquote_open" && depth++ === 0) {
+			quotes.push({ start: map![0], end: map![1], listIndent: listIndents.at(-1) ?? 0 });
+		}
+	}
+	return quotes;
+}
+
+/** The addresses that `[name]: address` lines give, by name (see normaliseReference). */
+export function linkReferences(markdown: string): ReadonlyMap<string, string> {
+	const env: { references?: Record<string, { href: string }> } = {};
+	if (markdown.includes("]:")) blockParser.parse(markdown, env);
+	return new Map(Object.entries(env.references ?? {}).map(([name, { href }]) => [name, href]));
+}
+
+/** The form in which two names of a reference are the same. */
+export const normaliseReference = blockParser.utils.normalizeReference;
+
+export interface BlockLines {
+	/** Code between fences. */
+	fenced: LineRange[];
+	/** Code that is only indented. */
+	indented: LineRange[];
+	/** Paragraphs and headings. */
+	paragraphs: LineRange[];
+	/** Rows of tables, each on one line. */
+	tableRows: LineRange[];
+}
+
+/** Which lines are code, text and tables. */
+export function blockLines(markdown: string): BlockLines {
+	const tokens = blockParser.parse(markdown, {});
+	return {
+		fenced: linesOf(tokens, "fence"),
+		indented: linesOf(tokens, "code_block"),
+		paragraphs: linesOf(tokens, "inline"),
+		tableRows: linesOf(tokens, "tr_open"),
+	};
+}
+
+/** Change the rows of tables one by one, and all that is between two tables as a whole. */
+export function mapTableRows(
+	markdown: string,
+	changeRow: (row: string) => string,
+	changeRest: (text: string) => string,
+): string {
+	const rows = new Set(markdown.includes("|") ? blockLines(markdown).tableRows.map(({ start }) => start) : []);
+	if (rows.size === 0) return changeRest(markdown);
+	const out: string[] = [];
+	let rest: string[] = [];
+	const endRest = () => {
+		if (rest.length > 0) out.push(changeRest(rest.join("\n")));
+		rest = [];
+	};
+	markdown.split("\n").forEach((line, at) => {
+		if (!rows.has(at)) return void rest.push(line);
+		endRest();
+		out.push(changeRow(line));
 	});
-	return linesOf(outermost, "blockquote_open");
+	endRest();
+	return out.join("\n");
 }
 
 /** The tables, and the headings and rules that are in a list. */
-export function nestedBlocks(markdown: string): LineRange[] {
+export function nestedBlocks(markdown: string): (LineRange & { isTable: boolean })[] {
 	let depth = 0;
-	const blocks = blockParser.parse(markdown, {}).filter(({ type }) => {
+	return blockParser.parse(markdown, {}).flatMap(({ type, map }) => {
 		if (type === "list_item_open") depth++;
 		if (type === "list_item_close") depth--;
-		return depth > 0 || type === "table_open";
+		const isTable = type === "table_open";
+		const isNested = depth > 0 && (type === "heading_open" || type === "hr");
+		return isTable || isNested ? [{ start: map![0], end: map![1], isTable }] : [];
 	});
-	return linesOf(blocks, "table_open", "heading_open", "hr");
 }
 
 /** The line that closes a code block which would otherwise go on after the text, if there is one. */
@@ -65,8 +132,21 @@ export function firstHeading(markdown: string): { line: number; text: string } |
 	return at < 0 ? undefined : { line: tokens[at].map![0], text: tokens[at + 1].content };
 }
 
-/** The first row of a table, and the line under it. */
-const TABLE = /^.*\n[ \t|:-]+(?:\n|$)/;
+/** Whether the library takes a paragraph for a table. */
+function isTable(paragraph: string): boolean {
+	const [header, line = ""] = paragraph.split("\n");
+	const cellsOf = (row: string, bar: RegExp) =>
+		row
+			.trim()
+			.replace(/^\||\|$/g, "")
+			.split(bar);
+	const columns = cellsOf(line, /\|/);
+	return (
+		header.includes("|") &&
+		columns.every((column) => /^\s*:?-+:?\s*$/.test(column)) &&
+		cellsOf(header, /(?<!\\)\|/).length <= columns.length
+	);
+}
 
 /**
  * The text a reader sees in each paragraph, heading, table row and code block, in order.
@@ -77,12 +157,15 @@ export function visibleText(markdown: string): string[] {
 	return textParser.parse(markdown, {}).flatMap(({ type, content, info, children }) => {
 		if (type === "code_block" || type === "fence") return info.trim() === "adf" ? [] : [content];
 		if (type !== "inline") return [];
-		const text = (children ?? []).map((child) => (child.type.endsWith("break") ? "\n" : textOf(child))).join("");
-		return TABLE.test(text) ? text.split("\n") : [text.split("\n").join(" ")];
+		const text = (children ?? []).map(textOf).join("");
+		return isTable(content) ? text.split("\n") : [text.split("\n").join(" ")];
 	});
 }
 
-function textOf({ type, content }: { type: string; content: string }): string {
+function textOf({ type, content, markup }: { type: string; content: string; markup: string }): string {
+	if (type.endsWith("break")) return "\n";
+	// Text can directly follow an address in <>.
+	if (markup === "autolink") return " ";
 	return type === "text" || type === "code_inline" ? content : "";
 }
 
@@ -97,87 +180,4 @@ export function containerPrefix(line: string): string {
 /** Whitespace of the same width as a container prefix, for the lines that follow it. */
 export function indentLike(prefix: string): string {
 	return prefix.replace(/\S/g, " ");
-}
-
-// Private-use characters around the number of a piece of code.
-const PLACEHOLDER = /\uE000(\d+)\uE001/g;
-
-/**
- * A note with its code taken out, so that Obsidian syntax can be rewritten without
- * touching any syntax inside code.
- */
-export class MaskedMarkdown {
-	/** The note, with a placeholder for each code span and code block. */
-	readonly text: string;
-	private readonly code: string[] = [];
-
-	constructor(markdown: string) {
-		let text = "";
-		let done = 0;
-		for (const { start, end, isSpan } of codeRanges(markdown)) {
-			const code = markdown.slice(start, end);
-			text += `${markdown.slice(done, start)}\uE000${this.code.length}\uE001`;
-			// The library also looks for images in code spans.
-			this.code.push(isSpan ? code.replace(/!(?=\[)/g, `!${INVISIBLE}`) : code);
-			done = end;
-		}
-		this.text = text + markdown.slice(done);
-	}
-
-	readonly reveal = (text: string): string =>
-		text.replace(PLACEHOLDER, (placeholder: string, index: string) => this.code[Number(index)] ?? placeholder);
-}
-
-interface CodeRange {
-	start: number;
-	end: number;
-	isSpan: boolean;
-}
-
-/** Where the code blocks and code spans are, in order. */
-function codeRanges(markdown: string): CodeRange[] {
-	if (!/[`~]| {4}|\t/.test(markdown)) return [];
-	const lines = markdown.split("\n");
-	const starts: number[] = [];
-	let offset = 0;
-	for (const line of lines) {
-		starts.push(offset);
-		offset += line.length + 1;
-	}
-	const tokens = blockParser.parse(markdown, {});
-	const blocks = linesOf(tokens, "fence", "code_block").map(({ start, end }) => {
-		const fence = lines[start].search(/`{3}|~{3}/);
-		const indent = fence >= 0 ? fence : containerPrefix(lines[start]).length;
-		return { start: starts[start] + indent, end: starts[end - 1] + lines[end - 1].length, isSpan: false };
-	});
-	const paragraphs = linesOf(tokens, "inline").map(({ start, end }) => ({
-		start: starts[start],
-		text: lines.slice(start, end).join("\n"),
-	}));
-	const cells = linesOf(tokens, "tr_open").flatMap(({ start }) =>
-		[...lines[start].matchAll(/(?:\\.|[^\\|])+/g)].map(({ 0: text, index }) => ({
-			start: starts[start] + index,
-			text,
-		})),
-	);
-	const spans = [...paragraphs, ...cells].flatMap(({ start, text }) =>
-		codeSpans(text).map(([from, to]) => ({ start: start + from, end: start + to, isSpan: true })),
-	);
-	return [...blocks, ...spans].sort((a, b) => a.start - b.start);
-}
-
-/** Code spans in one paragraph, by CommonMark's rules: a backslash only escapes the opening backtick. */
-function codeSpans(text: string): [start: number, end: number][] {
-	const spans: [number, number][] = [];
-	const run = /\\[\s\S]|`+/g;
-	for (let opener = run.exec(text); opener; opener = run.exec(text)) {
-		if (opener[0][0] === "\\") continue;
-		const ticks = opener[0];
-		const closer = new RegExp(`(?<!\`)${ticks}(?!\`)`, "g");
-		closer.lastIndex = run.lastIndex;
-		if (!closer.exec(text)) continue;
-		spans.push([opener.index, closer.lastIndex]);
-		run.lastIndex = closer.lastIndex;
-	}
-	return spans;
 }

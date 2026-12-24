@@ -7,6 +7,7 @@
  * without needing to call any conversion endpoint.
  */
 
+import { INLINE_TAGS } from "./plainText";
 import { calloutMacro } from "./quoteBlocks";
 import {
 	decodeBlock,
@@ -45,30 +46,8 @@ function escapeHtml(text: string): string {
 		.replace(/"/g, "&quot;");
 }
 
-// Inline HTML the parser (html:false) hands us as literal text but which is
-// valid in Confluence storage format — authors use these in markdown (notably
-// <br> for line breaks in table cells, and <sub>/<sup> for technical notation).
-const SAFE_INLINE_HTML = new Set([
-	"br",
-	"sub",
-	"sup",
-	"b",
-	"strong",
-	"i",
-	"em",
-	"u",
-	"s",
-	"del",
-	"ins",
-	"kbd",
-	"abbr",
-	"mark",
-	"small",
-	"cite",
-	"q",
-	"var",
-	"samp",
-]);
+// The parser (html:false) hands us inline HTML as literal text. Authors use it for line
+// breaks in table cells and for technical notation, and it is valid in storage format.
 // Only bare tags, not ones with attributes: "max<strong value>100" is prose.
 const INLINE_TAG_OR_HIGHLIGHT = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)\s*\/?>|==/g;
 
@@ -144,12 +123,22 @@ function convertText(node: AdfNode): string {
 	const text: string = node.text ?? "";
 	const marks: AdfNode[] = (node.marks ?? []).filter((mark: AdfNode) => mark && !isFileNameLink(mark, text));
 	const mark = isCode(node) ? undefined : decodeMark(text);
-	if (!mark) return applyMarks(marks, escapeHtml(text));
+	if (!mark || mark.code !== undefined) return applyMarks(marks, convertPlainText(text));
 	// Neither a page link nor a macro can be in another link.
 	return applyMarks(
 		marks.filter(({ type }) => type !== "link"),
 		renderMark(mark),
 	);
+}
+
+/** Text in which code is the only kind of mark. */
+function convertPlainText(text: string): string {
+	return splitAtMarks(text)
+		.map((part) => {
+			const code = decodeMark(part)?.code;
+			return code === undefined ? escapeHtml(part) : `<code>${escapeHtml(code)}</code>`;
+		})
+		.join("");
 }
 
 function renderMark({ link, maths, mathsBlock }: Mark): string {
@@ -251,10 +240,19 @@ type InlinePiece = { node: AdfNode } | { tag: Tag };
 
 const HIGHLIGHT = "==";
 
-/** Give each mark from the preprocessing passes a node of its own. */
+/** Give each mark from the preprocessing passes a node of its own, except code, which stays in its text. */
 function splitNode(node: AdfNode): AdfNode[] {
 	if (node?.type !== "text" || isCode(node)) return [node];
-	return splitAtMarks(node.text ?? "").map((text) => ({ ...node, text }));
+	const nodes: AdfNode[] = [];
+	let isAfterText = false;
+	for (const text of splitAtMarks(node.text ?? "")) {
+		const mark = decodeMark(text);
+		const isText = !mark || mark.code !== undefined;
+		if (isText && isAfterText) nodes[nodes.length - 1].text += text;
+		else nodes.push({ ...node, text });
+		isAfterText = isText;
+	}
+	return nodes;
 }
 
 function splitAtTags(node: AdfNode): InlinePiece[] {
@@ -265,7 +263,7 @@ function splitAtTags(node: AdfNode): InlinePiece[] {
 	let done = 0;
 	for (const { 0: whole, 1: slash, 2: tagName, index } of text.matchAll(INLINE_TAG_OR_HIGHLIGHT)) {
 		const name = tagName?.toLowerCase() ?? HIGHLIGHT;
-		if (name !== HIGHLIGHT && !SAFE_INLINE_HTML.has(name)) continue;
+		if (name !== HIGHLIGHT && !INLINE_TAGS.has(name)) continue;
 		push(text.slice(done, index));
 		done = index + whole.length;
 		if (name === "br") pieces.push({ node: { type: "hardBreak" } });
@@ -459,11 +457,14 @@ function convertExtension(node: AdfNode): string {
 function cellPlainText(node: AdfNode): string {
 	const collect = (n: AdfNode): string => {
 		if (!n) return "";
-		if (n.type === "text") return n.text ?? "";
+		if (n.type === "text")
+			return splitAtMarks(n.text ?? "")
+				.map((part) => decodeMark(part)?.code ?? part)
+				.join("");
 		if (Array.isArray(n.content)) return n.content.map(collect).join("");
 		return "";
 	};
-	return collect(node).trim();
+	return collect(node).split(INVISIBLE).join("").trim();
 }
 
 // A measurement-like cell: a number (optionally a comparator/sign prefix, a

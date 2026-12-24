@@ -1,6 +1,33 @@
+import MarkdownIt from "markdown-it";
+
+const { unescapeAll } = new MarkdownIt().utils;
+
+/** The HTML tags that work in a note and in Confluence, as long as they have no attributes. */
+export const INLINE_TAGS: ReadonlySet<string> = new Set([
+	"br",
+	"sub",
+	"sup",
+	"b",
+	"strong",
+	"i",
+	"em",
+	"u",
+	"s",
+	"del",
+	"ins",
+	"kbd",
+	"abbr",
+	"mark",
+	"small",
+	"cite",
+	"q",
+	"var",
+	"samp",
+]);
+
 /**
  * What a reader sees of a short piece of Markdown, for the places in Confluence
- * that take plain text only: link texts, macro titles and anchors.
+ * that take plain text only: page titles, link texts, macro titles and anchors.
  */
 export function plainText(markdown: string): string {
 	// Code and escaped characters are literal, so no rule below may touch them.
@@ -12,6 +39,11 @@ export function plainText(markdown: string): string {
 				/\\([!-/:-@[-`{-~])|(?<!`)(`+)(?!`)([\s\S]*?[^`])\2(?!`)/g,
 				(_match, escaped: string | undefined, _ticks, code: string) => keep(escaped ?? code.trim()),
 			)
+			.replace(/&#?\w+;/g, (entity) => keep(unescapeAll(entity)))
+			.replace(/<\/?([a-z][a-z0-9]*)\s*\/?>/gi, (tag, name: string) => {
+				if (!INLINE_TAGS.has(name.toLowerCase())) return tag;
+				return name.toLowerCase() === "br" ? " " : "";
+			})
 			.replace(/!?\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1")
 			.replace(/!?\[([^\][]*)\]\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "$1")
 			.replace(/\$([^\s$](?:[^$]*[^\s$])?)\$/g, "$1")

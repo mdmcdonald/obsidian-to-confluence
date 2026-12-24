@@ -41,6 +41,14 @@ test('titleSource "first-heading" ignores the frontmatter title field', () => {
 	assert.equal(r.source, "first-heading");
 });
 
+test("a title from a heading is what a reader sees of the heading", () => {
+	const title = (heading: string) => resolveTitle("base", {}, `# ${heading}`, "first-heading").title;
+	assert.equal(title("`npm` install **now**"), "npm install now");
+	assert.equal(title("**✅ Done** %%draft%%"), "Done");
+	assert.equal(title("See [[Folder/Page|the page]] &amp; H<sub>2</sub>O"), "See the page & H2O");
+	assert.equal(title("2*3*4 my_file_name `a*b*c`"), "2*3*4 my_file_name a*b*c");
+});
+
 test('titleSource "filename" ignores both the title field and the H1', () => {
 	const r = resolveTitle("base", { title: "From FM" }, "# Heading", "filename");
 	assert.equal(r.title, "base");
@@ -138,6 +146,7 @@ test('"when-matching" consumes an H1 that restates the title through an identifi
 
 test('"when-matching" ignores leading emoji and case but keeps a genuinely different heading', () => {
 	assert.equal(consumeFirstHeading("# 🚀 Radar Architecture\n\nbody", "radar architecture", "when-matching"), "body");
+	assert.equal(consumeFirstHeading("# `npm` install\n\nbody", "npm install", "when-matching"), "body");
 	const different = "# Overview\n\nbody";
 	assert.equal(consumeFirstHeading(different, "Radar Architecture", "when-matching"), different);
 });

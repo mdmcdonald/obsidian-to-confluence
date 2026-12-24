@@ -30,6 +30,21 @@ test("a table is compared row by row, however the library divides its rows", () 
 	const table = "| a | b |\n|---|---|\n| x `|y|`; z | https://example.com/a|\n| [x] | 1 | 2 |";
 	assert.deepEqual(missingText(table, page("a", "b", "x |y|; z", "https://example.com/a", "[x]", "1", "2")), []);
 	assert.deepEqual(missingText(table, page("a", "b", "x", "1", "2")), ["| x |y|; z | https://example.com/a|"]);
+	// The library takes no table with a column too few under the header for one.
+	const paragraph = "| a | b | c |\n|---|---|\n| 1 | 2 | 3 |";
+	assert.deepEqual(missingText(paragraph, page("| a | b | c | |---|---| | 1 | 2 | 3 |")), []);
+});
+
+test("text next to an address is told from it", () => {
+	const card = (url: string, text: string) => ({
+		content: [{ content: [{ type: "inlineCard", attrs: { url } }, { text }] }],
+	});
+	assert.deepEqual(missingText("<https://example.com>text", card("https://example.com", "text")), []);
+	assert.deepEqual(missingText("https://example.com<br>text", card("https://example.com", "<br>text")), []);
+	assert.deepEqual(missingText("<mailto:a@b.c> text", card("mailto:a@b.c", " text")), []);
+	assert.deepEqual(missingText("<https://example.com>text", card("https://example.com", "")), [
+		"https://example.com text",
+	]);
 });
 
 test("a change of form is not a loss", () => {
