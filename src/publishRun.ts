@@ -26,6 +26,7 @@ import {
 	recordPublished,
 	separateReplacedNotes,
 	type PublishHistory,
+	type PublishRecord,
 } from "./publishState";
 import { rootLandingRefusal, type ParentPage } from "./rootLanding";
 import type { ObsidianPluginSettings } from "./settings";
@@ -179,7 +180,7 @@ export class PublishRun {
 			owners,
 			ownedLabels: ownedLabels(history.publishedPages, settings.confluenceBaseUrl),
 			isTakenCareOf: (path, pageId) => {
-				const record = history.publishedPages[path];
+				const record = this.recordOf(path);
 				return this.due.has(path) || (record?.pageId === pageId && record.hash !== "");
 			},
 		});
@@ -187,7 +188,7 @@ export class PublishRun {
 
 	/** Whether the page this note was last published to still shows what it would show now. */
 	private async isUnchanged(path: string, owners: ReadonlyMap<string, string>): Promise<boolean> {
-		const record = this.parts.history.publishedPages[path];
+		const record = this.recordOf(path);
 		if (!record?.pageId || !record.hash) return false;
 		// The page can belong to another note by now, or the author has pointed this one
 		// at another page. The root landing note can still carry the id of a page of its own
@@ -226,9 +227,8 @@ export class PublishRun {
 	 * @param now publish them in this run. Otherwise the next full publish does it.
 	 */
 	private async followFolders(paths: string[], publisher: StructuredPublisher, now: boolean): Promise<void> {
-		const { history } = this.parts;
 		const left = paths.filter((path) => {
-			const record = history.publishedPages[path];
+			const record = this.recordOf(path);
 			const parentId = publisher.parentIdOf(path);
 			return record?.hash && parentId !== undefined && record.parentId !== parentId;
 		});
@@ -344,8 +344,15 @@ export class PublishRun {
 
 	/** Let the next publish write this note, though it has not changed. It keeps its record, but without the hash. */
 	private publishAgain(path: string): void {
-		const record = this.parts.history.publishedPages[path];
+		const record = this.recordOf(path);
 		if (record) record.hash = "";
+	}
+
+	/** What was published for a note on this Confluence. A record from another one is about another page. */
+	private recordOf(path: string): PublishRecord | undefined {
+		const { history, settings } = this.parts;
+		const record = history.publishedPages[path];
+		return record && isOnServer(record, settings.confluenceBaseUrl) ? record : undefined;
 	}
 
 	/** Why the publisher returned nothing for a note it was asked to publish. */

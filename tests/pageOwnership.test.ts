@@ -426,6 +426,30 @@ test("page ids from another server are not used, for a moved note or without pub
 	}
 });
 
+test("a landing note that was published at another address is written along with a note of its folder", async () => {
+	const h = await startPlugin({ "Docs/Sub/README.md": "Old", "Docs/Sub/a.md": "A", "Docs/z.md": "Z" });
+	await h.publish();
+	h.edit("Docs/Sub/README.md", "New");
+	await h.configure({ confluenceBaseUrl: "https://wiki.example.test" });
+	await h.publish("Docs/Sub/a.md");
+	assert.match(h.dc.page("Sub").body, /New/);
+});
+
+test("notes that fail on one server are still up to date on another", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/z.md": "Z" });
+	await h.publish();
+	const full = new MockDataCenter();
+	full.intercept = ({ method }) => (method === "POST" ? failure(507, "The disk is full") : undefined);
+	setTransport(full.transport);
+	const { confluenceBaseUrl } = h.plugin.settings;
+	await h.configure({ confluenceBaseUrl: "https://full.example.test" });
+	assert.equal((await h.publish()).failedFiles.length, 2);
+
+	setTransport(h.dc.transport);
+	await h.configure({ confluenceBaseUrl });
+	assert.equal((await h.publish()).skipped, 2);
+});
+
 test("the page of a note is left alone when it is made the parent page", async () => {
 	const h = await startPlugin({ "Docs/Sub/README.md": "Landing", "Docs/Sub/Deep/a.md": "A", "Docs/z.md": "Z" });
 	await h.publish();
