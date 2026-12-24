@@ -76,10 +76,13 @@ test("after the server changes, notes are published there and unrelated pages ar
 });
 
 test("a note with unreadable properties is reported, and neither published nor allowed to break its batch", async () => {
-	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/c.md": "C" }, { onDeletedNote: "trash" });
+	const h = await startPlugin(
+		{ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/c.md": "C" },
+		{ onDeletedNote: "trash", excludeGlobs: ["_templates/"] },
+	);
 	await h.publish();
 	h.write("Docs/b.md", "---\ntitle: Radar: an overview\nconnie-publish: false\n---\nPrivate");
-	h.write("Private/x.md", "---\ntitle: Not: ours\n---\nX");
+	for (const path of ["Private/x.md", "Docs/_templates/t.md"]) h.write(path, "---\ntitle: Not: ours\n---\nX");
 	h.edit("Docs/a.md", "A again");
 
 	const results = await h.publish();

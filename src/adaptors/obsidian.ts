@@ -274,10 +274,11 @@ export default class ObsidianAdaptor implements NoteLoader {
 		}
 	}
 
+	/** Leave a note out, and report it when it would have been published, as far as anyone can tell. */
 	private holdBack(path: string, error: unknown): void {
-		this.unreadable.add(path);
-		if (!isPathInFolder(path, this.settings.folderToPublish)) return;
-		this.recordDiagnostic(makeDiagnostic("note-unreadable", path, errorText(error)));
+		const wouldBePublished = this.publishStatus(path) === "published";
+		this.unreadable.add(path); // which changes its status
+		if (wouldBePublished) this.recordDiagnostic(makeDiagnostic("note-unreadable", path, errorText(error)));
 	}
 
 	// -- publish context -----------------------------------------------------

@@ -108,6 +108,27 @@ test("a note that cannot be read is held back, and the others are published", as
 	}
 });
 
+test("a note that cannot be read is reported exactly when it would have been published", async () => {
+	const optedIn = { frontmatter: { "connie-publish": true } };
+	for (const titleSource of ["filename", "first-heading"] as const) {
+		const h = await startPlugin(
+			{
+				"Docs/a.md": "A",
+				"Docs/_drafts/in.md": optedIn,
+				"Docs/_drafts/out.md": "O",
+				"Other/in.md": optedIn,
+				"Other/out.md": "O",
+			},
+			{ titleSource, excludeGlobs: ["_drafts/"] },
+		);
+		for (const path of ["Docs/_drafts/in.md", "Docs/_drafts/out.md", "Other/in.md", "Other/out.md"])
+			h.unreadable.add(path);
+		const results = await h.publish();
+		const reported = [...failedPaths(results), ...results.diagnostics.map(({ sourcePath }) => sourcePath)];
+		assert.deepEqual(reported.sort(), ["Docs/_drafts/in.md", "Other/in.md"], titleSource);
+	}
+});
+
 test("a page id that cannot be written into its note is reported, and written next time", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
 	h.readOnly.add("Docs/b.md");
