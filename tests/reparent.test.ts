@@ -9,7 +9,7 @@ const isNew = () => false;
 /** A page that should be in FOLDER, which is directly under TOP. */
 function page(currentParent: string[], file: Partial<PlacedPage["file"]> = {}): PlacedPage {
 	return {
-		file: { pageId: "P", pageTitle: "Page", absoluteFilePath: "p.md", contentType: "page", frontmatter: {}, ...file },
+		file: { pageId: "P", pageTitle: "Page", absoluteFilePath: "p.md", frontmatter: {}, ...file },
 		ancestors: ["TOP", "FOLDER"],
 		existingPageData: { ancestors: currentParent.map((id) => ({ id })) },
 	};
@@ -28,9 +28,8 @@ test("only a page that is not under its folder is moved", () => {
 	);
 });
 
-test("a blog post has no parent, and a page the author pinned stays where it is", () => {
+test("a page the author pinned stays where it is", () => {
 	const pinned = { frontmatter: { "connie-dont-change-parent-page": true } };
-	assert.deepEqual(planReparents([page(["TOP", "ELSEWHERE"], { contentType: "blogpost" })], isNew), []);
 	assert.deepEqual(planReparents([page(["TOP", "ELSEWHERE"], pinned)], isNew), []);
 	assert.deepEqual(planReparents([page([], pinned)], isNew), [], "at the top of the space");
 	assert.equal(planReparents([page(["TOP"], pinned)], isNew).length, 1, "a new page starts under the parent page");

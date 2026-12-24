@@ -17,6 +17,8 @@ export interface OrphanSummary {
 	removed: string[];
 	/** Pages that were already missing from Confluence. */
 	alreadyGone: string[];
+	/** Blog posts, which earlier versions published. They stay in Confluence and are no longer tracked. */
+	blogPosts: string[];
 	/** Pages Confluence refused to trash. The next publish tries again. */
 	failed: string[];
 	/** The removal limit, when it stopped this publish from trashing anything. */

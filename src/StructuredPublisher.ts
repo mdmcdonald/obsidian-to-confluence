@@ -78,6 +78,7 @@ const BLANK_PAGE = {
 function remotePage(content: Models.Content): RemotePage {
 	return {
 		id: String(content.id),
+		type: String(content.type),
 		title: String(content.title),
 		ancestorIds: (content.ancestors ?? []).map((ancestor) => String(ancestor.id)),
 	};
@@ -207,9 +208,9 @@ export class StructuredPublisher {
 					throw error;
 				}
 			},
-			pageByTitle: async (title, type) => {
+			pageByTitle: async (title) => {
 				const { results } = await this.client.content.getContent({
-					type,
+					type: "page",
 					spaceKey: parentPage.spaceKey,
 					title,
 					expand: LOOKUP_FIELDS,
@@ -220,9 +221,9 @@ export class StructuredPublisher {
 		const made = await createMissingPages(checked.tree, parentPage.id, async (file, parentId) => {
 			const content = await this.client.content.createContent({
 				space: { key: parentPage.spaceKey },
-				...(file.contentType === "page" && { ancestors: [{ id: parentId }] }),
+				ancestors: [{ id: parentId }],
 				title: file.pageTitle,
-				type: file.contentType,
+				type: "page",
 				body: { atlas_doc_format: { value: JSON.stringify(BLANK_PAGE), representation: "atlas_doc_format" } },
 				expand: PAGE_FIELDS,
 			});

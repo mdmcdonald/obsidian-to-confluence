@@ -254,9 +254,8 @@ test("a folder titled by its landing note keeps its page while that note cannot 
 	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Radar Overview", "a"]);
 });
 
-test("a new address of the same Confluence does not strand a blog post or a pinned page", async () => {
-	const post = { "connie-content-type": "blogpost" };
-	const h = await startPlugin({ "Docs/news.md": { frontmatter: post }, "Docs/pinned.md": "P", "Docs/a.md": "A" });
+test("a new address of the same Confluence does not strand a pinned page", async () => {
+	const h = await startPlugin({ "Docs/pinned.md": "P", "Docs/a.md": "A" });
 	await h.publish();
 	h.setFrontmatter("Docs/pinned.md", (fm) => (fm["connie-dont-change-parent-page"] = true));
 	h.dc.page("pinned").parent = null;
@@ -264,7 +263,7 @@ test("a new address of the same Confluence does not strand a blog post or a pinn
 	await h.configure({ confluenceBaseUrl: "https://wiki.example.test" });
 	assert.deepEqual((await h.publish()).failedFiles, []);
 	assert.deepEqual([h.dc.titles(), h.dc.breadcrumb("pinned")], [titles, ["pinned"]]);
-	assert.equal((await h.publish()).skipped, 3);
+	assert.equal((await h.publish()).skipped, 2);
 });
 
 test("a copy that gives the page back gets one of its own", async () => {
@@ -283,25 +282,40 @@ test("a copy that gives the page back gets one of its own", async () => {
 	assert.equal((await h.publish()).skipped, 3);
 });
 
-test("a blog post never replaces another post with its title", async () => {
-	const blog = { "connie-content-type": "blogpost" };
-	for (const batchSize of [1, 20]) {
-		const h = await startPlugin(
-			{ "Docs/news.md": { frontmatter: blog, body: "January" }, "Docs/z.md": "Z" },
-			{ batchSize },
-		);
-		const theirs = h.dc.addPage({ type: "blogpost", title: "news", parent: null, body: "By hand" });
-		assert.match((await h.publish()).failedFiles[0].reason, /There is a blog post "news" already/);
-		assert.equal(theirs.body, "By hand");
+test("a blog post from an earlier version is left alone, also when its note becomes a page or is deleted", async () => {
+	const h = await startPlugin({ "Docs/news.md": "January", "Docs/z.md": "Z" }, { onDeletedNote: "trash" });
+	await h.publish();
+	const post = h.dc.page("news");
+	const { body } = post;
+	Object.assign(post, { type: "blogpost", parent: null });
+	h.setFrontmatter("Docs/news.md", (fm) => (fm["connie-content-type"] = "blogpost"));
+	const isUntouched = () => assert.deepEqual([post.trashed, post.version, post.body], [false, 2, body]);
 
-		theirs.title = "other news";
-		await h.publish();
-		h.move("Docs/news.md", "Docs/news of January.md");
-		h.write("Docs/news.md", { frontmatter: blog, body: "February" });
-		assert.deepEqual((await h.publish()).failedFiles, []);
-		assert.match(h.dc.page("news of January").body, /January/);
-		assert.match(h.dc.page("news").body, /February/);
-	}
+	const refused = await h.publish();
+	assert.match(refused.failedFiles[0].reason, /connie-content-type is "blogpost", and the plugin only publishes pages/);
+	assert.equal(refused.orphansHandled, null);
+	isUntouched();
+
+	h.setFrontmatter("Docs/news.md", (fm) => delete fm["connie-content-type"]);
+	assert.match((await h.publish()).failedFiles[0].reason, /is a blogpost in Confluence and not a page/);
+	isUntouched();
+
+	h.setFrontmatter("Docs/news.md", (fm) => delete fm["connie-page-id"]);
+	const asPage = await h.publish();
+	assert.deepEqual([asPage.failedFiles, asPage.orphansHandled?.blogPosts], [[], [post.id]]);
+	assert.notEqual(h.pageId("Docs/news.md"), post.id);
+	isUntouched();
+	const again = await h.publish();
+	assert.deepEqual([again.skipped, again.orphansHandled, h.dc.trashedTitles()], [2, null, []]);
+});
+
+test("a date for a blog post does not make one, and a wrong date does not stop the note", async () => {
+	const h = await startPlugin({
+		"Docs/a.md": { frontmatter: { "connie-blog-post-date": "2026-03-31" } },
+		"Docs/b.md": { frontmatter: { "connie-blog-post-date": "soon", "connie-content-type": "page" } },
+	});
+	assert.deepEqual((await h.publish()).failedFiles, []);
+	assert.deepEqual([h.dc.page("a").type, h.dc.page("b").type], ["page", "page"]);
 });
 
 test("page ids from another server are not used, for a moved note or without publish records", async () => {

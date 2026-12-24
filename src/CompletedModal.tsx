@@ -70,8 +70,8 @@ const Failures: React.FC<{ files: FailedFile[]; published: number }> = ({ files,
 	</Box>
 );
 
-function orphanHeading({ action, alreadyGone, blockedByLimit, ids, removed }: OrphanSummary): string {
-	const present = ids.length - alreadyGone.length;
+function orphanHeading({ action, alreadyGone, blockedByLimit, blogPosts, ids, removed }: OrphanSummary): string {
+	const present = ids.length - alreadyGone.length - blogPosts.length;
 	if (blockedByLimit !== undefined) return `${present} page(s) have lost their note — none were trashed`;
 	if (action === "report") return `${present} page(s) have lost their note — not removed`;
 	return `${removed.length} page(s) trashed because their note is gone`;
@@ -79,13 +79,14 @@ function orphanHeading({ action, alreadyGone, blockedByLimit, ids, removed }: Or
 
 /** Pages whose source note is gone, and what this publish did about them. */
 const OrphanedPages: React.FC<{ summary: OrphanSummary }> = ({ summary }) => {
-	const { alreadyGone, blockedByLimit, failed, ids, removed } = summary;
-	const handled = new Set([...removed, ...failed, ...alreadyGone]);
+	const { alreadyGone, blockedByLimit, blogPosts, failed, ids, removed } = summary;
+	const handled = new Set([...removed, ...failed, ...alreadyGone, ...blogPosts]);
 	const lists: [string, string[]][] = [
 		["Still in Confluence", ids.filter((id) => !handled.has(id))],
 		["Trashed", removed],
 		["Could not be trashed (tried again next time)", failed],
 		["Already missing from Confluence, no longer tracked", alreadyGone],
+		["Blog posts, left in Confluence and no longer tracked", blogPosts],
 	];
 	return (
 		<Box colour={ORANGE} title={orphanHeading(summary)}>

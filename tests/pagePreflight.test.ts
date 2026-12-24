@@ -14,7 +14,6 @@ const page = (path: string, title: string, children: FolderTreeNode[] = [], extr
 		absoluteFilePath: path,
 		pageTitle: title,
 		pageId: undefined,
-		contentType: "page",
 		frontmatter: {},
 		...extra,
 	} as LocalAdfFile,
@@ -22,8 +21,11 @@ const page = (path: string, title: string, children: FolderTreeNode[] = [], extr
 const folder = (title: string, children: FolderTreeNode[]) => page(`__folder__/${title}`, title, children);
 const root = (...children: FolderTreeNode[]) => page("__folder__/r", "Parent", children);
 
-const inside = (id: string, title: string): RemotePage => ({ id, title, ancestorIds: ["HOME", TOP] });
-const outside = (id: string, title: string): RemotePage => ({ id, title, ancestorIds: ["HOME", "ELSEWHERE"] });
+const inside = (id: string, title: string): RemotePage => ({ id, type: "page", title, ancestorIds: ["HOME", TOP] });
+const outside = (id: string, title: string): RemotePage => ({
+	...inside(id, title),
+	ancestorIds: ["HOME", "ELSEWHERE"],
+});
 
 /** A space holding these pages, and a record of what was looked up. */
 function space(pages: RemotePage[], more: Partial<PreflightContext> = {}) {
@@ -100,7 +102,7 @@ test("a title held outside the parent page takes out its own branch and nothing 
 });
 
 test("a title that is the parent page's own gets advice about the note, not about that page", async () => {
-	const { context } = space([{ id: TOP, title: "Home", ancestorIds: ["HOME"] }]);
+	const { context } = space([{ ...inside(TOP, "Home"), ancestorIds: ["HOME"] }]);
 	const { refused } = await checkPages(root(page("a.md", "Home")), context);
 	assert.match(refused[0].reason, /title of the parent page itself\. Give this note another title\.$/);
 });
@@ -198,16 +200,16 @@ test("the page of a landing note that cannot be published still holds its folder
 });
 
 test("an id from another address is right when the title fits it as well", async () => {
-	const post = page("a.md", "News", [], { contentType: "blogpost" });
+	const note = page("a.md", "News");
 	const { context } = space([outside("7", "News")], { foreignIdOf: () => "7" });
-	assert.deepEqual(outcome((await checkPages(root(post), context)).tree), { News: "7" });
+	assert.deepEqual(outcome((await checkPages(root(note), context)).tree), { News: "7" });
 	const elsewhere = space([outside("8", "News")], { foreignIdOf: () => "7" });
 	assert.match(
-		(await checkPages(root(post), elsewhere.context)).refused[0].reason,
-		/There is a blog post "News" already/,
+		(await checkPages(root(note), elsewhere.context)).refused[0].reason,
+		/used by Confluence page 8, which is not under the parent page/,
 	);
-	const taken = space([outside("7", "News")], { foreignIdOf: () => "7", ownerOf: () => "b.md", titleOf: () => "News" });
-	assert.match((await checkPages(root(post), taken.context)).refused[0].reason, /is also the title of "b\.md"/);
+	const taken = space([inside("7", "News")], { foreignIdOf: () => "7", ownerOf: () => "b.md", titleOf: () => "News" });
+	assert.match((await checkPages(root(note), taken.context)).refused[0].reason, /is also the title of "b\.md"/);
 });
 
 test("two titles that differ only in case do not share a page", async () => {
@@ -266,20 +268,13 @@ test("a lookup that fails takes out one note", async () => {
 	assert.deepEqual(refused, [{ path: "b.md", reason: "Could not look up its page in Confluence. HTTP 403" }]);
 });
 
-test("a blog post only replaces the post of its own note", async () => {
-	const post = (path: string, extra = {}) => root(page(path, "News", [], { contentType: "blogpost", ...extra }));
-	const types: string[] = [];
-	const { context } = space([outside("9", "News")]);
-	const { pageByTitle } = context;
-	context.pageByTitle = (title, type) => {
-		types.push(type);
-		return pageByTitle(title, type);
-	};
-	assert.match((await checkPages(post("n.md"), context)).refused[0].reason, /set connie-page-id to 9 in this note/);
-	assert.deepEqual(outcome((await checkPages(post("n.md", { pageId: "9" }), context)).tree), { News: "9" });
-	context.ownerOf = () => "n.md";
-	assert.deepEqual(outcome((await checkPages(post("n.md"), context)).tree), { News: "9" });
-	context.titleOf = () => "News of January";
-	assert.equal((await checkPages(post("new.md"), context)).refused[0].waitsFor, "n.md");
-	assert.deepEqual([...new Set(types)], ["blogpost"]);
+test("a page id that leads to a blog post is refused, for a note and for the page of a folder", async () => {
+	const post: RemotePage = { id: "9", type: "blogpost", title: "News", ancestorIds: [] };
+	const { context } = space([post], { isRecorded: () => true });
+	const { refused } = await checkPages(root(page("news.md", "News", [], { pageId: "9" })), context);
+	assert.match(refused[0].reason, /^Its connie-page-id, 9, is a blogpost in Confluence and not a page\. Remove/);
+
+	context.pageOfHeldBackLanding = () => "9";
+	context.pageByTitle = async () => undefined;
+	assert.deepEqual(outcome((await checkPages(root(folder("News", [])), context)).tree), { News: "new" });
 });

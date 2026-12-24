@@ -430,9 +430,9 @@ export class PublishRun {
 		}
 
 		const summary = await handleOrphanPages(ids, action, settings.maxDeletePerPublish, client);
-		// Keep tracking every page that is still there, so it is reported or tried
+		// Keep tracking every other page that is still there, so it is reported or tried
 		// again next time.
-		const gone = new Set([...summary.removed, ...summary.alreadyGone]);
+		const gone = new Set([...summary.removed, ...summary.alreadyGone, ...summary.blogPosts]);
 		store.records = {
 			...kept,
 			...Object.fromEntries(Object.entries(orphaned).filter(([, record]) => !gone.has(record.pageId))),

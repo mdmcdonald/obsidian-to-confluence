@@ -124,7 +124,8 @@ test("a dry run names the note that would replace the parent page, and the notes
 	const { report, diagnostics } = await h.dryRun();
 	assert.match(report, /`Docs\/README\.md` replaces the text of the parent page/);
 	assert.deepEqual(
-		diagnostics.map(({ kind, sourcePath, subject }) => [kind, sourcePath, subject]),
-		[["not-converted", "Docs/a.md", 'Provided "connie-content-type" isn\'t "page" or "blogpost".']],
+		diagnostics.map(({ kind, sourcePath }) => [kind, sourcePath]),
+		[["not-converted", "Docs/a.md"]],
 	);
+	assert.match(diagnostics[0].subject, /^Its connie-content-type is "wiki", and the plugin only publishes pages\./);
 });

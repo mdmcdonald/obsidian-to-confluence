@@ -9,6 +9,9 @@
   the next time it saves its settings.
 * Remove the command "Update Confluence Page Settings" and its window. Edit the properties of the
   note in Obsidian instead. They work as before.
+* Publish pages only. A note with `connie-content-type: blogpost` is reported and not published. To
+  publish it as a page, remove `connie-content-type` and `connie-page-id` from it. Its blog post
+  stays in Confluence, also in "trash" mode. `connie-blog-post-date` has no effect any more.
 * Show an `adf` code block, which put Confluence Cloud's page format into a page, as code.
 * Leave Atlassian's client for feature flags out of the plugin. It was never set up and never
   connected to anything, but the file held the addresses of Atlassian's services.
@@ -129,15 +132,13 @@ themselves change. After that, unchanged notes really are skipped.
     invalid properties.
 * Refuse a `connie-page-id` that leads to the parent page, to a page above it, or to a page with
   another title that is outside the parent page and was not published from the vault.
-* Never replace a blog post only because it has the title of a note. Say which
-  `connie-page-id` to set if it is the right one.
 * A page that someone else was the last to edit is left as it is: it is not moved, gets no
   attachments, and its id is not written into the note. This also applies to the pages of folders
   and of notes that have not changed.
 * When the Confluence address changes, find or make the pages there. Page ids from the old
   server are ignored, also in notes that have moved, so unrelated pages are not overwritten or
-  trashed. When only the address is new and the pages are the same, blog posts and pages that
-  someone has moved are found again by their number and title.
+  trashed. When only the address is new and the pages are the same, pages that someone has moved
+  are found again by their number and title.
 * Rename notes freely between two publishes: when a note takes over the title that another one
   has given up, the other is published first. The same applies to a README that gets another
   name while its folder keeps the title. Notes that swap titles are reported.

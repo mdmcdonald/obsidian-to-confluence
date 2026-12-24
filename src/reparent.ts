@@ -12,7 +12,7 @@ import type { ConfluenceNode } from "@markdown-confluence/lib";
 
 /** What this needs of a page. Both lists of ancestors have the direct parent last. */
 export interface PlacedPage {
-	file: Pick<ConfluenceNode["file"], "pageId" | "pageTitle" | "absoluteFilePath" | "contentType" | "frontmatter">;
+	file: Pick<ConfluenceNode["file"], "pageId" | "pageTitle" | "absoluteFilePath" | "frontmatter">;
 	/** The pages that it should be below. */
 	ancestors: string[];
 	/** The pages that it is below now. */
@@ -29,8 +29,8 @@ export interface ReparentMove {
 
 /**
  * The moves that put every page under its intended parent. There are none for pages
- * that are there already, for the configured parent page, which has no intended
- * parent, and for blog posts, which cannot have one.
+ * that are there already, or for the configured parent page, which has no intended
+ * parent.
  *
  * `connie-dont-change-parent-page: true` keeps a page where someone put it. One
  * that sits directly under the configured parent page is still moved, because that
@@ -42,7 +42,7 @@ export function planReparents(pages: readonly PlacedPage[], isNew: (pageId: stri
 	const moves: ReparentMove[] = [];
 	for (const { file, ancestors, existingPageData } of pages) {
 		const intended = ancestors.at(-1);
-		if (intended === undefined || file.contentType === "blogpost") continue;
+		if (intended === undefined) continue;
 		const current = existingPageData.ancestors.at(-1)?.id;
 		if (String(current) === intended) continue;
 		const isPinned = file.frontmatter["connie-dont-change-parent-page"] === true;

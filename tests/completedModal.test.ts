@@ -17,15 +17,18 @@ function text(results: Partial<UploadResults>): string {
 }
 
 const orphans = (summary: Partial<OrphanSummary>): Partial<UploadResults> => ({
-	orphansHandled: { action: "trash", ids: [], removed: [], alreadyGone: [], failed: [], ...summary },
+	orphansHandled: { action: "trash", ids: [], removed: [], alreadyGone: [], blogPosts: [], failed: [], ...summary },
 });
 
 test("a trash run lists what was trashed, what failed and what was already missing", () => {
-	const shown = text(orphans({ ids: ["1", "2", "3"], removed: ["1"], failed: ["2"], alreadyGone: ["3"] }));
+	const shown = text(
+		orphans({ ids: ["1", "2", "3", "4"], removed: ["1"], failed: ["2"], alreadyGone: ["3"], blogPosts: ["4"] }),
+	);
 	assert.match(shown, /1 page\(s\) trashed because their note is gone/);
 	assert.match(shown, /Trashed: 1 /);
 	assert.match(shown, /Could not be trashed \(tried again next time\): 2 /);
 	assert.match(shown, /Already missing from Confluence, no longer tracked: 3 /);
+	assert.match(shown, /Blog posts, left in Confluence and no longer tracked: 4 /);
 	assert.doesNotMatch(shown, /Still in Confluence/);
 });
 
