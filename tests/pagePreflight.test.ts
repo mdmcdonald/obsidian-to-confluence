@@ -8,7 +8,6 @@ import { checkPages, createMissingPages, type PreflightContext, type RemotePage 
 const TOP = "TOP";
 
 const page = (path: string, title: string, children: FolderTreeNode[] = [], extra = {}): FolderTreeNode => ({
-	name: title,
 	children,
 	file: {
 		absoluteFilePath: path,

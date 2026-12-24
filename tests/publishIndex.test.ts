@@ -93,6 +93,15 @@ test("the root landing note is an ordinary page until it may be written into the
 	assert.deepEqual(problems(on), ["landing-conflict: r/index.md"]);
 });
 
+test("a missing root landing note is only reported when there are notes and the setting asks for one", () => {
+	const notes = { "r/A/x.md": {}, "r/b.md": {} };
+	assert.deepEqual(problems(indexOf(notes)), []);
+	assert.deepEqual(problems(indexOf({}, { publishRootLanding: true })), []);
+	const [problem] = indexOf(notes, { publishRootLanding: true, folderToPublish: "r" }).diagnostics;
+	assert.equal(problem.subject, 'there is no README or index note in "r"');
+	assert.deepEqual(problems(indexOf({ ...notes, "r/index.md": {} }, { publishRootLanding: true })), []);
+});
+
 test("a folder's page is only found for a folder inside the publish set", () => {
 	const index = indexOf({ "Docs/A/B/x.md": {}, "Docs/A/y.md": {} });
 	assert.equal(index.titleOfFolder("Docs/A/B"), "B");
@@ -121,6 +130,7 @@ test("notes are found by file name in any case, and by their id", () => {
 	assert.deepEqual(index.pathsWithId("kb:Radar"), ["r/b/Radar.md"]);
 	assert.deepEqual(index.pathsWithId("42"), ["r/A/index.md"]);
 	assert.equal(index.pathsWithId("twice").length, 3);
+	assert.deepEqual(index.pathsWithId(""), [], "notes without an id");
 	assert.deepEqual(index.pathsWithId("kb:Gone"), []);
 });
 
@@ -145,12 +155,12 @@ test("the pages above a note are identified so that a new parent shows up", () =
 
 test("a folder that lost its landing note is recognised", () => {
 	const index = indexOf({ "r/A/x.md": {}, "r/B/index.md": {}, "r/top.md": {} });
-	assert.equal(index.titleOfFolderWithoutLanding("r/A/README.md"), "A");
-	assert.equal(index.titleOfFolderWithoutLanding("r/A/a.md"), "A", "named like its folder");
-	assert.equal(index.titleOfFolderWithoutLanding("r/A/other.md"), undefined);
-	assert.equal(index.titleOfFolderWithoutLanding("r/B/README.md"), undefined, "it still has one");
-	assert.equal(index.titleOfFolderWithoutLanding("r/Gone/README.md"), undefined);
-	assert.equal(index.titleOfFolderWithoutLanding("other/A/README.md"), undefined, "the landing note of another folder");
+	assert.equal(index.folderPageAfter("r/A/README.md"), "__folder__/A");
+	assert.equal(index.folderPageAfter("r/A/a.md"), "__folder__/A", "named like its folder");
+	assert.equal(index.folderPageAfter("r/A/other.md"), undefined);
+	assert.equal(index.folderPageAfter("r/B/README.md"), undefined, "it still has one");
+	assert.equal(index.folderPageAfter("r/Gone/README.md"), undefined);
+	assert.equal(index.folderPageAfter("other/A/README.md"), undefined, "the landing note of another folder");
 });
 
 test("folders that share a title get their parent's title in front, all of them", () => {

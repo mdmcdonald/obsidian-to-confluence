@@ -6,7 +6,7 @@
  * they belong in one list, in the settings or in a file of the vault.
  */
 
-import { isPathInFolder, relativeTo } from "./paths";
+import { foldersAbove, isPathInFolder, relativeTo } from "./paths";
 import { stripQuotes } from "./text";
 
 /** A compiled predicate: true when the (publish-folder-relative) path is excluded. */
@@ -78,14 +78,6 @@ function globToRegExpSource(glob: string): string {
 	return `^${out}$`;
 }
 
-/** Every ancestor directory of a path, deepest last ("a/b/c.md" → ["a", "a/b"]). */
-function ancestorPaths(relativePath: string): string[] {
-	const parts = relativePath.split("/").filter((s) => s.length > 0);
-	const out: string[] = [];
-	for (let i = 1; i < parts.length; i++) out.push(parts.slice(0, i).join("/"));
-	return out;
-}
-
 /**
  * Compile a pattern list into a single predicate. Patterns are applied in
  * order and the LAST match wins, so a `!` negation after a broad exclusion
@@ -114,7 +106,7 @@ export function compileExcludes(patterns: readonly string[]): { excludes: Exclud
 	}
 
 	const excludes = (relativePath: string): boolean => {
-		const candidates = [relativePath, ...ancestorPaths(relativePath)];
+		const candidates = [relativePath, ...foldersAbove(relativePath)];
 		let excluded = false;
 		for (const { regex, negated } of compiled) {
 			if (candidates.some((c) => regex.test(c))) excluded = !negated;

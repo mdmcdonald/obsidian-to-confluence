@@ -27,7 +27,7 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 - `src/markdownBlocks.ts`: the block structure of a note, read with the same parser as the library. `src/maskedMarkdown.ts` takes the code out of a note, so that no pass changes it.
 - `src/ConfluenceSettingTab.ts` and `src/CompletedModal.tsx`: the user interface.
 - `src/MermaidPngRenderer.ts` draws Mermaid diagrams on a canvas, with the Mermaid that comes with Obsidian, and `src/mermaidSvg.ts` prepares their SVG for that.
-- `src/diagnostics.ts` has every kind of problem that is reported to the author. `src/paths.ts`, `src/text.ts` and `src/plainText.ts` are small helpers.
+- `src/diagnostics.ts` has every kind of problem that is reported to the author. `src/paths.ts`, `src/text.ts`, `src/plainText.ts` and `src/collections.ts` are small helpers.
 - Modules without an `obsidian` import, such as `titleResolution.ts`, `publishFilter.ts` and `dryRun.ts`, hold the logic that `tests/` covers.
 
 ## Conventions

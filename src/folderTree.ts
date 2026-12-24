@@ -6,7 +6,7 @@
  * folders would go missing. The library also titles a folder page by its bare name,
  * which many folders share. This tree has:
  *
- *   - the common path of the whole publish set as its root, in every batch;
+ *   - the deepest folder that holds the whole publish set as its root, in every batch;
  *   - a unique title for every folder page, taken from its landing note or its own
  *     name, and preceded by the parent folder's only when it has to be;
  *   - a README, an index note or a note named like its folder as the folder's page.
@@ -15,7 +15,9 @@
  */
 
 import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
+import { groupBy } from "./collections";
 import { baseName, commonFolderOf, noteName, parentOf, relativeTo, splitPath } from "./paths";
+import type { PublishIndex } from "./publishIndex";
 import { hasContent } from "./rootLanding";
 import { shortHash } from "./text";
 import { MAX_TITLE_LENGTH, titleKey, withTitleSuffix } from "./titleResolution";
@@ -27,40 +29,30 @@ export const BLANK_PAGE_TEXT = "Page not published yet";
 
 /** A page to publish, with the pages below it. */
 export interface FolderTreeNode {
-	name: string;
 	file: LocalAdfFile;
 	children: FolderTreeNode[];
 }
 
 // --- Structure derivation ---------------------------------------------------
 
-export interface FolderInfo {
-	relPath: string; // folder path relative to the common root, e.g. "radar/architecture"
-	segments: string[]; // its path segments
-	parentRel: string; // parent folder's relPath ("" = a top-level folder)
-}
-
 /** A folder with more than one file that could be its landing page. */
 export interface LandingConflict {
+	/** Relative to the root, and "" for the root itself. */
 	folderRelPath: string;
 	/** Every candidate, in priority order; the first one is the one used. */
 	candidates: string[];
 }
 
+/** The folders of the publish set, by their vault paths. */
 export interface DerivedStructure {
-	commonPath: string;
-	/** All intermediate folders (relative to commonPath), parent-before-child. */
-	folders: FolderInfo[];
-	/** folderRelPath → the vault path of its README/index/eponymous landing file. */
-	indexFileByFolder: Map<string, string>;
+	/** The deepest folder that holds every note. The configured parent page stands for it. */
+	root: string;
+	/** Every folder below the root, parents first. */
+	folders: string[];
+	/** Folder → its README, index or eponymous note. That of the root only counts with `publishRootLanding` (F7). */
+	landings: Map<string, string>;
 	/** Folders where several files qualified as the landing page (F6 reports these). */
 	landingConflicts: LandingConflict[];
-	/**
-	 * The landing file of the publish ROOT, when one exists. Only promoted onto
-	 * the configured parent page when `publishRootLanding` is on (F7); it is
-	 * never a folder page, because the root has no folder page of its own.
-	 */
-	rootLandingFile?: string;
 }
 
 /**
@@ -68,11 +60,7 @@ export interface DerivedStructure {
  * vault order") so a folder's page never changes identity between runs.
  */
 function landingRank(fileName: string, folderName: string): number {
-	const stem = noteName(fileName).toLowerCase();
-	if (stem === "index") return 0;
-	if (stem === "readme") return 1;
-	if (stem === folderName.toLowerCase()) return 2;
-	return -1;
+	return ["index", "readme", folderName.toLowerCase()].indexOf(noteName(fileName).toLowerCase());
 }
 
 /** Whether a note with this name can be the landing page of this folder. */
@@ -85,71 +73,23 @@ export function isLandingFileName(fileName: string, folderName: string): boolean
  * publishable file paths. Computed once over everything so the result is stable
  * regardless of which subset a batch publishes.
  */
-export function deriveStructure(allFilePaths: string[]): DerivedStructure {
-	const commonPath = commonFolderOf(allFilePaths);
-	const folders = new Map<string, FolderInfo>();
-	const filesInFolder = new Map<string, string[]>();
-
-	const ensureFolder = (relPath: string) => {
-		if (relPath === "" || folders.has(relPath)) return;
-		const segments = splitPath(relPath);
-		const parentRel = parentOf(relPath);
-		ensureFolder(parentRel);
-		folders.set(relPath, { relPath, segments, parentRel });
-	};
-
-	for (const fp of allFilePaths) {
-		const folderRelPath = parentOf(relativeTo(commonPath, fp));
-		ensureFolder(folderRelPath);
-		const arr = filesInFolder.get(folderRelPath) ?? [];
-		arr.push(fp);
-		filesInFolder.set(folderRelPath, arr);
-	}
-
-	// Identify each folder's landing file by a FIXED priority: index.md, then
-	// README.md, then a file named like the folder. A folder with more than one
-	// candidate is a diagnostic (the author should pick one) but still resolves
-	// deterministically.
-	const indexFileByFolder = new Map<string, string>();
+export function deriveStructure(allFilePaths: readonly string[]): DerivedStructure {
+	const root = commonFolderOf(allFilePaths);
+	const folders = new Set<string>();
+	const landings = new Map<string, string>();
 	const landingConflicts: LandingConflict[] = [];
-	let rootLandingFile: string | undefined;
-
-	const pickLanding = (folderRelPath: string, files: string[], folderName: string) => {
-		const ranked = files
-			.map((fp) => ({ fp, rank: landingRank(baseName(fp), folderName) }))
-			.filter((c) => c.rank >= 0)
-			.sort((a, b) => a.rank - b.rank || a.fp.localeCompare(b.fp));
-		if (ranked.length === 0) return undefined;
-		if (ranked.length > 1) {
-			landingConflicts.push({ folderRelPath, candidates: ranked.map((c) => c.fp) });
-		}
-		return ranked[0].fp;
-	};
-
-	for (const [folderRelPath, files] of filesInFolder) {
-		if (folderRelPath === "") {
-			// The root has no folder page. A landing file here is only usable when
-			// `publishRootLanding` promotes it onto the configured parent page (F7);
-			// the root folder name is the deepest segment of the common path.
-			rootLandingFile = pickLanding("", files, baseName(commonPath));
-			continue;
-		}
-		const landing = pickLanding(folderRelPath, files, baseName(folderRelPath));
-		if (landing) indexFileByFolder.set(folderRelPath, landing);
+	for (const [folder, files] of groupBy(allFilePaths, parentOf)) {
+		for (let above = folder; above !== root; above = parentOf(above)) folders.add(above);
+		const rank = (path: string) => landingRank(baseName(path), baseName(folder));
+		const candidates = files.filter((path) => rank(path) >= 0).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+		if (candidates.length > 0) landings.set(folder, candidates[0]);
+		// The author should pick one, but the result does not depend on it.
+		if (candidates.length > 1) landingConflicts.push({ folderRelPath: relativeTo(root, folder), candidates });
 	}
-
-	// Order folders parent-before-child for deterministic title assignment.
-	const ordered = [...folders.values()].sort(
-		(a, b) => a.segments.length - b.segments.length || a.relPath.localeCompare(b.relPath),
-	);
-
-	return {
-		commonPath,
-		folders: ordered,
-		indexFileByFolder,
-		landingConflicts,
-		...(rootLandingFile ? { rootLandingFile } : {}),
-	};
+	// Folder titles are given in this order.
+	const depth = (folder: string) => splitPath(folder).length;
+	const parentsFirst = [...folders].sort((a, b) => depth(a) - depth(b) || a.localeCompare(b));
+	return { root, folders: parentsFirst, landings, landingConflicts };
 }
 
 // --- Folder title assignment (parent-qualified, collision-safe) -------------
@@ -157,14 +97,11 @@ export function deriveStructure(allFilePaths: string[]): DerivedStructure {
 /** Where a folder's final title came from — surfaced in the dry-run report. */
 export type FolderTitleOrigin = "landing" | "segment" | "qualified" | "hash";
 
-export interface FolderTitleOptions {
-	/** The title that a folder's landing note gives it. Undefined keeps the folder's own name. */
-	preferredTitle?: (folderRelPath: string) => string | undefined;
-}
-
-export interface FolderTitleResult {
-	titles: Map<string, string>;
-	origins: Map<string, FolderTitleOrigin>;
+export interface FolderTitle {
+	/** Relative to the root of the publish set. */
+	relPath: string;
+	title: string;
+	origin: FolderTitleOrigin;
 }
 
 /**
@@ -183,92 +120,43 @@ export interface FolderTitleResult {
  *
  * The qualifier is the ancestor's preferred title, not its final one, so a
  * parent that was itself qualified does not drag that into every descendant.
+ *
+ * @param takenTitles the titles of the pages that are not a folder's.
+ * @param landingTitle the title that the landing note of a folder gives it, if any.
  */
 export function computeFolderTitles(
-	folders: FolderInfo[],
+	{ root, folders }: Pick<DerivedStructure, "root" | "folders">,
 	takenTitles: Iterable<string>,
-	opts: FolderTitleOptions = {},
-): FolderTitleResult {
-	const fileTitles = new Set([...takenTitles].map(titleKey));
+	landingTitle: (folder: string) => string | undefined,
+): Map<string, FolderTitle> {
+	const preferred = (folder: string) => landingTitle(folder) || baseName(folder);
+	const namesakes = groupBy(folders, (folder) => titleKey(preferred(folder)));
+	const taken = new Set([...takenTitles].map(titleKey));
+	const isFree = (title: string) => !taken.has(titleKey(title));
 
-	// Resolve each folder's preferred title first, so collisions are counted on
-	// the titles we actually intend to publish, not on raw path segments.
-	const preferred = new Map<string, string>();
-	const origins = new Map<string, FolderTitleOrigin>();
-	for (const f of folders) {
-		const title = opts.preferredTitle?.(f.relPath);
-		preferred.set(f.relPath, title || baseName(f.relPath));
-		origins.set(f.relPath, title ? "landing" : "segment");
-	}
-
-	const baseCount = new Map<string, number>();
-	for (const f of folders) {
-		const b = titleKey(preferred.get(f.relPath) as string);
-		baseCount.set(b, (baseCount.get(b) ?? 0) + 1);
-	}
-
-	const taken = new Set<string>(fileTitles);
-	const result = new Map<string, string>();
-
-	for (const f of folders) {
-		const base = preferred.get(f.relPath) as string;
-		const mustQualify = (baseCount.get(titleKey(base)) ?? 0) > 1 || fileTitles.has(titleKey(base));
-		let chosen: string | undefined;
-		let origin: FolderTitleOrigin = origins.get(f.relPath) ?? "segment";
-
-		if (!mustQualify && !taken.has(titleKey(base))) {
-			chosen = base;
-		} else {
-			// Walk up the ancestry, prefixing each ancestor's PREFERRED title, so
-			// the qualifier a reader sees names the page they'd click through.
-			const ancestors: string[] = [];
-			for (let rel = f.parentRel; rel; rel = parentOf(rel)) ancestors.push(preferred.get(rel) ?? baseName(rel));
-			for (let depth = 1; depth <= ancestors.length; depth++) {
-				const candidate = [...ancestors.slice(0, depth).reverse(), base].join(" / ");
-				if (!taken.has(titleKey(candidate)) && candidate.length <= MAX_TITLE_LENGTH) {
-					chosen = candidate;
-					origin = "qualified";
-					break;
-				}
-			}
+	const choose = (folder: string, relPath: string): Omit<FolderTitle, "relPath"> => {
+		const own = preferred(folder);
+		if (namesakes.get(titleKey(own))?.length === 1 && isFree(own)) {
+			return { title: own, origin: landingTitle(folder) ? "landing" : "segment" };
 		}
-
-		if (chosen === undefined) {
-			let suffix = ` (${shortHash(f.relPath)})`;
-			while (taken.has(titleKey(withTitleSuffix(base, suffix)))) suffix += "_";
-			chosen = withTitleSuffix(base, suffix);
-			origin = "hash";
+		let title = own;
+		for (let above = parentOf(folder); above !== root; above = parentOf(above)) {
+			title = `${preferred(above)} / ${title}`;
+			if (isFree(title) && title.length <= MAX_TITLE_LENGTH) return { title, origin: "qualified" };
 		}
+		let suffix = ` (${shortHash(relPath)})`;
+		while (!isFree(withTitleSuffix(own, suffix))) suffix += "_";
+		return { title: withTitleSuffix(own, suffix), origin: "hash" };
+	};
 
-		taken.add(titleKey(chosen));
-		result.set(f.relPath, chosen);
-		origins.set(f.relPath, origin);
+	const titles = new Map<string, FolderTitle>();
+	for (const folder of folders) {
+		const relPath = relativeTo(root, folder);
+		const { title, origin } = choose(folder, relPath);
+		taken.add(titleKey(title));
+		titles.set(folder, { relPath, title, origin });
 	}
-	return { titles: result, origins };
-}
-
-/**
- * The file-page titles a folder title must not collide with.
- *
- * A landing file is not a page of its own — it IS its folder's page — so its
- * title must not count as "taken by a file" when its folder asks for that very
- * title. Without this, every folder titled from its landing collides with
- * itself and is qualified or hashed ("Radar / Radar Architecture",
- * "All Topics (e79397)"). The promoted root landing is excluded for the
- * same reason: it becomes the parent page, not a sibling.
- */
-export function titlesExcludingLandings(
-	titlesByPath: ReadonlyMap<string, string>,
-	structure: Pick<DerivedStructure, "indexFileByFolder">,
-	alsoExclude: Iterable<string> = [],
-): string[] {
-	const landings = new Set<string>(structure.indexFileByFolder.values());
-	for (const path of alsoExclude) landings.add(path);
-	const out: string[] = [];
-	for (const [path, title] of titlesByPath) {
-		if (!landings.has(path)) out.push(title);
-	}
-	return out;
+	return titles;
 }
 
 // --- Tree assembly ----------------------------------------------------------
@@ -277,43 +165,30 @@ export interface BuildTreeContext {
 	/** The text of a folder page without a landing note. */
 	folderFileAdf: PageText;
 	/** That of the whole publish set. */
-	structure: Pick<DerivedStructure, "commonPath" | "indexFileByFolder">;
-	/** Folder path (relative to the common path) → unique title. */
-	folderTitle: ReadonlyMap<string, string>;
-	/** The landing note that is written into the configured parent page (F7), if any. */
-	rootLanding?: string;
+	index: Pick<PublishIndex, "root" | "isLanding" | "titleOfFolder">;
 }
 
 /**
  * The page tree of a batch of notes. The root stands for the configured parent page.
  * Every other folder is a page, whose text is that of its landing note.
  */
-export function buildTree(notes: readonly LocalAdfFile[], context: BuildTreeContext): FolderTreeNode {
-	const { folderFileAdf, folderTitle, rootLanding, structure } = context;
+export function buildTree(notes: readonly LocalAdfFile[], { folderFileAdf, index }: BuildTreeContext): FolderTreeNode {
 	const folders = new Map<string, FolderTreeNode>();
-	const folder = (relPath: string): FolderTreeNode => {
-		const known = folders.get(relPath);
+	const folder = (path: string): FolderTreeNode => {
+		const known = folders.get(path);
 		if (known) return known;
-		const name = baseName(relPath);
-		const node: FolderTreeNode = {
-			name,
-			file: makeFolderFile(folderTitle.get(relPath) ?? name, folderFileAdf),
-			children: [],
-		};
-		folders.set(relPath, node);
-		if (relPath !== "") folder(parentOf(relPath)).children.push(node);
+		const node = { file: makeFolderFile(index.titleOfFolder(path) ?? "", folderFileAdf), children: [] };
+		folders.set(path, node);
+		if (path !== index.root) folder(parentOf(path)).children.push(node);
 		return node;
 	};
-	const folderOf = (path: string) => parentOf(relativeTo(structure.commonPath, path));
-	const isLanding = ({ absoluteFilePath: path }: LocalAdfFile) =>
-		path === rootLanding || path === structure.indexFileByFolder.get(folderOf(path));
+	const isLanding = ({ absoluteFilePath }: LocalAdfFile) => index.isLanding(absoluteFilePath);
 
-	const root = folder("");
+	const root = folder(index.root);
 	for (const file of notes.filter((note) => !isLanding(note))) {
-		const { absoluteFilePath: path } = file;
-		folder(folderOf(path)).children.push({ name: baseName(path), file, children: [] });
+		folder(parentOf(file.absoluteFilePath)).children.push({ file, children: [] });
 	}
-	for (const file of notes.filter(isLanding)) folder(folderOf(file.absoluteFilePath)).file = file;
+	for (const file of notes.filter(isLanding)) folder(parentOf(file.absoluteFilePath)).file = file;
 	return root;
 }
 

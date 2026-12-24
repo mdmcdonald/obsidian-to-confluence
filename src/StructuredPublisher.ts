@@ -25,14 +25,7 @@ import { Api, type Models } from "confluence.js";
 import SparkMD5 from "spark-md5";
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import type { AttachmentRequest } from "./attachments";
-import {
-	BLANK_PAGE_TEXT,
-	folderPagePath,
-	isFolderPagePath,
-	isFolderPageText,
-	readablePath,
-	type FolderTreeNode,
-} from "./folderTree";
+import { BLANK_PAGE_TEXT, isFolderPagePath, isFolderPageText, readablePath, type FolderTreeNode } from "./folderTree";
 import { makeDiagnostic } from "./diagnostics";
 import type { DataCenterClient } from "./DataCenterClient";
 import { isPageNotFound } from "./httpError";
@@ -161,8 +154,8 @@ export class StructuredPublisher {
 		const { index } = notes;
 		this.heldBackLandings = new Map(
 			[...target.owners].flatMap(([pageId, path]) => {
-				const title = index.titleOf(path) === undefined ? index.titleOfFolderWithoutLanding(path) : undefined;
-				return title === undefined ? [] : [[folderPagePath(title), pageId] as const];
+				const folderPage = index.folderPageAfter(path);
+				return folderPage === undefined ? [] : [[folderPage, pageId] as const];
 			}),
 		);
 	}

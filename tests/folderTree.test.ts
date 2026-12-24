@@ -1,15 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import {
-	deriveStructure,
-	computeFolderTitles,
-	buildTree,
-	isFolderPagePath,
-	titlesExcludingLandings,
-	type BuildTreeContext,
-	type FolderTreeNode,
-} from "../src/folderTree";
+import { deriveStructure, buildTree, isFolderPagePath, type FolderTreeNode } from "../src/folderTree";
+import { PublishIndex } from "../src/publishIndex";
+import { DEFAULT_SETTINGS } from "../src/settings";
 import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
 
 // ---------------------------------------------------------------------------
@@ -18,12 +12,12 @@ import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
 
 test("deriveStructure finds folders and their landing notes", () => {
 	const s = deriveStructure(["root/A/readme.md", "root/A/x.md", "root/B/sub/y.md", "root/top.md"]);
-	assert.equal(s.commonPath, "root");
-	assert.deepEqual(s.folders.map((f) => f.relPath).sort(), ["A", "B", "B/sub"]);
+	assert.equal(s.root, "root");
+	assert.deepEqual(s.folders, ["root/A", "root/B", "root/B/sub"], "parents first");
 	// README in A is its landing file
-	assert.equal(s.indexFileByFolder.get("A"), "root/A/readme.md");
+	assert.equal(s.landings.get("root/A"), "root/A/readme.md");
 	// B/sub has no readme/index/eponymous → no landing
-	assert.equal(s.indexFileByFolder.has("B/sub"), false);
+	assert.equal(s.landings.has("root/B/sub"), false);
 });
 
 // ---------------------------------------------------------------------------
@@ -39,25 +33,18 @@ const page = (path: string, contents: LocalAdfFile["contents"] = BLANK) =>
 	({ absoluteFilePath: path, pageTitle: titleOf(path), contents }) as LocalAdfFile;
 
 /** The tree of a batch, as an outline of titles. A folder page without a note is in brackets. */
-function outline(all: string[], batch = all, context: Partial<BuildTreeContext> = {}): string[] {
-	const lines = (node: FolderTreeNode, indent: string): string[] => {
-		const { absoluteFilePath: path, pageTitle } = node.file;
-		const line = isFolderPagePath(path) ? `[${pageTitle}]` : pageTitle;
-		return [indent + line, ...node.children.flatMap((child) => lines(child, `${indent}  `))];
+function outline(all: string[], batch = all, parentPageTitle?: string): string[] {
+	const lines = ({ file, children }: FolderTreeNode, indent: string): string[] => {
+		const line = isFolderPagePath(file.absoluteFilePath) ? `[${file.pageTitle}]` : file.pageTitle;
+		return [indent + line, ...children.flatMap((child) => lines(child, `${indent}  `))];
 	};
 	const pages = batch.map((path) => page(path));
-	return lines(treeOf(all, pages, context), "");
+	return lines(buildTree(pages, { index: indexOf(all, parentPageTitle), folderFileAdf: BLANK }), "");
 }
 
-function treeOf(all: string[], batch: LocalAdfFile[], context: Partial<BuildTreeContext> = {}): FolderTreeNode {
-	const structure = deriveStructure(all);
-	const titles = new Map(all.map((path) => [path, titleOf(path)]));
-	return buildTree(batch, {
-		structure,
-		folderTitle: computeFolderTitles(structure.folders, titlesExcludingLandings(titles, structure)).titles,
-		folderFileAdf: BLANK,
-		...context,
-	});
+function indexOf(all: string[], parentPageTitle?: string): PublishIndex {
+	const notes = all.map((path) => ({ path, frontmatter: undefined, body: "" }));
+	return new PublishIndex(notes, DEFAULT_SETTINGS, parentPageTitle);
 }
 
 test("a batch of one note has every folder above it, with the titles of the whole set", () => {
@@ -86,9 +73,9 @@ test("the page of a folder shows its landing note, or else what the library puts
 		({ ...BLANK, content: [{ type: "paragraph", content: [{ type: "text", text }] }] }) as LocalAdfFile["contents"];
 	const paths = ["r/Bare/x.md", "r/Guide/index.md", "r/other.md"];
 	const pages = paths.map((path) => page(path, own("note")));
-	const tree = treeOf(paths, pages, { folderFileAdf: own("page tree") });
-	const contentsOf = (name: string) => tree.children.find((child) => child.name === name)?.file.contents;
-	assert.deepEqual([contentsOf("Bare"), contentsOf("Guide")], [own("page tree"), own("note")]);
+	const { children } = buildTree(pages, { index: indexOf(paths), folderFileAdf: own("page tree") });
+	const contentsOf = (title: string) => children.find(({ file }) => file.pageTitle === title)?.file.contents;
+	assert.deepEqual([contentsOf("Bare"), contentsOf("index")], [own("page tree"), own("note")]);
 });
 
 test("a publish set of one note has no folders", () => {
@@ -102,22 +89,22 @@ test("a publish set of one note has no folders", () => {
 test("landing selection is index.md, then README.md, then the eponymous file", () => {
 	// All three candidates present, in the wrong order: index wins.
 	const all = deriveStructure(["r/Guide/Guide.md", "r/Guide/README.md", "r/Guide/index.md", "r/other.md"]);
-	assert.equal(all.indexFileByFolder.get("Guide"), "r/Guide/index.md");
+	assert.equal(all.landings.get("r/Guide"), "r/Guide/index.md");
 
 	// README beats the eponymous file.
 	const readme = deriveStructure(["r/Guide/Guide.md", "r/Guide/README.md", "r/other.md"]);
-	assert.equal(readme.indexFileByFolder.get("Guide"), "r/Guide/README.md");
+	assert.equal(readme.landings.get("r/Guide"), "r/Guide/README.md");
 
 	// The eponymous file is the last resort.
 	const epon = deriveStructure(["r/Guide/Guide.md", "r/Guide/topic.md", "r/other.md"]);
-	assert.equal(epon.indexFileByFolder.get("Guide"), "r/Guide/Guide.md");
+	assert.equal(epon.landings.get("r/Guide"), "r/Guide/Guide.md");
 });
 
 test("landing selection is case-insensitive", () => {
 	const s = deriveStructure(["r/Guide/INDEX.md", "r/Guide/topic.md", "r/other.md"]);
-	assert.equal(s.indexFileByFolder.get("Guide"), "r/Guide/INDEX.md");
+	assert.equal(s.landings.get("r/Guide"), "r/Guide/INDEX.md");
 	const s2 = deriveStructure(["r/Guide/ReadMe.md", "r/Guide/topic.md", "r/other.md"]);
-	assert.equal(s2.indexFileByFolder.get("Guide"), "r/Guide/ReadMe.md");
+	assert.equal(s2.landings.get("r/Guide"), "r/Guide/ReadMe.md");
 });
 
 test("a folder with several landing candidates is reported as a conflict", () => {
@@ -128,7 +115,7 @@ test("a folder with several landing candidates is reported as a conflict", () =>
 	// Candidates are listed in priority order, so the report can mark the winner.
 	assert.deepEqual(conflict.candidates, ["r/Guide/index.md", "r/Guide/README.md"]);
 	// It still resolves deterministically rather than failing.
-	assert.equal(s.indexFileByFolder.get("Guide"), "r/Guide/index.md");
+	assert.equal(s.landings.get("r/Guide"), "r/Guide/index.md");
 });
 
 test("a folder with exactly one candidate raises no conflict", () => {
@@ -140,16 +127,14 @@ test("a folder with exactly one candidate raises no conflict", () => {
 // F7 — root landing promoted into the parent page
 // ---------------------------------------------------------------------------
 
-test("deriveStructure identifies the root landing file but never makes it a folder", () => {
+test("the root can have a landing note, but is not a folder with a page", () => {
 	const s = deriveStructure(["r/index.md", "r/a/x.md", "r/b/y.md"]);
-	assert.equal(s.rootLandingFile, "r/index.md");
-	// The root is not a folder page: only a and b are.
-	assert.deepEqual(s.folders.map((f) => f.relPath).sort(), ["a", "b"]);
-	assert.equal(s.indexFileByFolder.has(""), false);
+	assert.equal(s.landings.get("r"), "r/index.md");
+	assert.deepEqual(s.folders, ["r/a", "r/b"]);
 });
 
 test("the root landing note is an ordinary page, unless it goes into the parent page", () => {
 	const all = ["r/index.md", "r/a/x.md"];
 	assert.deepEqual(outline(all), ["[]", "  index", "  [a]", "    x"]);
-	assert.deepEqual(outline(all, all, { rootLanding: "r/index.md" }), ["index", "  [a]", "    x"]);
+	assert.deepEqual(outline(all, all, "Home"), ["index", "  [a]", "    x"]);
 });

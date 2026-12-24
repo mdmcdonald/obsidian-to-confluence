@@ -14,7 +14,7 @@ import { isImage, type ReportLink } from "../linkSyntax";
 import { MetadataPanels } from "../metadataPanel";
 import { preprocessMarkdown } from "../obsidianPreprocess";
 import { completePage } from "../parsedPage";
-import { baseName, commonFolderOf, isPathInFolder, parentOf } from "../paths";
+import { baseName, isPathInFolder, parentOf } from "../paths";
 import {
 	compileExcludes,
 	excludeFileFormat,
@@ -329,9 +329,6 @@ export default class ObsidianAdaptor implements NoteLoader {
 		const paths = notes.map(({ path }) => path);
 		this.index = new PublishIndex(notes, this.settings, parentPageTitle);
 		this.runDiagnostics.push(...this.index.diagnostics);
-		if (this.settings.publishRootLanding && paths.length > 0 && !this.index.structure.rootLandingFile) {
-			this.recordDiagnostic(makeDiagnostic("root-landing-refused", "(publish root)", this.whyNoRootLanding(paths)));
-		}
 		this.panels = new MetadataPanels(this.index, parsePropertyLines(this.settings.panelProperties));
 		for (const { path, frontmatter } of notes) this.panels.addNote(path, frontmatter, this.linksOn(path));
 		return paths;
@@ -339,13 +336,6 @@ export default class ObsidianAdaptor implements NoteLoader {
 
 	private linksOn(path: string): LinkResolver {
 		return new LinkResolver(path, this.index, this.vaultLinks, this.settings);
-	}
-
-	private whyNoRootLanding(paths: string[]): string {
-		const root = commonFolderOf(paths);
-		const reason = `there is no README or index note in ${root ? `"${root}"` : "the vault's top folder"}`;
-		if (root === this.settings.folderToPublish) return reason;
-		return `${reason}, which is the folder that all published notes share`;
 	}
 
 	/** What the exclusion rules held back or were overruled on, for the dry run. */
@@ -415,12 +405,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 			if (!inBatch.has(path) && this.exists(path)) await load(path);
 			if (notConverted.has(path)) files.set(path, this.convert(this.withoutContent(path)));
 		}
-		const tree = buildTree([...files.values()], {
-			folderFileAdf: folderFile,
-			structure: this.index.structure,
-			rootLanding: this.index.rootLanding,
-			folderTitle: this.index.folderTitleMap(),
-		});
+		const tree = buildTree([...files.values()], { folderFileAdf: folderFile, index: this.index });
 		return { tree, inBatch, notConverted };
 	}
 
