@@ -55,7 +55,7 @@ test("renaming a link's target publishes the pages that link to it", async () =>
 test("a setting that changes the pages publishes all of them again", async () => {
 	const h = await startPlugin(VAULT);
 	await h.publish();
-	await h.configure({ childrenMacro: "all" });
+	await h.configure({ latexRendering: "fallback" });
 	assert.equal((await h.publish()).skipped, 0);
 	await h.configure({ batchSize: 7 });
 	assert.equal((await h.publish()).skipped, 4);

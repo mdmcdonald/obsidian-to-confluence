@@ -5,12 +5,9 @@ import {
 	deriveStructure,
 	computeFolderTitles,
 	buildTree,
-	childrenMacroNode,
 	isFolderPagePath,
-	wantsChildrenMacro,
 	titlesExcludingLandings,
 	type BuildTreeContext,
-	type ChildrenMacroMode,
 	type FolderTreeNode,
 } from "../src/folderTree";
 import type { MarkdownFile } from "@markdown-confluence/lib";
@@ -116,7 +113,6 @@ function treeOf(all: string[], batch: MarkdownFile[], context: Partial<BuildTree
 		structure,
 		folderTitle: computeFolderTitles(structure.folders, titlesExcludingLandings(titles, structure)).titles,
 		folderFileAdf: { ...BLANK },
-		childrenMacro: "off",
 		convertFile: ({ pageTitle, absoluteFilePath }) =>
 			({ pageTitle, absoluteFilePath, contents: { ...BLANK } }) as Partial<LocalAdfFile> as LocalAdfFile,
 		...context,
@@ -142,6 +138,21 @@ test("a landing note is the page of its folder, wherever it is in the batch", ()
 	const all = ["root/Guide/README.md", "root/other.md", "root/Guide/topic.md", "root/Empty/index.md"];
 	assert.deepEqual(outline(all), ["[]", "  other", "  README", "    topic", "  index"]);
 	assert.deepEqual(outline(all, ["root/Guide/topic.md"]), ["[]", "  [Guide]", "    topic"]);
+});
+
+test("the page of a folder shows its landing note, or else what the library puts there", () => {
+	const own = (text: string) => ({ ...BLANK, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+	const paths = ["r/Bare/x.md", "r/Guide/index.md", "r/other.md"];
+	const tree = treeOf(
+		paths,
+		paths.map((path) => note(path)),
+		{
+			folderFileAdf: own("page tree"),
+			convertFile: ({ absoluteFilePath }) => ({ absoluteFilePath, contents: own("note") }) as LocalAdfFile,
+		},
+	);
+	const contentsOf = (name: string) => tree.children.find((child) => child.name === name)?.file.contents;
+	assert.deepEqual([contentsOf("Bare"), contentsOf("Guide")], [own("page tree"), own("note")]);
 });
 
 test("a publish set of one note has no folders", () => {
@@ -278,66 +289,6 @@ test("the root landing note is an ordinary page, unless it goes into the parent 
 	const all = ["r/index.md", "r/a/x.md"];
 	assert.deepEqual(outline(all), ["[]", "  index", "  [a]", "    x"]);
 	assert.deepEqual(outline(all, all, { rootLanding: "r/index.md" }), ["index", "  [a]", "    x"]);
-});
-
-// ---------------------------------------------------------------------------
-// F11 — Children Display macro
-// ---------------------------------------------------------------------------
-
-test("wantsChildrenMacro implements each mode", () => {
-	// off: never.
-	assert.equal(wantsChildrenMacro("off", true, true), false);
-	assert.equal(wantsChildrenMacro("off", false, false), false);
-	// all: always.
-	assert.equal(wantsChildrenMacro("all", true, false), true);
-	assert.equal(wantsChildrenMacro("all", false, false), true);
-	// container-only: folders with no landing file.
-	assert.equal(wantsChildrenMacro("container-only", false, false), true);
-	assert.equal(wantsChildrenMacro("container-only", true, false), false);
-	// generated-landings: only a landing marked generated.
-	assert.equal(wantsChildrenMacro("generated-landings", true, true), true);
-	assert.equal(wantsChildrenMacro("generated-landings", true, false), false);
-	assert.equal(wantsChildrenMacro("generated-landings", false, true), false);
-});
-
-test("the children macro node is a depth-1, title-sorted inline extension", () => {
-	const node: any = childrenMacroNode();
-	const ext = node.content[0];
-	assert.equal(ext.type, "inlineExtension");
-	assert.equal(ext.attrs.extensionKey, "children");
-	assert.equal(ext.attrs.extensionType, "com.atlassian.confluence.macro.core");
-	assert.equal(ext.attrs.parameters.macroParams.depth.value, "1");
-	assert.equal(ext.attrs.parameters.macroParams.sort.value, "title");
-});
-
-/** What a folder page consists of. */
-function folderPage(name: string, childrenMacro: ChildrenMacroMode): string[] {
-	const batch = [note("r/Bare/x.md"), note("r/Guide/index.md"), note("r/Made/index.md", { generated: true })];
-	const all = [...batch.map((file) => file.absoluteFilePath), "r/other.md"];
-	const own = (text: string) => ({ ...BLANK, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
-	const tree = treeOf(all, batch, {
-		childrenMacro,
-		folderFileAdf: own("page tree"),
-		convertFile: ({ absoluteFilePath }) => ({ absoluteFilePath, contents: own("note") }) as LocalAdfFile,
-	});
-	const { content }: { content: any[] } = tree.children.find((child) => child.name === name)!.file.contents;
-	return content.map((block) => block.content[0].text ?? block.content[0].attrs.extensionKey);
-}
-
-test("the list of child pages replaces the page tree of a folder, and follows the text of a note", () => {
-	const cases: [ChildrenMacroMode, bare: string[], guide: string[], made: string[]][] = [
-		["off", ["page tree"], ["note"], ["note"]],
-		["container-only", ["children"], ["note"], ["note"]],
-		["generated-landings", ["page tree"], ["note"], ["note", "children"]],
-		["all", ["children"], ["note", "children"], ["note", "children"]],
-	];
-	for (const [mode, ...expected] of cases) {
-		assert.deepEqual(
-			["Bare", "Guide", "Made"].map((name) => folderPage(name, mode)),
-			expected,
-			mode,
-		);
-	}
 });
 
 // ---------------------------------------------------------------------------
