@@ -70,9 +70,9 @@ test("the rows follow the list, with its names or readable ones", () => {
 test("the default list shows what the panel has always shown", () => {
 	const { rows } = panelOf({
 		"r/a.md": {
-			subject: ["tax:signal-processing", "tax:risk--reward"],
+			subject: ["topic:signal-processing", "topic:risk--reward"],
 			status: "in_review",
-			id: "se:Radar-Overview",
+			id: "kb:Radar-Overview",
 			type: ["concept", "hub"],
 			"is-part-of": "Handbook",
 		},
@@ -101,7 +101,7 @@ test("only ids and terms are made readable", () => {
 		["état_général", "état général"],
 		["REQ-012", "REQ-012"],
 		["Read-Only Copy", "Read-Only Copy"],
-		["do-178c", "do-178c"],
+		["iso-9001", "iso-9001"],
 		["2026-12-24", "2026-12-24"],
 		["12:30", "12:30"],
 		["Radar: an overview", "Radar: an overview"],
@@ -124,19 +124,19 @@ test("a value of any property links by file name, then by id", () => {
 	const { rows, reports } = panelOf(
 		{
 			"r/a.md": {
-				uses: ["[[Antenna#Gain|the antenna]]", "Receiver", "se:Tx", "[[Antenna#^block]]", "[[data.csv]]"],
-				see: ["DO-178C", "C# guide", "se:Unknown"],
+				uses: ["[[Antenna#Gain|the antenna]]", "Receiver", "kb:Tx", "[[Antenna#^block]]", "[[data.csv]]"],
+				see: ["ISO-9001", "C# guide", "kb:Unknown"],
 			},
 			"r/Antenna.md": {},
 			"r/Receiver.md": {},
-			"r/transmitter.md": { id: "se:Tx" },
+			"r/transmitter.md": { id: "kb:Tx" },
 			"drafts/data.csv": {},
 		},
 		["uses", "see"],
 	);
 	assert.deepEqual(rows, [
 		"Uses: the antenna → Antenna#Gain; Receiver → Receiver; transmitter → transmitter; Antenna → Antenna; data.csv → file data.csv",
-		"See: DO-178C; C# guide; Unknown",
+		"See: ISO-9001; C# guide; Unknown",
 	]);
 	assert.deepEqual(reports, [], "a bare value need not be a note");
 });
@@ -187,10 +187,10 @@ test("a [[link]] that leads nowhere is reported and shown by its text", () => {
 
 test("a note lists the notes that name it, by file name or id", () => {
 	const notes = {
-		"r/a.md": { id: "se:A", parent: "a" },
+		"r/a.md": { id: "kb:A", parent: "a" },
 		"r/z.md": { parent: "[[a]]", uses: "a" },
-		"r/b.md": { parent: ["se:A", "a"] },
-		"r/c.md": { parent: "se:Other" },
+		"r/b.md": { parent: ["kb:A", "a"] },
+		"r/c.md": { parent: "kb:Other" },
 	};
 	const { rows, reports } = panelOf(notes, ["id: ID", "parent", "<parent: Parts", "<uses"]);
 	assert.deepEqual(rows, ["ID: A", "Parent: a", "Parts: b → b; z → z", "Linked from (Uses): z → z"]);
@@ -199,8 +199,8 @@ test("a note lists the notes that name it, by file name or id", () => {
 
 test("a folder page lists its parts by the folder's title", () => {
 	const { rows } = panelOf({
-		"r/radar/index.md": { id: "se:Radar" },
-		"r/radar/Antenna.md": { parent: "se:Radar" },
+		"r/radar/index.md": { id: "kb:Radar" },
+		"r/radar/Antenna.md": { parent: "kb:Radar" },
 		"r/x.md": {},
 	});
 	assert.deepEqual(rows, ["ID: Radar", "Decomposed into: Antenna → Antenna"]);

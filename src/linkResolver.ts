@@ -137,7 +137,7 @@ export class LinkResolver implements PageLinks {
 		return { kind: "attachment", filename: attachmentNameFor(path, this.attachmentNames) };
 	}
 
-	/** "/domain/radar/index.md": from the publish folder, else from the vault root (F4d). */
+	/** "/topics/radar/index.md": from the publish folder, else from the vault root (F4d). */
 	private absoluteLink(target: string): LinkDestination {
 		const path = `${splitPath(target).join("/").replace(NOTE_EXTENSION, "")}.md`;
 		const fromFolder = [...splitPath(this.settings.folderToPublish), path].join("/");

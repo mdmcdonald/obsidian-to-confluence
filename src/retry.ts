@@ -1,7 +1,7 @@
 /**
  * Bounded retry policy for Confluence API calls (F9).
  *
- * A 2,700-page publish runs for a long time and a single transient 503 or a
+ * A publish of thousands of pages runs for a long time and a single transient 503 or a
  * rate-limit response should not cost the whole run. This module holds the
  * pure decisions — is this retryable, how long do we wait — so they can be
  * unit-tested without a transport.

@@ -11,11 +11,11 @@ const PUBLISHED = [
 	"Docs/radar/index.md",
 	"Docs/radar/Overview.md",
 	"Docs/radar/Antenna.md",
-	"Docs/ew/index.md",
-	"Docs/ew/Overview.md",
+	"Docs/lidar/index.md",
+	"Docs/lidar/Overview.md",
 ];
 const HELD_BACK = ["Docs/_drafts/index.md", "Docs/_drafts/Antenna.md", "Docs/_drafts/Overview.md"];
-const OTHER = ["Docs/radar/run.py", "Docs/ew/run.py", "Docs/radar/photo.png", "Elsewhere/note.md"];
+const OTHER = ["Docs/radar/run.py", "Docs/lidar/run.py", "Docs/radar/photo.png", "Elsewhere/note.md"];
 
 /** Links written in Docs/radar/Antenna.md. Obsidian opens the first file whose path ends in the target. */
 function linksWith(settings: Partial<ObsidianPluginSettings> = {}, parentTitle?: string, published = PUBLISHED) {
@@ -53,14 +53,14 @@ function shown(destination: LinkDestination): string {
 test("a relative path means that file, and is never ambiguous", () => {
 	const { links } = linksWith();
 	assert.equal(shown(links.relativeLink("Overview.md")), "page Overview (#)");
-	assert.deepEqual(links.relativeLink("../ew/Overview.md"), {
+	assert.deepEqual(links.relativeLink("../lidar/Overview.md"), {
 		kind: "page",
-		title: linksWith().index.titleOf("Docs/ew/Overview.md"),
+		title: linksWith().index.titleOf("Docs/lidar/Overview.md"),
 		headings: undefined,
 		problem: undefined,
 	});
-	assert.equal(shown(links.relativeLink("../ew/index.md")), "page ew");
-	assert.equal(shown(links.relativeLink("../ew/index")), "page ew", "Obsidian lets the extension go");
+	assert.equal(shown(links.relativeLink("../lidar/index.md")), "page lidar");
+	assert.equal(shown(links.relativeLink("../lidar/index")), "page lidar", "Obsidian lets the extension go");
 	assert.equal(shown(links.relativeLink("../index.md")), "page index");
 });
 
@@ -101,9 +101,9 @@ test("a name that several published notes share is only followed where Obsidian 
 	// Obsidian opens the draft, so nothing says which of the two is meant.
 	assert.deepEqual(links.wikilink("Overview"), {
 		kind: "text",
-		problem: { kind: "ambiguous-stem-unresolved", detail: "Docs/ew/Overview.md, Docs/radar/Overview.md" },
+		problem: { kind: "ambiguous-stem-unresolved", detail: "Docs/lidar/Overview.md, Docs/radar/Overview.md" },
 	});
-	assert.equal(shown(links.wikilink("ew/Overview")), "page Overview (#)", "a path settles it");
+	assert.equal(shown(links.wikilink("lidar/Overview")), "page Overview (#)", "a path settles it");
 
 	const both = linksWith({}, undefined, [...PUBLISHED, "Docs/_drafts/Overview.md"]);
 	assert.equal(shown(both.links.wikilink("Overview")), "page Overview (#) [ambiguous-stem-unresolved]");
@@ -111,8 +111,8 @@ test("a name that several published notes share is only followed where Obsidian 
 
 test("a folder link goes to the folder's page", () => {
 	const { links } = linksWith();
-	assert.equal(shown(links.relativeLink("../ew/")), "page ew");
-	assert.equal(shown(links.relativeLink("../ew")), "page ew");
+	assert.equal(shown(links.relativeLink("../lidar/")), "page lidar");
+	assert.equal(shown(links.relativeLink("../lidar")), "page lidar");
 	assert.equal(shown(links.relativeLink("../_drafts/")), "text [folder-not-published]");
 	assert.equal(shown(links.relativeLink("../../Elsewhere/")), "text [folder-not-published]");
 	assert.equal(shown(links.relativeLink("../")), "text [folder-not-published]", "the root has no page of its own");
@@ -136,7 +136,7 @@ test("a link to a file follows the setting, however it is written", () => {
 test("each attached file is listed once, and two of the same name are told apart", () => {
 	const { links } = linksWith({ attachLinkedFiles: true });
 	links.relativeLink("run.py");
-	links.relativeLink("../ew/run.py");
+	links.relativeLink("../lidar/run.py");
 	links.wikilink("radar/run.py");
 	assert.equal(links.attachments.length, 2);
 	assert.deepEqual(links.attachments[0], { vaultPath: "Docs/radar/run.py", filename: "run.py" });
@@ -145,8 +145,8 @@ test("each attached file is listed once, and two of the same name are told apart
 
 test("an absolute path starts at the publish folder, then at the vault root", () => {
 	const { links } = linksWith();
-	assert.equal(shown(links.relativeLink("/ew/index.md")), "page ew");
-	assert.equal(shown(links.relativeLink("/Docs/ew/index")), "page ew");
+	assert.equal(shown(links.relativeLink("/lidar/index.md")), "page lidar");
+	assert.equal(shown(links.relativeLink("/Docs/lidar/index")), "page lidar");
 	assert.equal(shown(links.relativeLink("/gone.md")), "text [absolute-link-unresolved]");
 });
 

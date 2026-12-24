@@ -5,9 +5,9 @@ import type { ObsidianPluginSettings } from "../src/settings";
 import { failure, publishedPaths, startPlugin } from "./support/pluginHarness";
 
 const VAULT = {
-	"Docs/radar/index.md": { frontmatter: { id: "se:Radar" }, body: "Radar text" },
-	"Docs/radar/Antenna.md": { frontmatter: { parent: "se:Radar" }, body: "See [[index]]" },
-	"Docs/ew/Jamming.md": "Text",
+	"Docs/radar/index.md": { frontmatter: { id: "kb:Radar" }, body: "Radar text" },
+	"Docs/radar/Antenna.md": { frontmatter: { parent: "kb:Radar" }, body: "See [[index]]" },
+	"Docs/lidar/Mirror.md": "Text",
 	"Docs/top.md": "Text",
 };
 
@@ -65,7 +65,7 @@ test("a setting that changes the pages publishes all of them again", async () =>
 test("after the command to forget what was published, every note is sent, and lost pages are left alone", async () => {
 	const h = await startPlugin(VAULT, { onDeletedNote: "trash" });
 	await h.publish();
-	h.remove("Docs/ew/Jamming.md");
+	h.remove("Docs/lidar/Mirror.md");
 	await h.run("forget-published");
 	assert.deepEqual((h.plugin as unknown as { disk: ObsidianPluginSettings }).disk.publishedPages, {});
 

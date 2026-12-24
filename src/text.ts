@@ -53,7 +53,7 @@ export function excerpt(text: string): string {
 	return line.length > 80 ? `${line.slice(0, 80)}…` : line;
 }
 
-/** A term without the namespace of a graph id, such as `se:Radar`. "Radar: an overview" has none. */
+/** A term without the namespace of a graph id, such as `kb:Radar`. "Radar: an overview" has none. */
 export function withoutNamespace(term: string): string {
 	return term.replace(/^[a-z][a-z0-9]*:(?=\S)/i, "");
 }

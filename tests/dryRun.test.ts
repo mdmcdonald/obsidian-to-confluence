@@ -28,14 +28,14 @@ const FULL: DryRunInput = {
 	renames: [{ filePath: "Docs/a/overview.md", originalTitle: "Overview", renamedTitle: "Overview (a1b2c3)" }],
 	landingConflicts: [
 		{
-			folderRelPath: "domain/radar",
-			candidates: ["Docs/domain/radar/index.md", "Docs/domain/radar/README.md"],
+			folderRelPath: "topics/radar",
+			candidates: ["Docs/topics/radar/index.md", "Docs/topics/radar/README.md"],
 		},
 	],
 	folderTitles: [
-		{ relPath: "domain/radar", title: "Radar", origin: "landing" },
+		{ relPath: "topics/radar", title: "Radar", origin: "landing" },
 		{ relPath: "misc", title: "misc", origin: "segment" },
-		{ relPath: "ew/architecture", title: "ew / architecture", origin: "qualified" },
+		{ relPath: "lidar/architecture", title: "lidar / architecture", origin: "qualified" },
 		{ relPath: "dup", title: "dup (4a1a73)", origin: "hash" },
 	],
 	diagnostics: [
@@ -133,15 +133,15 @@ test("renames list the note, its resolved title and what it publishes as", () =>
 
 test("a landing conflict marks the winning candidate and the ignored ones", () => {
 	const report = formatDryRunReport(FULL);
-	assert.match(report, /- \*\*used\*\*: `Docs\/domain\/radar\/index\.md`/);
-	assert.match(report, /- ignored: `Docs\/domain\/radar\/README\.md`/);
+	assert.match(report, /- \*\*used\*\*: `Docs\/topics\/radar\/index\.md`/);
+	assert.match(report, /- ignored: `Docs\/topics\/radar\/README\.md`/);
 });
 
 test("every folder title names where it came from", () => {
 	const report = formatDryRunReport(FULL);
-	assert.match(report, /`domain\/radar` \| Radar \| landing note/);
+	assert.match(report, /`topics\/radar` \| Radar \| landing note/);
 	assert.match(report, /`misc` \| misc \| folder name/);
-	assert.match(report, /`ew\/architecture` \| ew \/ architecture \| parent folder added, /);
+	assert.match(report, /`lidar\/architecture` \| lidar \/ architecture \| parent folder added, /);
 	assert.match(report, /`dup` \| dup \(4a1a73\) \| short code added, /);
 });
 
@@ -160,14 +160,14 @@ test("diagnostics are grouped by kind and then by source page", () => {
 test("the label preview shows the distinct total, the drops and the top labels", () => {
 	const report = formatDryRunReport(FULL);
 	assert.match(report, /Distinct labels: \*\*120\*\*/);
-	assert.match(report, /Not in the label vocabulary, so not used \(1\)/);
+	assert.match(report, /Tags that are not in the vocabulary, so not used \(1\)/);
 	assert.match(report, /- `adhoc` × 9/);
 	assert.match(report, /\| `radar` \| 300 \|/);
 	assert.match(report, /\| `type-hub` \| 40 \|/);
 });
 
 test("without a vocabulary the label section says so", () => {
-	assert.match(formatDryRunReport(EMPTY), /The label vocabulary left out no labels/);
+	assert.match(formatDryRunReport(EMPTY), /The vocabulary left out no tags/);
 });
 
 test("a pipe in a title cannot break the markdown table", () => {
