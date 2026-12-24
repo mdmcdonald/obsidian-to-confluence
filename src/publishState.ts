@@ -1,7 +1,8 @@
 /**
- * Pure helpers for the per-note publish record that backs skip-unchanged and
- * deletion detection. Kept free of Obsidian/Confluence APIs so the (destructive)
- * orphan logic can be unit-tested in isolation.
+ * What the plugin remembers of earlier publishes, and the rules for its records: which note
+ * owns a page, which pages have lost their note, and which labels are the plugin's. Nothing
+ * here talks to Obsidian or Confluence, because "trash" mode goes by it and it has to be
+ * tested on its own.
  */
 
 import { baseName } from "./paths";
@@ -15,7 +16,10 @@ export interface PublishRecord {
 	 * for the current server.
 	 */
 	server?: string;
-	/** Hash of the rendered content at last publish (skip-unchanged). */
+	/**
+	 * Hash of the rendered content at last publish (skip-unchanged). Empty when the
+	 * page is out of date or not finished, so that the note is published again.
+	 */
 	hash: string;
 	/**
 	 * The labels the PLUGIN applied at the last publish. Anything on the remote
@@ -74,124 +78,13 @@ function migrateRecords(
 	);
 }
 
-/** Whether a record's page id means anything on this Confluence. */
-export function isOnServer(record: PublishRecord, server: string): boolean {
-	return record.server === undefined || record.server === server;
-}
-
-/**
- * The notes whose page id is from another Confluence, where it is a different page.
- * The id moves with a note, so the records of every path count.
- */
-export function notesWithForeignIds(
-	paths: readonly string[],
-	pageIdOf: (path: string) => string | undefined,
-	records: Readonly<Record<string, PublishRecord>>,
-	server: string,
-): string[] {
-	const here = new Set<string>();
-	const elsewhere = new Set<string>();
-	for (const record of Object.values(records)) (isOnServer(record, server) ? here : elsewhere).add(record.pageId);
-	return paths.filter((path) => {
-		const id = pageIdOf(path);
-		if (id === undefined) return false;
-		const own = records[path];
-		return own?.pageId === id ? !isOnServer(own, server) : elsewhere.has(id) && !here.has(id);
-	});
-}
-
-/** A path that no note has, for the record of a page whose note has lost its path to another one. */
-function pathOfReplaced(path: string, { pageId }: PublishRecord): string {
-	return `${path} (page ${pageId}).md`;
-}
-
-/**
- * When a note is deleted and another one is given its name, the record at that
- * path is about the page of the first, while the second carries the id of its own.
- * Move such a record out of the way. The old page then counts as one whose note is
- * gone, and publishing the second note does not erase the record.
- */
-export function separateReplacedNotes(
-	records: Readonly<Record<string, PublishRecord>>,
-	pageIdOf: (path: string) => string | undefined,
-	server: string,
-): Record<string, PublishRecord> {
-	return Object.fromEntries(
-		Object.entries(records).map(([path, record]) => {
-			const id = pageIdOf(path);
-			// The parent page's id is never written into its note.
-			const isReplaced = id !== undefined && id !== record.pageId && !record.isParentPage && isOnServer(record, server);
-			return [isReplaced ? pathOfReplaced(path, record) : path, record];
-		}),
-	);
-}
-
-/** Record in place that a note has been published. */
-export function recordPublished(
-	records: Record<string, PublishRecord>,
-	path: string,
-	record: PublishRecord & { server: string },
-): void {
-	const previous = records[path];
-	// The page of another note that had this path. The new one had no id to tell them apart.
-	if (previous && previous.pageId !== record.pageId && !previous.isParentPage && isOnServer(previous, record.server)) {
-		records[pathOfReplaced(path, previous)] = previous;
-	}
-	// The page shows this note now, so any other one that it showed has to be published again.
-	for (const other of Object.values(records)) {
-		if (other.pageId === record.pageId && isOnServer(other, record.server)) other.hash = "";
-	}
-	records[path] = record;
-}
-
-/**
- * Page id → the note that page belongs to, so that no other note is published
- * over it.
- *
- * The id in a note's frontmatter counts for more than a record, because it moves
- * with the note: a new note can have the path a renamed one was recorded under.
- * Copying a note copies the id too. The page then stays with the note it was
- * recorded for, or else with one that has the same file name, because the note has
- * moved, or else with the one whose path sorts first.
- */
-export function pageOwners(
-	paths: readonly string[],
-	pageIdOf: (path: string) => string | undefined,
-	records: Readonly<Record<string, PublishRecord>>,
-	server: string,
-): Map<string, string> {
-	const recorded = (path: string) => {
-		const record = records[path];
-		return record && isOnServer(record, server) ? record.pageId : undefined;
-	};
-	const recordedNames = new Set(Object.keys(records).map((path) => `${recorded(path)}/${baseName(path)}`));
-	const claim = (path: string, id: string) =>
-		recorded(path) === id ? 2 : recordedNames.has(`${id}/${baseName(path)}`) ? 1 : 0;
-	const owners = new Map<string, string>();
-	// "Note.md" before "Note 1.md".
-	const stem = (path: string) => path.replace(/\.md$/i, "");
-	for (const path of [...paths].sort((a, b) => (stem(a) < stem(b) ? -1 : 1))) {
-		const id = pageIdOf(path);
-		if (id === undefined) continue;
-		const other = owners.get(id);
-		if (other === undefined || claim(path, id) > claim(other, id)) owners.set(id, path);
-	}
-	for (const path of paths) {
-		const id = recorded(path);
-		if (id && pageIdOf(path) === undefined && !owners.has(id)) owners.set(id, path);
-	}
-	return owners;
-}
-
 export interface LivePages {
-	/** Every currently-publishable note path. */
+	/** Every note that keeps its page: the publish set, and the notes that are held back. */
 	paths: ReadonlySet<string>;
 	/** The pages of those notes: the ids they carry, and the pages this publish has found for them. */
 	pageIds: ReadonlySet<string>;
 	/** The configured parent page. */
 	parentPageId: string;
-	/** Base URL of the configured Confluence. */
-	server: string;
 	/**
 	 * Whether the path was that of the landing note of a folder that is still
 	 * published, without one, and whose page this publish has not dealt with.
@@ -199,46 +92,171 @@ export interface LivePages {
 	isFolderPending(path: string): boolean;
 }
 
-export interface OrphanResult {
-	/** Records to keep: every one that still belongs to a publishable note. */
-	kept: Record<string, PublishRecord>;
-	/** Records whose source note is gone. Their pages may be reported or trashed. */
-	orphaned: Record<string, PublishRecord>;
-}
+/** The page id that a note carries. */
+type PageIdOf = (path: string) => string | undefined;
 
 /**
- * Split the publish records into those a live note still backs and those whose
- * source note is gone. A record that is in neither set is obsolete.
- *
- * This decides what "trash" mode removes, so it is keyed on page id rather than
- * path: a moved note takes its page id with it, and its page is still live. The
- * id counts as live whether a record or only the note's frontmatter carries it,
- * because a note that moved and then failed to publish has no record yet.
+ * The publish records, as a publish to one Confluence uses them. A record from another one
+ * is kept for when the settings go back to it, but says nothing about the pages here.
  */
-export function detectOrphans(records: Record<string, PublishRecord>, live: LivePages): OrphanResult {
-	const kept: Record<string, PublishRecord> = {};
-	const orphaned: Record<string, PublishRecord> = {};
-	const recordedIds = new Set(
-		Object.entries(records)
-			.filter(([path, record]) => live.paths.has(path) && isOnServer(record, live.server))
-			.map(([, record]) => record.pageId),
-	);
+export class PublishRecords {
+	constructor(
+		private readonly history: PublishHistory,
+		/** Base URL of the configured Confluence. */
+		private readonly server: string,
+	) {}
 
-	for (const [path, record] of Object.entries(records)) {
-		if (live.paths.has(path)) {
-			kept[path] = record;
-			continue;
-		}
-		if (!isOnServer(record, live.server)) continue; // the id is some other page here
-		if (!record.pageId || record.isParentPage || record.pageId === live.parentPageId) continue;
-		if (recordedIds.has(record.pageId)) continue; // moved, and recorded under its new path
-		// Keep tracking the page under its old path while its new use is not
-		// settled: the note moved but has not been published from its new path,
-		// or the folder it was the landing note of has not been written since.
-		if (live.pageIds.has(record.pageId) || live.isFolderPending(path)) kept[path] = record;
-		else orphaned[path] = record;
+	/** How many there are, whichever Confluence they are from. */
+	get size(): number {
+		return Object.keys(this.history.publishedPages).length;
 	}
-	return { kept, orphaned };
+
+	/** What was published here for the note at a path. */
+	of(path: string): PublishRecord | undefined {
+		const record = this.history.publishedPages[path];
+		return record && this.isHere(record) ? record : undefined;
+	}
+
+	private isHere({ server }: PublishRecord): boolean {
+		return server === undefined || server === this.server;
+	}
+
+	private here(): [path: string, record: PublishRecord][] {
+		return Object.entries(this.history.publishedPages).filter(([, record]) => this.isHere(record));
+	}
+
+	/** Record that a note has been published. */
+	add(path: string, record: Omit<PublishRecord, "server">): void {
+		// The page of another note that had this path. The new one had no id to tell them apart.
+		this.setAside(path, record.pageId);
+		// The page shows this note now, so any other one that it showed has to be published again.
+		for (const other of Object.values(this.history.publishedPages)) {
+			if (other.pageId === record.pageId && this.isHere(other)) other.hash = "";
+		}
+		this.history.publishedPages[path] = { ...record, server: this.server };
+	}
+
+	/** Let the next publish write this note, though it has not changed. */
+	publishAgain(path: string): void {
+		const record = this.of(path);
+		if (record) record.hash = "";
+	}
+
+	/** Stop tracking these pages. */
+	forgetPages(pageIds: ReadonlySet<string>): void {
+		for (const [path, { pageId }] of this.here()) {
+			if (pageIds.has(pageId)) delete this.history.publishedPages[path];
+		}
+	}
+
+	/**
+	 * When a note is deleted and another one is given its name, the record at that
+	 * path is about the page of the first, while the second carries the id of its own.
+	 * Move such a record out of the way. The old page then counts as one whose note is
+	 * gone, and publishing the second note does not erase the record.
+	 */
+	separateReplacedNotes(pageIdOf: PageIdOf): void {
+		for (const [path] of this.here()) this.setAside(path, pageIdOf(path));
+	}
+
+	/** Move the record at a path to one that no note has, when the note there has another page. */
+	private setAside(path: string, pageId: string | undefined): void {
+		const record = this.of(path);
+		// The parent page's id is never written into its note.
+		if (!record || pageId === undefined || pageId === record.pageId || record.isParentPage) return;
+		delete this.history.publishedPages[path];
+		this.history.publishedPages[`${path} (page ${record.pageId}).md`] = record;
+	}
+
+	/**
+	 * The notes whose page id is from another Confluence, where it is a different page.
+	 * The id moves with a note, so the records of every path count.
+	 */
+	notesWithForeignIds(paths: readonly string[], pageIdOf: PageIdOf): string[] {
+		const here = new Set(this.here().map(([, { pageId }]) => pageId));
+		const anywhere = new Set(Object.values(this.history.publishedPages).map(({ pageId }) => pageId));
+		return paths.filter((path) => {
+			const id = pageIdOf(path);
+			if (id === undefined) return false;
+			const own = this.history.publishedPages[path];
+			return own?.pageId === id ? !this.isHere(own) : anywhere.has(id) && !here.has(id);
+		});
+	}
+
+	/**
+	 * Page id → the note that page belongs to, so that no other note is published
+	 * over it.
+	 *
+	 * The id in a note's frontmatter counts for more than a record, because it moves
+	 * with the note: a new note can have the path a renamed one was recorded under.
+	 * Copying a note copies the id too. The page then stays with the note it was
+	 * recorded for, or else with one that has the same file name, because the note has
+	 * moved, or else with the one whose path sorts first.
+	 */
+	owners(paths: readonly string[], pageIdOf: PageIdOf): Map<string, string> {
+		const recordedNames = new Set(this.here().map(([path, { pageId }]) => `${pageId}/${baseName(path)}`));
+		const claim = (path: string, id: string) =>
+			this.of(path)?.pageId === id ? 2 : recordedNames.has(`${id}/${baseName(path)}`) ? 1 : 0;
+		const owners = new Map<string, string>();
+		// "Note.md" before "Note 1.md".
+		const stem = (path: string) => path.replace(/\.md$/i, "");
+		for (const path of [...paths].sort((a, b) => (stem(a) < stem(b) ? -1 : 1))) {
+			const id = pageIdOf(path);
+			if (id === undefined) continue;
+			const other = owners.get(id);
+			if (other === undefined || claim(path, id) > claim(other, id)) owners.set(id, path);
+		}
+		for (const path of paths) {
+			const id = this.of(path)?.pageId;
+			if (id && pageIdOf(path) === undefined && !owners.has(id)) owners.set(id, path);
+		}
+		return owners;
+	}
+
+	/**
+	 * Drop the records that are obsolete, and return the ids of the pages whose note is
+	 * gone. Those may be reported or trashed, and stay recorded until `forgetPages`.
+	 *
+	 * This decides what "trash" mode removes, so it is keyed on page id rather than
+	 * path: a moved note takes its page id with it, and its page is still live. The
+	 * id counts as live whether a record or only the note's frontmatter carries it,
+	 * because a note that moved and then failed to publish has no record yet.
+	 */
+	findOrphans(live: LivePages): Set<string> {
+		const orphans = new Set<string>();
+		const recordedIds = new Set([...live.paths].map((path) => this.of(path)?.pageId));
+		for (const [path, record] of Object.entries(this.history.publishedPages)) {
+			if (live.paths.has(path)) continue;
+			const { pageId, isParentPage } = record;
+			const isObsolete =
+				!this.isHere(record) || // the id is some other page here
+				!pageId ||
+				isParentPage ||
+				pageId === live.parentPageId ||
+				recordedIds.has(pageId); // moved, and recorded under its new path
+			if (isObsolete) delete this.history.publishedPages[path];
+			// Keep tracking the page under its old path while its new use is not
+			// settled: the note moved but has not been published from its new path,
+			// or the folder it was the landing note of has not been written since.
+			else if (!live.pageIds.has(pageId) && !live.isFolderPending(path)) orphans.add(pageId);
+		}
+		return orphans;
+	}
+
+	/**
+	 * Page id → the labels the plugin applied to that page, for every page that it has
+	 * published here. Keyed by page, not by note, so that they are still known after a
+	 * note has moved. A moved note can leave a second record of the same page behind,
+	 * so all of them count.
+	 */
+	ownedLabels(): Map<string, OwnedLabels> {
+		const owned = new Map<string, OwnedLabels>();
+		for (const [, { pageId, labels }] of this.here()) {
+			const known = owned.get(pageId);
+			owned.set(pageId, labels ? new Set([...(known ?? []), ...labels]) : known);
+		}
+		return owned;
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -247,26 +265,6 @@ export function detectOrphans(records: Record<string, PublishRecord>, live: Live
 
 /** The labels the plugin applied to a page, or undefined when its records do not say. */
 export type OwnedLabels = ReadonlySet<string> | undefined;
-
-/**
- * Page id → the labels the plugin applied to that page, for every page that it has
- * published on this server. Keyed by page, not by note, so that they are still known
- * after a note has moved. A moved note can leave a second record of the same page
- * behind, so all of them count.
- */
-export function ownedLabels(
-	records: Readonly<Record<string, PublishRecord>>,
-	server: string,
-): Map<string, OwnedLabels> {
-	const owned = new Map<string, OwnedLabels>();
-	for (const record of Object.values(records)) {
-		if (!isOnServer(record, server)) continue;
-		const { pageId, labels } = record;
-		const known = owned.get(pageId);
-		owned.set(pageId, labels ? new Set([...(known ?? []), ...labels]) : known);
-	}
-	return owned;
-}
 
 /**
  * Labels that people added in Confluence. A publish has to send them back, since
