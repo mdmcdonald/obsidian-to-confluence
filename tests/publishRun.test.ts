@@ -226,6 +226,13 @@ test("disabling the plugin stops a publish before the next batch, and before any
 	assert.ok(shown.notices.some((notice) => notice.startsWith("Confluence publish stopped")));
 });
 
+test("disabling the plugin also stops the comparison of unchanged notes", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
+	await h.publish();
+	h.dc.intercept = () => void h.plugin.onunload();
+	assert.equal((await h.publish()).skipped, 0);
+});
+
 test("settings changed during a publish apply to the next one", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, { batchSize: 1 });
 	h.dc.intercept = () => {

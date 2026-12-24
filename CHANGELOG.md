@@ -314,6 +314,8 @@ Known limitations:
 * "Check Confluence links and titles": treat the root landing note as the text of the parent page
   when the setting for that is on, as a publish does. Before, the check reported links to it and
   gave it a code in its title.
+* Obsidian can be used while "Check Confluence links and titles" runs, and while a publish looks for
+  the notes that have changed. In a large vault, it stood still for that long.
 * "Check Confluence links and titles": report notes that cannot be converted, name the note
   that would replace the text of the parent page, and use the words of the settings.
 

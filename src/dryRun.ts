@@ -4,6 +4,7 @@
  * what it found in one Markdown note. Nothing is uploaded and no note is changed.
  */
 import type ObsidianAdaptor from "./adaptors/obsidian";
+import { breather } from "./breather";
 import type { FolderTitle, FolderTitleOrigin, LandingConflict } from "./folderTree";
 import { groupBy } from "./collections";
 import { DIAGNOSTIC_KINDS, DIAGNOSTICS, makeDiagnostic, summariseDiagnostics, type Diagnostic } from "./diagnostics";
@@ -65,7 +66,9 @@ export async function checkNotes(vault: ObsidianAdaptor): Promise<DryRunInput> {
 	for (const path of vault.notIndexed()) {
 		notes.recordDiagnostic(makeDiagnostic("note-unreadable", path, NOT_PUBLISHED_REASON["not-indexed"]));
 	}
+	const pause = breather();
 	for (const path of notes.paths) {
+		await pause();
 		try {
 			await notes.checkNote(path);
 		} catch (error) {
