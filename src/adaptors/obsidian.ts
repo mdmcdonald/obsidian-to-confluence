@@ -45,16 +45,8 @@ import {
 import { publishHash } from "../publishHash";
 import { PublishIndex, type FolderTitle, type NoteSource, type TitleRename } from "../publishIndex";
 import { DEFAULT_SETTINGS, type ObsidianPluginSettings } from "../settings";
-import {
-	capLabels,
-	deriveTaxonomyLabels,
-	filterByAllowlist,
-	mergeTags,
-	parseLabelAllowlist,
-	slugifyLabel,
-	type TaxonomyLabelField,
-} from "../taxonomyLabels";
-import { errorText, noteBody, stringList } from "../text";
+import { derivePageLabels, parseLabelAllowlist } from "../taxonomyLabels";
+import { errorText, noteBody } from "../text";
 import { consumeFirstHeading } from "../titleResolution";
 
 type Frontmatter = Readonly<Record<string, unknown>>;
@@ -454,27 +446,6 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		return filesToUpload;
 	}
 
-	/** Derive, normalise, filter, prefix and cap a page's Confluence labels (F8). */
-	private labelsFor(frontmatter: Frontmatter): { labels: string[]; droppedLabels: string[] } {
-		const { labelSources: sources, labelPrefixes, labelMaxPerPage, mapTaxonomyToLabels } = this.settings;
-		// `tags` are normalised like every other source: an author writing
-		// "DO-178C" and a taxonomy term "do-178c" must land on one label.
-		const authorTags = sources.tags
-			? stringList(frontmatter.tags)
-					.map((t) => slugifyLabel(t))
-					.filter((t) => t.length > 0)
-			: [];
-
-		const derivedFields = mapTaxonomyToLabels
-			? (Object.keys(sources) as TaxonomyLabelField[]).filter((f) => f !== "tags" && sources[f])
-			: [];
-		const derived = derivedFields.length ? deriveTaxonomyLabels(frontmatter, derivedFields, labelPrefixes) : [];
-
-		const merged = mergeTags(authorTags, derived);
-		const { kept, dropped } = filterByAllowlist(merged, this.labelAllowlist, labelPrefixes);
-		return { labels: capLabels(kept, labelMaxPerPage), droppedLabels: dropped };
-	}
-
 	async loadMarkdownFile(path: string): Promise<MarkdownFile> {
 		return (await this.renderPage(path)).file;
 	}
@@ -516,7 +487,7 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		// at the start of the text for one. Give it an empty block to remove.
 		if (/^\s*---\n/.test(contents)) contents = `---\n\n---\n${contents}`;
 
-		const { labels, droppedLabels } = this.labelsFor(frontmatter);
+		const { labels, dropped } = derivePageLabels(frontmatter, this.settings, this.labelAllowlist);
 		const page: RenderedPage = {
 			file: {
 				pageTitle: title,
@@ -536,7 +507,7 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 			diagnostics,
 			attachments: links.attachments,
 			labels,
-			droppedLabels,
+			droppedLabels: dropped,
 		};
 		this.pages.set(path, page);
 		return page;

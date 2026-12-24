@@ -85,6 +85,12 @@ themselves change. After that, unchanged notes really are skipped.
   a parent page that someone has edited since the last publish.
 * Report files that could not be attached and pages that could not be moved, and try them
   again on the next publish.
+* A note with several values under `type` gets a label for each. Before, they were joined
+  into one, such as `concept-hub`.
+* Ignore an empty item in a frontmatter list. It became the label `null`, and was shown as
+  "null" in the metadata panel.
+* Check each label against the vocabulary with its own field's prefix only. Before, a tag
+  `type-hub` passed when the vocabulary listed `hub`.
 * Leave a page where it is when its note has `connie-dont-change-parent-page: true`, unless
   it sits directly under the parent page, where new pages start.
 * Do not write a page when its labels cannot be read, because labels people added would be lost.

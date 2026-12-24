@@ -1,11 +1,8 @@
 import { App, Setting, PluginSettingTab, Notice } from "obsidian";
 import { testConnection } from "./DataCenterClient";
 import ConfluencePlugin from "./main";
-import type { TaxonomyLabelField } from "./taxonomyLabels";
+import { LABEL_FIELDS } from "./taxonomyLabels";
 import { errorText } from "./text";
-
-/** Frontmatter fields offered as label sources (F8), in the order they appear. */
-const LABEL_SOURCE_FIELDS: TaxonomyLabelField[] = ["tags", "subject", "type", "domain", "status", "lifecycle_phase"];
 
 /** The non-blank lines, trimmed. */
 function nonBlank(lines: string[]): string[] {
@@ -182,7 +179,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Taxonomy terms as labels")
 			.setDesc(
-				"Project each note's taxonomy frontmatter (subject + type) onto Confluence labels, so the terms become clickable and feed label search, the Content by Label macro, and label pages. Terms are slugified (\"Machine Learning\" → machine-learning). Note: on publish the library replaces a page's labels with this set, so labels added by hand in Confluence will be removed.",
+				'Turn each note\'s subject, type and other classification into Confluence labels, so that people can click them and find pages by them. "Machine Learning" becomes machine-learning. Choose the fields under "Frontmatter fields used as labels". Labels that people add in Confluence are kept.',
 			)
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.mapTaxonomyToLabels).onChange(async (value) => {
@@ -462,9 +459,9 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Frontmatter fields used as labels")
 			.setDesc(
-				"Which frontmatter fields are projected onto Confluence labels. Every value is normalised to a label-safe slug. Only applies when Map taxonomy terms to labels is on, except tags, which the library publishes regardless.",
+				'Tags always follow this choice. The other fields only become labels when "Taxonomy terms as labels" is on.',
 			);
-		for (const field of LABEL_SOURCE_FIELDS) {
+		for (const field of LABEL_FIELDS) {
 			new Setting(containerEl)
 				.setName(field)
 				.setClass("setting-item-nested")
@@ -479,7 +476,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Label vocabulary file")
 			.setDesc(
-				"Vault-relative YAML controlled vocabulary. Every string under any top-level list is an allowed label; anything else is dropped and counted in the check report. Leave empty to allow all labels.",
+				'A YAML file in the vault that lists the allowed terms, in one list or several. Other terms do not become labels, and "Check Confluence links and titles" lists them. Leave empty to allow every term.',
 			)
 			.addText((text) =>
 				text
@@ -494,7 +491,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.addJsonMapSetting(
 			containerEl,
 			"Label prefixes",
-			"JSON map of frontmatter field to a prefix for the labels derived from it, so a type: hub becomes type-hub and can coexist with a plain hub tag.",
+			"JSON map of a frontmatter field to the prefix of its labels. With the prefix type-, the note type hub becomes type-hub, and stays apart from the tag hub. Tags never get a prefix.",
 			'{\n  "type": "type-"\n}',
 			() => this.plugin.settings.labelPrefixes,
 			(value) => {

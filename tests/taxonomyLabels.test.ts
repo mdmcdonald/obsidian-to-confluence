@@ -1,14 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { DEFAULT_SETTINGS } from "../src/settings";
 import {
-	slugifyLabel,
-	deriveTaxonomyLabels,
-	mergeTags,
-	parseLabelAllowlist,
-	filterByAllowlist,
-	capLabels,
+	derivePageLabels,
 	MAX_LABEL_LENGTH,
+	parseLabelAllowlist,
+	slugifyLabel,
+	type LabelPolicy,
 } from "../src/taxonomyLabels";
 
 // ---------------------------------------------------------------------------
@@ -48,72 +47,6 @@ test("slugifyLabel: empty / nullish / pure-punctuation → ''", () => {
 	assert.equal(slugifyLabel("&&&"), "");
 });
 
-// ---------------------------------------------------------------------------
-// deriveTaxonomyLabels
-// ---------------------------------------------------------------------------
-
-test("deriveTaxonomyLabels: subject list + type scalar", () => {
-	const fm = {
-		subject: ["Machine Learning", "Risk & Compliance"],
-		type: "Reference Architecture",
-	};
-	assert.deepEqual(deriveTaxonomyLabels(fm, ["subject", "type"]), [
-		"machine-learning",
-		"risk-compliance",
-		"reference-architecture",
-	]);
-});
-
-test("deriveTaxonomyLabels: a scalar subject is treated as a single term", () => {
-	assert.deepEqual(deriveTaxonomyLabels({ subject: "Data Mesh" }, ["subject"]), ["data-mesh"]);
-});
-
-test("deriveTaxonomyLabels: type falls back to document_type", () => {
-	assert.deepEqual(deriveTaxonomyLabels({ document_type: "Decision Record" }, ["type"]), ["decision-record"]);
-});
-
-test("deriveTaxonomyLabels: de-dupes terms that slug to the same value (case-fold)", () => {
-	assert.deepEqual(deriveTaxonomyLabels({ subject: ["AI", "ai", "Ai"] }, ["subject"]), ["ai"]);
-	// Internal punctuation collapses to a hyphen, so "A.I." is a distinct slug
-	// (we don't silently merge it into "ai").
-	assert.deepEqual(deriveTaxonomyLabels({ subject: ["AI", "A.I."] }, ["subject"]), ["ai", "a-i"]);
-});
-
-test("deriveTaxonomyLabels: only requested fields are projected", () => {
-	const fm = { subject: ["Alpha"], domain: "should-be-ignored", type: "Beta" };
-	assert.deepEqual(deriveTaxonomyLabels(fm, ["subject"]), ["alpha"]);
-});
-
-test("deriveTaxonomyLabels: missing frontmatter / fields → []", () => {
-	assert.deepEqual(deriveTaxonomyLabels(undefined, ["subject", "type"]), []);
-	assert.deepEqual(deriveTaxonomyLabels({}, ["subject", "type"]), []);
-});
-
-// ---------------------------------------------------------------------------
-// mergeTags
-// ---------------------------------------------------------------------------
-
-test("mergeTags: appends derived after existing, preserving existing verbatim", () => {
-	assert.deepEqual(mergeTags(["existing", "Keep Me"], ["machine-learning"]), [
-		"existing",
-		"Keep Me",
-		"machine-learning",
-	]);
-});
-
-test("mergeTags: handles undefined / scalar existing", () => {
-	assert.deepEqual(mergeTags(undefined, ["a", "b"]), ["a", "b"]);
-	assert.deepEqual(mergeTags("solo", ["a"]), ["solo", "a"]);
-});
-
-test("mergeTags: drops non-string existing entries and de-dupes exact matches", () => {
-	assert.deepEqual(mergeTags(["a", 42, "a"], ["a", "b"]), ["a", "b"]);
-});
-
-// ---------------------------------------------------------------------------
-// F8 — normalisation of real corpus terms
-// ---------------------------------------------------------------------------
-
 test("slugifyLabel normalises the terms the knowledge corpus actually uses", () => {
 	assert.equal(slugifyLabel("DO-178C"), "do-178c");
 	assert.equal(slugifyLabel("L3"), "l3");
@@ -124,12 +57,6 @@ test("slugifyLabel normalises the terms the knowledge corpus actually uses", () 
 	assert.equal(slugifyLabel("Systèmes Radar"), "systèmes-radar");
 });
 
-test("slugifyLabel is applied to tags too, not just derived fields", () => {
-	// Today tags pass through verbatim; F8 normalises them like everything else.
-	const labels = deriveTaxonomyLabels({ tags: ["Machine Learning", "DO-178C"] }, ["tags"]);
-	assert.deepEqual(labels, ["machine-learning", "do-178c"]);
-});
-
 test("a label is capped at 255 characters without a trailing hyphen", () => {
 	const slug = slugifyLabel("a".repeat(300));
 	assert.equal(slug.length, MAX_LABEL_LENGTH);
@@ -138,26 +65,84 @@ test("a label is capped at 255 characters without a trailing hyphen", () => {
 });
 
 // ---------------------------------------------------------------------------
-// F8 — prefixes
+// derivePageLabels
 // ---------------------------------------------------------------------------
 
-test("a prefix is applied per source field, before uniqueness", () => {
-	const labels = deriveTaxonomyLabels({ type: "hub", tags: ["hub"] }, ["tags", "type"], { type: "type-" });
-	// The bare tag and the prefixed type coexist rather than collapsing.
-	assert.deepEqual(labels, ["hub", "type-hub"]);
+function derive(frontmatter: Record<string, unknown>, policy: Partial<LabelPolicy> = {}, vocabulary?: string[]) {
+	return derivePageLabels(
+		frontmatter,
+		{ ...DEFAULT_SETTINGS, mapTaxonomyToLabels: true, ...policy },
+		new Set(vocabulary),
+	);
+}
+const labelsOf = (...args: Parameters<typeof derive>) => derive(...args).labels;
+
+test("labels come from the chosen fields, tags first, each value on its own", () => {
+	const note = { type: ["Concept", "Hub"], domain: "Radar", subject: ["Machine Learning", "R&D"], tags: ["DO-178C"] };
+	assert.deepEqual(labelsOf(note), ["do-178c", "machine-learning", "r-d", "concept", "hub"]);
+	assert.deepEqual(labelsOf(note, { labelSources: { ...DEFAULT_SETTINGS.labelSources, type: false, domain: true } }), [
+		"do-178c",
+		"machine-learning",
+		"r-d",
+		"radar",
+	]);
 });
 
-test("an unprefixed field is unaffected by another field's prefix", () => {
-	const labels = deriveTaxonomyLabels({ type: "hub", subject: "radar" }, ["subject", "type"], { type: "type-" });
-	assert.deepEqual(labels, ["radar", "type-hub"]);
+test("a single value counts as a list of one, and an empty one as none", () => {
+	assert.deepEqual(labelsOf({ tags: "solo", subject: "Data Mesh", type: null }), ["solo", "data-mesh"]);
+	assert.deepEqual(labelsOf({ tags: ["", "&&&", null] }), []);
+	assert.deepEqual(labelsOf({}), []);
 });
 
-test("type falls back to document_type, prefix and all", () => {
-	assert.deepEqual(deriveTaxonomyLabels({ document_type: "Hub Page" }, ["type"], { type: "type-" }), ["type-hub-page"]);
+test("type falls back to document_type", () => {
+	assert.deepEqual(labelsOf({ document_type: "Decision Record" }), ["decision-record"]);
+	assert.deepEqual(labelsOf({ document_type: "Hub Page" }, { labelPrefixes: { type: "type-" } }), ["type-hub-page"]);
+});
+
+test("equal labels appear once", () => {
+	assert.deepEqual(labelsOf({ tags: ["ai"], subject: ["AI", "Ai", "A.I."] }), ["ai", "a-i"]);
+});
+
+test("without the taxonomy mapping only tags become labels", () => {
+	const note = { tags: ["a"], subject: "b", type: "c" };
+	assert.deepEqual(labelsOf(note, { mapTaxonomyToLabels: false }), ["a"]);
+	const labelSources = { ...DEFAULT_SETTINGS.labelSources, tags: false };
+	assert.deepEqual(labelsOf(note, { mapTaxonomyToLabels: false, labelSources }), []);
+});
+
+test("a prefix keeps a field's labels apart from tags, which never take one", () => {
+	const labelPrefixes = { type: "type-", tags: "tag-" };
+	assert.deepEqual(labelsOf({ tags: ["hub"], type: "hub", subject: "radar" }, { labelPrefixes }), [
+		"hub",
+		"radar",
+		"type-hub",
+	]);
+});
+
+test("terms outside the vocabulary are dropped and reported", () => {
+	assert.deepEqual(derive({ tags: ["radar", "ad hoc", "hub"] }, {}, ["radar", "hub"]), {
+		labels: ["radar", "hub"],
+		dropped: ["ad-hoc"],
+	});
+});
+
+test("the vocabulary can list a term with or without its prefix", () => {
+	const policy = { labelPrefixes: { type: "type-" } };
+	assert.deepEqual(labelsOf({ type: "hub" }, policy, ["hub"]), ["type-hub"]);
+	assert.deepEqual(labelsOf({ type: "hub" }, policy, ["type-hub"]), ["type-hub"]);
+	assert.deepEqual(derive({ type: "other" }, policy, ["hub"]).dropped, ["type-other"]);
+	// A tag has no prefix to leave out.
+	assert.deepEqual(derive({ tags: ["type-hub"] }, policy, ["hub"]).dropped, ["type-hub"]);
+});
+
+test("the limit keeps the first labels", () => {
+	const note = { tags: ["a", "b"], subject: "c" };
+	assert.deepEqual(labelsOf(note, { labelMaxPerPage: 2 }), ["a", "b"]);
+	assert.deepEqual(labelsOf(note, { labelMaxPerPage: 10 }), ["a", "b", "c"]);
 });
 
 // ---------------------------------------------------------------------------
-// F8 — the vocabulary allowlist
+// parseLabelAllowlist
 // ---------------------------------------------------------------------------
 
 test("parseLabelAllowlist reads every string under any top-level list", () => {
@@ -179,44 +164,4 @@ test("parseLabelAllowlist reads every string under any top-level list", () => {
 	assert.equal(allowed.has("alpha"), true);
 	assert.equal(allowed.has("beta"), true);
 	assert.equal(allowed.has("subjects"), false);
-});
-
-test("filtering keeps allowlisted labels and reports the rest", () => {
-	const allowed = parseLabelAllowlist("terms:\n  - radar\n  - hub");
-	const { kept, dropped } = filterByAllowlist(["radar", "adhoc", "hub"], allowed);
-	assert.deepEqual(kept, ["radar", "hub"]);
-	assert.deepEqual(dropped, ["adhoc"]);
-});
-
-test("a vocabulary listing the bare term also admits its prefixed variant", () => {
-	// The documented baseline turns on BOTH a vocabulary file and a type- prefix.
-	// The vocabulary lists the taxonomy's terms, not the plugin's rendering of
-	// them, so the prefix must not silently drop every type-derived label.
-	const allowed = parseLabelAllowlist("terms:\n  - hub");
-	const { kept, dropped } = filterByAllowlist(["type-hub"], allowed, { type: "type-" });
-	assert.deepEqual(kept, ["type-hub"]);
-	assert.deepEqual(dropped, []);
-
-	// With no prefix configured, "type-hub" is simply not an allowed term.
-	assert.deepEqual(filterByAllowlist(["type-hub"], allowed).dropped, ["type-hub"]);
-	// A prefixed label whose bare term is NOT in the vocabulary is still dropped.
-	assert.deepEqual(filterByAllowlist(["type-adhoc"], allowed, { type: "type-" }).dropped, ["type-adhoc"]);
-});
-
-test("no allowlist configured lets every label through", () => {
-	for (const allowed of [undefined, new Set<string>()]) {
-		const { kept, dropped } = filterByAllowlist(["anything", "at-all"], allowed);
-		assert.deepEqual(kept, ["anything", "at-all"]);
-		assert.deepEqual(dropped, []);
-	}
-});
-
-// ---------------------------------------------------------------------------
-// F8 — the per-page cap
-// ---------------------------------------------------------------------------
-
-test("capLabels keeps the first N in order, and 0 means uncapped", () => {
-	assert.deepEqual(capLabels(["a", "b", "c"], 2), ["a", "b"]);
-	assert.deepEqual(capLabels(["a", "b", "c"], 0), ["a", "b", "c"]);
-	assert.deepEqual(capLabels(["a", "b", "c"], 10), ["a", "b", "c"]);
 });
