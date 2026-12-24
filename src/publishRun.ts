@@ -7,6 +7,7 @@
  */
 import { MermaidRendererPlugin } from "@markdown-confluence/lib";
 import type ObsidianAdaptor from "./adaptors/obsidian";
+import { breather } from "./breather";
 import { publishProblem } from "./connection";
 import type { DataCenterClient } from "./DataCenterClient";
 import { isFolderPagePath, readablePath } from "./folderTree";
@@ -89,7 +90,9 @@ export class PublishRun {
 
 		const owners = this.settleOwnership(notes.paths);
 		const canSkip = !onlyPath && !force;
+		const pause = breather();
 		for (const path of onlyPath ? [onlyPath] : notes.paths) {
+			await pause();
 			if (this.parts.isStopped()) break;
 			if (canSkip && (await this.isUnchanged(path, notes, owners))) this.unchanged.add(path);
 			else this.due.add(path);
