@@ -10,24 +10,41 @@
  * import it without pulling in Obsidian.
  */
 
-export type LinkDiagnosticKind =
-	| "target-not-in-vault"
-	| "target-excluded"
-	| "target-not-published"
-	| "ambiguous-stem-resolved"
-	| "ambiguous-stem-unresolved"
-	| "folder-not-published"
-	| "asset-link-dropped"
-	| "absolute-link-unresolved"
-	| "block-ref-dropped"
-	| "landing-conflict"
-	| "title-truncated"
-	| "root-landing-refused"
-	| "title-collides-in-space"
-	| "title-collides-with-note"
-	| "settings-file-unusable";
-
 export type DiagnosticSeverity = "error" | "warning";
+
+interface DiagnosticRule {
+	/**
+	 * A link that points at the wrong page, or a page that cannot be published, is
+	 * an error; a link that becomes readable plain text is a warning.
+	 */
+	severity: DiagnosticSeverity;
+	/** One-line summary for the report and the modal. */
+	label: string;
+}
+
+/** Every kind of diagnostic, in report order. */
+export const DIAGNOSTICS = {
+	"target-not-in-vault": { severity: "warning", label: "Link target not found in the vault" },
+	"target-excluded": { severity: "warning", label: "Link target is excluded from publishing" },
+	"target-not-published": { severity: "warning", label: "Link target is not published" },
+	"ambiguous-stem-resolved": { severity: "warning", label: "Link went to the only published note of that name" },
+	"ambiguous-stem-unresolved": { severity: "error", label: "Ambiguous link — several published notes of that name" },
+	"folder-not-published": { severity: "warning", label: "Folder link has no published folder page" },
+	"asset-link-dropped": { severity: "warning", label: "Link to a file rendered as plain text" },
+	"absolute-link-unresolved": { severity: "warning", label: "Absolute path did not resolve to a published page" },
+	"block-ref-dropped": { severity: "warning", label: "Block reference dropped (no Confluence equivalent)" },
+	"landing-conflict": { severity: "error", label: "Folder has more than one landing-file candidate" },
+	"title-truncated": { severity: "warning", label: "Title shortened to fit Confluence's 255-character limit" },
+	"title-not-unique": { severity: "error", label: "Title is the same as another published note's" },
+	"root-landing-refused": { severity: "warning", label: "Root landing not written into the parent page" },
+	"title-collides-in-space": { severity: "error", label: "Title already used by a page outside the publish tree" },
+	"title-collides-with-note": { severity: "error", label: "Title already used by a page published from another note" },
+	"settings-file-unusable": { severity: "error", label: "File named in the settings could not be used" },
+} satisfies Record<string, DiagnosticRule>;
+
+export type LinkDiagnosticKind = keyof typeof DIAGNOSTICS;
+
+export const DIAGNOSTIC_KINDS = Object.keys(DIAGNOSTICS) as LinkDiagnosticKind[];
 
 export interface LinkDiagnostic {
 	kind: LinkDiagnosticKind;
@@ -36,71 +53,11 @@ export interface LinkDiagnostic {
 	sourcePath: string;
 	/** The link target / folder / title the diagnostic is about. */
 	target: string;
-	/** The link text shown to the reader, when it differs from the target. */
+	/** The link text shown to the reader, or other detail, when it differs from the target. */
 	display?: string;
 }
 
-/** Every kind, in report order. */
-export const LINK_DIAGNOSTIC_KINDS: readonly LinkDiagnosticKind[] = [
-	"target-not-in-vault",
-	"target-excluded",
-	"target-not-published",
-	"ambiguous-stem-resolved",
-	"ambiguous-stem-unresolved",
-	"folder-not-published",
-	"asset-link-dropped",
-	"absolute-link-unresolved",
-	"block-ref-dropped",
-	"landing-conflict",
-	"title-truncated",
-	"root-landing-refused",
-	"title-collides-in-space",
-	"title-collides-with-note",
-	"settings-file-unusable",
-];
-
-/** Default severity per kind. A link that silently points at the wrong page is
- * an error; one that degrades to readable plain text is a warning. */
-export const DIAGNOSTIC_SEVERITY: Record<LinkDiagnosticKind, DiagnosticSeverity> = {
-	"target-not-in-vault": "warning",
-	"target-excluded": "warning",
-	"target-not-published": "warning",
-	"ambiguous-stem-resolved": "warning",
-	"ambiguous-stem-unresolved": "error",
-	"folder-not-published": "warning",
-	"asset-link-dropped": "warning",
-	"absolute-link-unresolved": "warning",
-	"block-ref-dropped": "warning",
-	"landing-conflict": "error",
-	"title-truncated": "warning",
-	"root-landing-refused": "warning",
-	"title-collides-in-space": "error",
-	"title-collides-with-note": "error",
-	"settings-file-unusable": "error",
-};
-
-/** One-line human summary per kind, used by the report and the modal. */
-export const DIAGNOSTIC_LABEL: Record<LinkDiagnosticKind, string> = {
-	"target-not-in-vault": "Link target not found in the vault",
-	"target-excluded": "Link target is excluded from publishing",
-	"target-not-published": "Link target is not published",
-	"ambiguous-stem-resolved": "Ambiguous link resolved to the publishable candidate",
-	"ambiguous-stem-unresolved": "Ambiguous link — several publishable candidates",
-	"folder-not-published": "Folder link has no published folder page",
-	"asset-link-dropped": "Asset link rendered as plain text",
-	"absolute-link-unresolved": "Absolute path did not resolve to a published page",
-	"block-ref-dropped": "Block reference dropped (no Confluence equivalent)",
-	"landing-conflict": "Folder has more than one landing-file candidate",
-	"title-truncated": "Title shortened to fit Confluence's 255-character limit",
-	"root-landing-refused": "Root landing not written into the parent page",
-	"title-collides-in-space": "Title already used by a page outside the publish tree",
-	"title-collides-with-note": "Title already used by a page published from another note",
-	"settings-file-unusable": "File named in the settings could not be used",
-};
-
-export type DiagnosticSink = (diagnostic: LinkDiagnostic) => void;
-
-/** Build a diagnostic, filling in the kind's default severity. */
+/** Build a diagnostic with its kind's severity. */
 export function makeDiagnostic(
 	kind: LinkDiagnosticKind,
 	sourcePath: string,
@@ -109,24 +66,18 @@ export function makeDiagnostic(
 ): LinkDiagnostic {
 	return {
 		kind,
-		severity: DIAGNOSTIC_SEVERITY[kind],
+		severity: DIAGNOSTICS[kind].severity,
 		sourcePath,
 		target,
 		...(display !== undefined ? { display } : {}),
 	};
 }
 
-/** The console/`onWarning` rendering of a diagnostic (back-compat string sink). */
-export function diagnosticMessage(d: LinkDiagnostic): string {
-	const shown = d.display && d.display !== d.target ? ` (shown as "${d.display}")` : "";
-	return `${DIAGNOSTIC_LABEL[d.kind]}: ${d.target}${shown} — in ${d.sourcePath || "(unknown page)"}`;
-}
-
 /** Count diagnostics per kind. Every kind is present, so callers can render 0s. */
 export function summariseDiagnostics(diagnostics: readonly LinkDiagnostic[]): Record<LinkDiagnosticKind, number> {
 	const summary = {} as Record<LinkDiagnosticKind, number>;
-	for (const kind of LINK_DIAGNOSTIC_KINDS) summary[kind] = 0;
-	for (const d of diagnostics) summary[d.kind] = (summary[d.kind] ?? 0) + 1;
+	for (const kind of DIAGNOSTIC_KINDS) summary[kind] = 0;
+	for (const d of diagnostics) summary[d.kind]++;
 	return summary;
 }
 

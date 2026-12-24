@@ -139,9 +139,6 @@ export class StructuredPublisher extends Publisher {
 			throw new Error("Missing Space Key");
 		}
 		const spaceToPublishTo = parentPage.space;
-		// F7's safety check ran once for the whole publish (plugin.prepareRootLanding);
-		// the adaptor already knows the parent title and whether promotion is allowed.
-		this.structuredAdaptor.rootPageTitle = parentPage.title;
 
 		const files = await self.adaptor.getMarkdownFilesToUpload();
 		// ── the only change vs. the stock publisher ──────────────────────────
@@ -235,7 +232,7 @@ export class StructuredPublisher extends Publisher {
 	 * the parent page and the re-parent pass leaves it alone.
 	 */
 	private buildRootNode(folderTree: Any, parentPage: Any): Any | undefined {
-		if (!this.structuredAdaptor.rootLandingAllowed) return undefined;
+		if (!this.structuredAdaptor.rootLanding) return undefined;
 		const file = folderTree?.file;
 		// A root carrier with a synthetic "__folder__/…" path means no landing
 		// file was promoted into it — nothing to write.
@@ -292,7 +289,7 @@ export class StructuredPublisher extends Publisher {
 	 * fail the whole page.
 	 */
 	private async uploadAttachments(nodes: Any[], client: Any): Promise<void> {
-		if (this.structuredAdaptor.nav.assetLinkMode !== "attach") return;
+		if (this.structuredAdaptor.settings.assetLinkMode !== "attach") return;
 		for (const node of nodes) {
 			const sourcePath: string = node?.file?.absoluteFilePath ?? "";
 			const pageId: string = node?.file?.pageId ?? "";

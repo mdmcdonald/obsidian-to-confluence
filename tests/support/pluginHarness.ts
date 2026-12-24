@@ -3,8 +3,9 @@
  * Center, so a test can drive `doPublish` the way the commands do.
  */
 import { TFile, TFolder } from "obsidian";
-import ConfluencePlugin, { type ObsidianPluginSettings } from "../../src/main";
+import ConfluencePlugin from "../../src/main";
 import type { UploadResults } from "../../src/publishResults";
+import type { ObsidianPluginSettings } from "../../src/settings";
 import { MockDataCenter, PARENT_ID } from "./mockDataCenter";
 import { setTransport, shown, type Plugin as StubPlugin } from "./obsidianStub";
 

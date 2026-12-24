@@ -14,8 +14,10 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 
 ## Structure
 
-- `src/main.ts`: the plugin entry point, with the settings (`ObsidianPluginSettings` and the defaults in `loadSettings()`), the commands and the publish run.
-- `src/adaptors/obsidian.ts`: `ObsidianAdaptor`, which reads notes and frontmatter for the library and resolves titles, links, labels and the local page tree.
+- `src/main.ts`: the plugin entry point, with the commands and the publish run.
+- `src/settings.ts`: `ObsidianPluginSettings`, its defaults and the migration of stored settings.
+- `src/adaptors/obsidian.ts`: `ObsidianAdaptor`, which reads notes and frontmatter from the vault, hands rendered Markdown to the library, and records diagnostics.
+- `src/publishIndex.ts`: the title of every note and folder page, worked out from the whole publish set. `src/linkResolver.ts` decides where each link goes, `src/metadataPanel.ts` renders frontmatter, and `src/publishHash.ts` decides whether a note has changed.
 - `src/StructuredPublisher.ts`: the library `Publisher` subclass that keeps the folder hierarchy; `src/folderTree.ts` builds that hierarchy.
 - `src/MyBaseClient.ts`: the Data Center HTTP client, with retries from `src/retry.ts`. `src/AdfToStorageFormat.ts` converts the library's ADF into storage format.
 - `src/obsidianPreprocess.ts`: rewrites Obsidian syntax (comments, wikilinks, relative links) before the library parses the Markdown.
@@ -27,8 +29,8 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 - Do not modify `@markdown-confluence/lib`. All behaviour lives in `src/`.
 - Put new logic in a module under `src/` that does not import `obsidian`, and test it in `tests/<module>.test.ts` with `node:test` and `node:assert/strict`, as `tests/folderTree.test.ts` does. Keep Obsidian-dependent code thin.
 - Test what a publish does to Confluence through `tests/support/pluginHarness.ts`, which runs the real plugin against an in-memory vault and a mock Data Center, as `tests/deletedNotes.test.ts` does.
-- Give every new setting a default that keeps the current behaviour: in `loadSettings()` in `src/main.ts`, or in `DEFAULT_NAVIGATION_SETTINGS` in `src/adaptors/obsidian.ts`. Expose it in `src/ConfluenceSettingTab.ts`.
-- When a change alters the rendered output, bump `PUBLISH_HASH_SCHEMA_VERSION` in `src/adaptors/obsidian.ts`, so that skip-unchanged republishes the affected pages.
+- Give every new setting a default in `DEFAULT_SETTINGS` in `src/settings.ts` that keeps the current behaviour, and expose it in `src/ConfluenceSettingTab.ts`. If it changes pages without changing their Markdown, add it to `RENDER_SETTINGS` in `src/publishHash.ts`.
+- When a change alters the rendered output, bump `PUBLISH_HASH_SCHEMA_VERSION` in `src/publishHash.ts`, so that skip-unchanged republishes the affected pages.
 - Report anything the user must act on through `UploadResults` (`src/publishResults.ts`) and the completion modal, not only on the console.
 - No release process is documented. The version is in `manifest.json` and `package.json`, and `CHANGELOG.md` has an `## Unreleased` section.
 - Background: `docs/codebase-audit.md` (Data Center 9.2 risks) and `docs/navigation-publishing-spec.md` (navigation features F1 to F13).

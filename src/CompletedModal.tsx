@@ -2,12 +2,7 @@ import { Modal, App } from "obsidian";
 import { createRoot, Root } from "react-dom/client";
 import React, { useState } from "react";
 import type { OrphanSummary, UploadResults } from "./publishResults";
-import {
-	DIAGNOSTIC_LABEL,
-	LINK_DIAGNOSTIC_KINDS,
-	rankPagesByDiagnostics,
-	summariseDiagnostics,
-} from "./linkDiagnostics";
+import { DIAGNOSTICS, DIAGNOSTIC_KINDS, rankPagesByDiagnostics, summariseDiagnostics } from "./linkDiagnostics";
 
 export interface UploadResultsProps {
 	uploadResults: UploadResults;
@@ -203,9 +198,9 @@ export const CompletedView: React.FC<UploadResultsProps> = ({ uploadResults }) =
 							</p>
 							<table className="result-table" style={{ fontSize: "12px", marginBottom: "8px" }}>
 								<tbody>
-									{LINK_DIAGNOSTIC_KINDS.filter((kind) => (diagnosticSummary[kind] ?? 0) > 0).map((kind) => (
+									{DIAGNOSTIC_KINDS.filter((kind) => (diagnosticSummary[kind] ?? 0) > 0).map((kind) => (
 										<tr key={kind}>
-											<td>{DIAGNOSTIC_LABEL[kind]}</td>
+											<td>{DIAGNOSTICS[kind].label}</td>
 											<td style={{ textAlign: "right" }}>{diagnosticSummary[kind]}</td>
 										</tr>
 									))}
@@ -228,7 +223,7 @@ export const CompletedView: React.FC<UploadResultsProps> = ({ uploadResults }) =
 														<span style={{ color: d.severity === "error" ? "#e74c3c" : "#f39c12" }}>
 															{d.severity === "error" ? "✗" : "⚠"}
 														</span>{" "}
-														{DIAGNOSTIC_LABEL[d.kind]}: {d.target}
+														{DIAGNOSTICS[d.kind].label}: {d.target}
 														{d.display && d.display !== d.target ? ` (${d.display})` : ""}
 													</li>
 												))}

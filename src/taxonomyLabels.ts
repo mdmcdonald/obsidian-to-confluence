@@ -3,6 +3,8 @@
 // and feed label search, the Content-by-Label macro, and label pages. Kept
 // dependency-free (no `obsidian` import) so it can be unit-tested directly.
 
+import { stripQuotes } from "./text";
+
 /** Frontmatter fields that can be projected onto Confluence labels. */
 export type TaxonomyLabelField = "tags" | "subject" | "type" | "domain" | "status" | "lifecycle_phase";
 
@@ -22,8 +24,7 @@ export const MAX_LABEL_LENGTH = 255;
  * usable remains (caller drops empties).
  */
 export function slugifyLabel(value: unknown): string {
-	return String(value ?? "")
-		.replace(/^["']|["']$/g, "") // strip surrounding quotes
+	return stripQuotes(String(value ?? ""))
 		.replace(/^[a-z][a-z0-9]*:/i, "") // strip leading namespace prefix
 		.toLowerCase()
 		.replace(/[^\p{L}\p{N}]+/gu, "-") // any run of non-alnum → single hyphen

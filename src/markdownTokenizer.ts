@@ -66,12 +66,12 @@ function tokenizeInlineCode(text: string): Segment[] {
 	return segments;
 }
 
-interface Fence {
+export interface Fence {
 	marker: "`" | "~";
 	length: number;
 }
 
-function openingFence(line: string): Fence | null {
+export function openingFence(line: string): Fence | null {
 	const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
 	if (!match) return null;
 	const run = match[1];
@@ -80,7 +80,7 @@ function openingFence(line: string): Fence | null {
 	return { marker: run[0] as Fence["marker"], length: run.length };
 }
 
-function closesFence(line: string, fence: Fence): boolean {
+export function closesFence(line: string, fence: Fence): boolean {
 	const match = /^ {0,3}(`+|~+)[\t ]*$/.exec(line);
 	return !!match && match[1][0] === fence.marker && match[1].length >= fence.length;
 }

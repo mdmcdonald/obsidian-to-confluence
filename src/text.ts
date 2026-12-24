@@ -1,0 +1,37 @@
+/** Small string helpers shared by the title, label, link and hash rules. */
+
+/**
+ * Remove the quotes around a value that arrived pre-quoted from YAML. Only a
+ * matching pair counts, and only when the same quote does not occur inside, so
+ * `What is "lift"` and `"Radar" and "sonar"` are left alone.
+ */
+export function stripQuotes(value: string): string {
+	return value.trim().replace(/^(["'])((?:(?!\1)[\s\S])*)\1$/, "$2");
+}
+
+/** A short, stable hash (FNV-1a) as 6 hex characters. */
+export function shortHash(value: string): string {
+	let h = 0x811c9dc5;
+	for (let i = 0; i < value.length; i++) {
+		h ^= value.charCodeAt(i);
+		h = Math.imul(h, 0x01000193);
+	}
+	return (h >>> 0).toString(16).padStart(8, "0").slice(0, 6);
+}
+
+/** A frontmatter value as a list of non-empty strings: one value counts as a list of one. */
+export function stringList(value: unknown): string[] {
+	if (value == null) return [];
+	return (Array.isArray(value) ? value : [value]).map((v) => stripQuotes(String(v)).trim()).filter((v) => v.length > 0);
+}
+
+/**
+ * A note's text without its frontmatter, with Unix line endings and no blank
+ * lines at the start. Every rule that reads a note's text works on this, so none
+ * of them can mistake frontmatter for content.
+ */
+export function noteBody(raw: string): string {
+	const text = raw.replace(/\r\n/g, "\n");
+	const frontmatter = /^---[\t ]*\n(?:[\s\S]*?\n)?---[\t ]*(?:\n|$)/.exec(text);
+	return text.slice(frontmatter?.[0].length ?? 0).replace(/^(?:[\t ]*\n)+/, "");
+}

@@ -1,5 +1,5 @@
 import type { UploadAdfFileResult } from "@markdown-confluence/lib";
-import type { TitleRename } from "./adaptors/obsidian";
+import type { TitleRename } from "./publishIndex";
 import type { LinkDiagnostic, LinkDiagnosticKind } from "./linkDiagnostics";
 
 export type { LinkDiagnostic, LinkDiagnosticKind } from "./linkDiagnostics";
