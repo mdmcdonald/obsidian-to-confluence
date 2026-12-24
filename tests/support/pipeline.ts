@@ -52,8 +52,8 @@ export function render(markdown: string, options?: StorageFormatOptions): Render
 	const sent = JSON.parse(JSON.stringify(node.file.contents), (_key, value) =>
 		value?.type === "file" ? { ...value, id: value.url.replace("file://", "") } : value,
 	);
-	const files = new Map(IMAGES.map((image) => [image, image]));
-	const page = convertAdfToStorageFormat(sent, files, options);
+	const fileNames = new Map(IMAGES.map((image) => [image, image]));
+	const page = convertAdfToStorageFormat(sent, { fileNames, ...options });
 	assertWellFormed(page);
 	return { page, problems, lost };
 }

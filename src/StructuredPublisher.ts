@@ -27,7 +27,7 @@ import SparkMD5 from "spark-md5";
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import type { AttachmentRequest } from "./attachments";
 import { isFolderPagePath, readablePath, type FolderTreeNode } from "./folderTree";
-import { makeDiagnostic } from "./linkDiagnostics";
+import { makeDiagnostic } from "./diagnostics";
 import type { DataCenterClient } from "./DataCenterClient";
 import { isPageNotFound } from "./httpError";
 import { checkPages, createMissingPages, type CheckedPages, type RemotePage } from "./pagePreflight";

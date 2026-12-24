@@ -76,36 +76,21 @@ export function derivePageLabels(
 }
 
 /**
- * Build a lookup of allowed labels from a controlled-vocabulary file. Every
- * string under ANY top-level list in the YAML counts as an allowed term, so the
- * corpus's `tag_vocabulary.yaml` can be copied in unchanged whatever its
- * grouping. Terms are compared in normalised (slugified) form.
+ * The terms of a vocabulary file, as labels: every value in any of its lists, however
+ * the lists are grouped. An entry with properties, such as `- name: radar`, counts as
+ * its first one.
  *
- * Deliberately a scanner rather than a YAML dependency: it accepts block lists
- * (`- term`) and inline flow lists (`key: [a, b]`), which is the whole shape a
- * vocabulary file needs.
+ * @param yaml the parsed file.
  */
-export function parseLabelAllowlist(content: string): Set<string> {
-	const allowed = new Set<string>();
-	const add = (raw: string) => {
-		const slug = slugifyLabel(raw);
-		if (slug) allowed.add(slug);
+export function vocabularyOf(yaml: unknown): Set<string> {
+	const terms = new Set<string>();
+	const read = (value: unknown, isTerm: boolean): void => {
+		if (Array.isArray(value)) value.forEach((entry) => read(entry, true));
+		else if (typeof value === "object" && value !== null)
+			Object.values(value).forEach((child, at) => read(child, isTerm && at === 0));
+		else if (isTerm) terms.add(slugifyLabel(value));
 	};
-	for (const line of content.replace(/\r\n/g, "\n").split("\n")) {
-		const trimmed = line.trim();
-		if (!trimmed || trimmed.startsWith("#")) continue;
-		const item = /^-\s+(.*)$/.exec(trimmed);
-		if (item) {
-			const value = item[1].split(" #")[0].trim();
-			// A list entry that is itself a mapping ("- name: foo") contributes its value.
-			const asMap = /^[A-Za-z0-9_-]+:\s*(.+)$/.exec(value);
-			add(asMap ? asMap[1] : value);
-			continue;
-		}
-		const flow = /^[A-Za-z0-9_-]+:\s*\[(.*)\]\s*$/.exec(trimmed);
-		if (flow) {
-			for (const part of flow[1].split(",")) add(part);
-		}
-	}
-	return allowed;
+	read(yaml, false);
+	terms.delete("");
+	return terms;
 }

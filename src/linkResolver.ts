@@ -8,7 +8,7 @@
  */
 import { attachmentNameFor, isAssetExtension, joinBaseUrl, type AttachmentRequest } from "./attachments";
 import { isLandingFileName } from "./folderTree";
-import type { LinkDiagnosticKind } from "./linkDiagnostics";
+import type { DiagnosticKind } from "./diagnostics";
 import type { LinkDestination, LinkProblem, PageLinks } from "./linkSyntax";
 import { resolveRelativePath, splitPath } from "./paths";
 import type { PublishIndex } from "./publishIndex";
@@ -39,7 +39,7 @@ function extensionOf(path: string): string {
 	return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
-function text(kind: LinkDiagnosticKind, detail?: string): LinkDestination {
+function text(kind: DiagnosticKind, detail?: string): LinkDestination {
 	return { kind: "text", problem: { kind, detail } };
 }
 
@@ -133,7 +133,7 @@ export class LinkResolver implements PageLinks {
 		return title === undefined ? undefined : { kind: "page", title, headings: this.vault.headingsOf(path), problem };
 	}
 
-	private whyNotPublished(path: string | undefined): LinkDiagnosticKind {
+	private whyNotPublished(path: string | undefined): DiagnosticKind {
 		if (path === undefined) return "target-not-in-vault";
 		return this.vault.isHeldBack(path) ? "target-excluded" : "target-not-published";
 	}
@@ -153,9 +153,9 @@ export class LinkResolver implements PageLinks {
 			if (this.settings.assetLinkMode === "attach") {
 				return { kind: "attachment", filename: attachmentNameFor(path, this.attachmentNames) };
 			}
-			const baseUrl = this.settings.assetLinkBaseUrl.trim();
-			if (this.settings.assetLinkMode === "base-url" && baseUrl) {
-				return { kind: "url", href: joinBaseUrl(baseUrl, path) };
+			const { assetLinkMode, assetLinkBaseUrl } = this.settings;
+			if (assetLinkMode === "base-url" && assetLinkBaseUrl) {
+				return { kind: "url", href: joinBaseUrl(assetLinkBaseUrl, path) };
 			}
 		}
 		return text("asset-link-dropped");

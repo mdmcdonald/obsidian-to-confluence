@@ -12,6 +12,20 @@ const SCALES: Record<PNGQuality, number> = { low: 1, medium: 1.5, high: 2 };
 /** Part of the name of a cached image. Change it when the same diagram would now be drawn differently. */
 const CACHE_VERSION = "v2";
 
+function cacheFolder(plugin: Plugin): string {
+	return `${plugin.manifest.dir}/mermaid-cache`;
+}
+
+/** Remove every cached image. Returns how many there were. */
+export async function clearDiagramCache(plugin: Plugin): Promise<number> {
+	const { adapter } = plugin.app.vault;
+	const folder = cacheFolder(plugin);
+	if (!(await adapter.exists(folder))) return 0;
+	const { files } = await adapter.list(folder);
+	for (const file of files) await adapter.remove(file);
+	return files.length;
+}
+
 export interface DiagramFailure {
 	reason: string;
 	/** Mermaid could not read the diagram, so trying again without an edit has no use. */
@@ -75,12 +89,8 @@ export class MermaidElectronPNGRenderer implements MermaidRenderer {
 		}
 	}
 
-	private get cacheDir(): string {
-		return `${this.plugin.manifest.dir}/mermaid-cache`;
-	}
-
 	private cachePath(source: string): string {
-		return `${this.cacheDir}/${SparkMD5.hash(source)}-${this.quality}-${CACHE_VERSION}.png`;
+		return `${cacheFolder(this.plugin)}/${SparkMD5.hash(source)}-${this.quality}-${CACHE_VERSION}.png`;
 	}
 
 	private async readCache(source: string): Promise<Buffer | undefined> {
@@ -98,7 +108,8 @@ export class MermaidElectronPNGRenderer implements MermaidRenderer {
 		const { adapter } = this.plugin.app.vault;
 		const path = this.cachePath(source);
 		try {
-			if (!(await adapter.exists(this.cacheDir))) await adapter.mkdir(this.cacheDir);
+			const folder = cacheFolder(this.plugin);
+			if (!(await adapter.exists(folder))) await adapter.mkdir(folder);
 			const { buffer, byteOffset, byteLength } = image;
 			await adapter.writeBinary(path, buffer.slice(byteOffset, byteOffset + byteLength) as ArrayBuffer);
 		} catch (error) {

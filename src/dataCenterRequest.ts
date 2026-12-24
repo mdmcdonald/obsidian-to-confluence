@@ -28,9 +28,8 @@ export function toDataCenterRequest(request: RequestConfig, toStorage: (adf: unk
 	if (adf) {
 		data.body = { storage: { value: toStorage(JSON.parse(adf.value)), representation: "storage" } };
 	}
-	// It uses only the last ancestor on an update, and has been seen to ignore the
-	// field when it holds the whole chain. StructuredPublisher moves the page if
-	// this does not (F13).
+	// The library sends the whole chain, but the field is for the direct parent (F13).
+	// The server this plugin is used with ignores it: see reparent.ts.
 	if (method === "PUT" && Array.isArray(data.ancestors)) data.ancestors = data.ancestors.slice(-1);
 	return { ...request, method, data };
 }

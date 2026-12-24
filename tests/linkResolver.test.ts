@@ -141,7 +141,7 @@ test("a link to a file follows the setting, however it is written", () => {
 		url,
 		dropped,
 	]);
-	assert.deepEqual(follow({ assetLinkMode: "base-url", assetLinkBaseUrl: " " }), [dropped, dropped, dropped]);
+	assert.deepEqual(follow({ assetLinkMode: "base-url", assetLinkBaseUrl: "" }), [dropped, dropped, dropped]);
 	assert.equal(shown(linksWith().links.relativeLink("gone.py")), "text [target-not-in-vault]");
 });
 

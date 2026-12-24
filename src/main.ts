@@ -4,8 +4,9 @@ import { CompletedModal } from "./CompletedModal";
 import { ConfluencePerPageForm } from "./ConfluencePerPageForm";
 import { ConfluenceSettingTab } from "./ConfluenceSettingTab";
 import { DataCenterClient } from "./DataCenterClient";
+import { isError } from "./diagnostics";
 import { checkNotes, formatDryRunReport, type DryRunResult } from "./dryRun";
-import { MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
+import { clearDiagramCache, MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
 import { pageFields, type valuesToWrite } from "./pageSettings";
 import type { UploadResults } from "./publishResults";
 import { PublishRun } from "./publishRun";
@@ -176,7 +177,7 @@ export default class ConfluencePlugin extends Plugin {
 			const notice = new Notice("Checking Confluence links and titles…", 0);
 			try {
 				const { counts, diagnostics, renames } = await this.runDryRun();
-				const errors = diagnostics.filter((d) => d.severity === "error").length;
+				const errors = diagnostics.filter(isError).length;
 				new Notice(
 					`Confluence check done — ${counts.publishablePages} page(s), ${renames.length} rename(s), ` +
 						`✗${errors} ⚠${diagnostics.length - errors}`,
@@ -232,18 +233,9 @@ export default class ConfluencePlugin extends Plugin {
 		}
 	}
 
-	/** Used by the settings tab "Clear cache" button. */
-	async clearMermaidCache(): Promise<number> {
-		const adapter = this.app.vault.adapter;
-		const dir = `${this.manifest.dir}/mermaid-cache`;
-		if (!(await adapter.exists(dir))) return 0;
-		const { files } = await adapter.list(dir);
-		let removed = 0;
-		for (const f of files) {
-			await adapter.remove(f);
-			removed++;
-		}
-		return removed;
+	/** Remove the diagrams that are kept. Returns how many there were. */
+	clearMermaidCache(): Promise<number> {
+		return clearDiagramCache(this);
 	}
 
 	override async onload() {

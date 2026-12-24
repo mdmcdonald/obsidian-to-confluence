@@ -63,7 +63,7 @@ export function parseRetryAfter(header: string | undefined | null, now = Date.no
  * Attachment uploads are the one request that is not sent again after a 5xx or no
  * answer. Data Center may have stored the file already, and every further upload
  * adds a version to it. The other writes are safe to repeat: a page update names
- * its version, and a page or property that exists is not created twice.
+ * its version, and a page that exists is not created twice.
  */
 export function isAttachmentUpload(url: string | undefined, method: string | undefined): boolean {
 	if (!url) return false;

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { DEFAULT_SETTINGS, settingsFrom } from "../src/settings";
+import { DEFAULT_SETTINGS, runSettings, settingsFrom } from "../src/settings";
 
 test("a first start gets the defaults, and changing them does not change the defaults", () => {
 	const settings = settingsFrom(null);
@@ -32,6 +32,27 @@ test('the old "First header page name" switch becomes the title source, and stil
 test("the unsupported archive action becomes a report", () => {
 	assert.equal(settingsFrom({ onDeletedNote: "archive" }).onDeletedNote, "report");
 	assert.equal(settingsFrom({ onDeletedNote: "trash" }).onDeletedNote, "trash");
+});
+
+test("a publish uses the typed settings without stray spaces and slashes, except in the password", () => {
+	const typed = {
+		...DEFAULT_SETTINGS,
+		confluenceBaseUrl: " https://confluence.example.test/wiki/ ",
+		confluenceParentId: " 123\n",
+		accessToken: " pat\n",
+		atlassianUserName: " publisher ",
+		atlassianPassword: " secret ",
+		assetLinkBaseUrl: " https://git.example.test/files ",
+	};
+	assert.partialDeepStrictEqual(runSettings(typed), {
+		confluenceBaseUrl: "https://confluence.example.test/wiki",
+		confluenceParentId: "123",
+		accessToken: "pat",
+		atlassianUserName: "publisher",
+		atlassianPassword: " secret ",
+		assetLinkBaseUrl: "https://git.example.test/files",
+	});
+	assert.equal(typed.accessToken, " pat\n", "what the author typed stays as it is");
 });
 
 test("records of folder pages, which no note backs, are dropped", () => {

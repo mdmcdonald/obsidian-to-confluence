@@ -5,14 +5,14 @@
  * Each pass works on text whose code is masked (see MaskedMarkdown). Where a link
  * leads is decided by linkResolver.ts.
  */
-import type { LinkDiagnosticKind } from "./linkDiagnostics";
+import type { DiagnosticKind } from "./diagnostics";
 import { linkReferences, normaliseReference } from "./markdownBlocks";
 import { escapeMarkdown, plainText } from "./plainText";
 import { decodeMark, encodeMark, splitAtMarks } from "./sentinels";
 import { decodeAddress } from "./text";
 
 export interface LinkProblem {
-	kind: LinkDiagnosticKind;
+	kind: DiagnosticKind;
 	/** What the author needs to know beyond the target, such as the candidates. */
 	detail?: string;
 }
@@ -40,7 +40,7 @@ export interface PageLinks {
 }
 
 /** Called for every link that does not lead where the author pointed it. */
-export type ReportLink = (kind: LinkDiagnosticKind, target: string, detail?: string) => void;
+export type ReportLink = (kind: DiagnosticKind, target: string, detail?: string) => void;
 
 export interface LinkPass {
 	links: PageLinks;

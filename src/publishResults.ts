@@ -1,6 +1,6 @@
 import type { UploadAdfFileResult } from "@markdown-confluence/lib";
 import type { TitleRename } from "./publishIndex";
-import type { LinkDiagnostic } from "./linkDiagnostics";
+import type { Diagnostic } from "./diagnostics";
 
 export type DeletedNoteAction = "off" | "report" | "trash";
 
@@ -35,5 +35,5 @@ export interface UploadResults {
 	/** Result of handling pages whose source note was removed, if any. */
 	orphansHandled?: OrphanSummary | null;
 	/** Everything the author has to look at that is not the failure of one note (F5). */
-	diagnostics?: LinkDiagnostic[];
+	diagnostics?: Diagnostic[];
 }

@@ -8,45 +8,40 @@
  */
 
 /** Where a link on the page goes. */
-export interface PageLink {
-	/**
-	 * "page": another Confluence page. "anchor": a heading on this page.
-	 * "attachment": a file attached to this page.
-	 */
-	kind: "page" | "anchor" | "attachment";
-	/** Title of the page, for kind "page". */
-	title?: string;
-	/** Name of the file, for kind "attachment". */
-	filename?: string;
-	/** Text of the heading the link leads to. */
-	anchor?: string;
+export type PageLink = (
+	| /** Another page, or the heading `anchor` on it. */ { kind: "page"; title: string; anchor?: string }
+	| /** A heading on this page. */ { kind: "anchor"; anchor: string }
+	| /** A file attached to this page. */ { kind: "attachment"; filename: string }
+) & {
 	/** The link's text. Confluence shows it as it is, without formatting. */
 	display: string;
-}
+};
 
 /** An image from the vault, by its path, or from outside, by its URL. */
-export interface PageImage {
-	path?: string;
-	url?: string;
+export type PageImage = ({ path: string; url?: undefined } | { url: string; path?: undefined }) & {
 	/** In pixels, when the author gave one. */
 	width?: number;
-}
+};
 
 /** The start of a quote, or of the Confluence macro that a callout becomes, or its end. */
 export type QuoteMark = { kind: "quote" } | { kind: "macro"; macro: string; title?: string } | { kind: "end" };
 
-/** What a mark can stand for. */
-export interface Mark {
-	link?: PageLink;
-	image?: PageImage;
+interface Marked {
+	link: PageLink;
+	image: PageImage;
 	/** A code span. */
-	code?: string;
+	code: string;
 	/** TeX. */
-	maths?: string;
+	maths: string;
 	/** TeX that is shown on lines of its own. */
-	mathsBlock?: string;
-	quote?: QuoteMark;
+	mathsBlock: string;
+	quote: QuoteMark;
 }
+
+/** What a mark stands for: exactly one of these. */
+export type Mark = {
+	[Kind in keyof Marked]: Pick<Marked, Kind> & { [Other in Exclude<keyof Marked, Kind>]?: undefined };
+}[keyof Marked];
 
 /** A character that the converter takes out, for a place that must not be empty. */
 export const INVISIBLE = "\u2060";
@@ -92,7 +87,7 @@ export const METADATA_LANGUAGE = "confluence-metadata";
 /** A single value in the metadata panel: plain text or a page link. */
 export interface MetaValue {
 	text: string;
-	link?: { title: string; anchor?: string; display: string };
+	link?: Extract<PageLink, { kind: "page" }>;
 }
 
 export interface MetaField {

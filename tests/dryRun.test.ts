@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { formatDryRunReport, type DryRunInput } from "../src/dryRun";
-import { makeDiagnostic } from "../src/linkDiagnostics";
+import { makeDiagnostic } from "../src/diagnostics";
 
 // ---------------------------------------------------------------------------
 // Fixture

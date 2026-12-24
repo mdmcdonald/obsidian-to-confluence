@@ -1,8 +1,8 @@
 import { Modal, type App } from "obsidian";
 import { createRoot, type Root } from "react-dom/client";
 import React, { useState, type ReactNode } from "react";
-import { DIAGNOSTICS, DIAGNOSTIC_KINDS, rankPagesByDiagnostics, summariseDiagnostics } from "./linkDiagnostics";
-import type { LinkDiagnostic, PageDiagnosticCount } from "./linkDiagnostics";
+import { DIAGNOSTICS, DIAGNOSTIC_KINDS, isError, rankPagesByDiagnostics, summariseDiagnostics } from "./diagnostics";
+import type { Diagnostic, PageDiagnosticCount } from "./diagnostics";
 import type { TitleRename } from "./publishIndex";
 import type { FailedFile, OrphanSummary, UploadResults } from "./publishResults";
 
@@ -110,10 +110,11 @@ const PageDiagnostics: React.FC<{ page: PageDiagnosticCount }> = ({ page }) => (
 	<li>
 		<Expandable label={`${page.sourcePath || "(unknown page)"} — ✗${page.errors} ⚠${page.warnings}`}>
 			<ul style={{ ...LIST, paddingLeft: "16px" }}>
-				{page.diagnostics.map(({ display, kind, severity, target }, index) => (
+				{page.diagnostics.map((diagnostic, index) => (
 					<li key={index}>
-						{severity === "error" ? "✗" : "⚠"} {DIAGNOSTICS[kind].label}: <span style={CODE}>{target}</span>
-						{display && display !== target ? ` (${display})` : ""}
+						{isError(diagnostic) ? "✗" : "⚠"} {DIAGNOSTICS[diagnostic.kind].label}:{" "}
+						<span style={CODE}>{diagnostic.subject}</span>
+						{diagnostic.detail && diagnostic.detail !== diagnostic.subject ? ` (${diagnostic.detail})` : ""}
 					</li>
 				))}
 			</ul>
@@ -124,10 +125,10 @@ const PageDiagnostics: React.FC<{ page: PageDiagnosticCount }> = ({ page }) => (
 const PAGES_SHOWN = 10;
 
 /** What the author has to look at. A page with a problem is usually published all the same. */
-const Diagnostics: React.FC<{ diagnostics: LinkDiagnostic[] }> = ({ diagnostics }) => {
+const Diagnostics: React.FC<{ diagnostics: Diagnostic[] }> = ({ diagnostics }) => {
 	const summary = summariseDiagnostics(diagnostics);
 	const pages = rankPagesByDiagnostics(diagnostics);
-	const errors = diagnostics.filter(({ severity }) => severity === "error").length;
+	const errors = diagnostics.filter(isError).length;
 	return (
 		<Box colour={PURPLE} title={`${diagnostics.length} problem(s) found — ${errors} error(s)`}>
 			<p style={SMALL}>&quot;Check Confluence links and titles&quot; finds most of these before a publish.</p>

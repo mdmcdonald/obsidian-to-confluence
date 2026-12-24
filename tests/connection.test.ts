@@ -27,7 +27,6 @@ test("asks for the credentials of the chosen method only", () => {
 	assert.match(connectionProblem({ ...withPassword, usePersonalAccessToken: true }) ?? "", /Personal Access Token/);
 	assert.match(connectionProblem({ ...withToken, usePersonalAccessToken: false }) ?? "", /username/);
 	assert.match(connectionProblem({ ...withPassword, atlassianPassword: "" }) ?? "", /password/);
-	assert.match(connectionProblem({ ...withToken, accessToken: "  " }) ?? "", /Personal Access Token/);
 });
 
 test("rejects an address that is missing, incomplete or not HTTP", () => {
@@ -45,7 +44,7 @@ test("needs a parent page id to publish, but not to connect", () => {
 });
 
 test("sends the token, or the user name and password in UTF-8", () => {
-	assert.equal(authorizationHeader({ ...withToken, accessToken: " pat\n" }), "Bearer pat");
+	assert.equal(authorizationHeader(withToken), "Bearer pat");
 	const [scheme, credentials] = authorizationHeader(withPassword).split(" ");
 	assert.equal(scheme, "Basic");
 	assert.equal(Buffer.from(credentials, "base64").toString("utf8"), "publisher:pässword");

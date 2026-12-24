@@ -49,7 +49,7 @@ test("a parent page that someone edited since the last publish is left alone, an
 
 	assert.equal(h.dc.page("Home").body, "<p>By hand</p>");
 	assert.deepEqual(
-		results.diagnostics?.map(({ kind, target }) => [kind, target]),
+		results.diagnostics?.map(({ kind, subject }) => [kind, subject]),
 		[["root-landing-refused", "the parent page has content last edited by alice"]],
 	);
 	assert.match(h.dc.page("README").body, /Welcome again/, "the note gets a page of its own instead");
@@ -62,7 +62,7 @@ test("a root landing note that is not where the page tree starts is reported", a
 		const { diagnostics } = await h.dryRun();
 		assert.deepEqual((await h.publish()).diagnostics, diagnostics, "a publish says the same as the check");
 		assert.equal(h.dc.page("Home").body, "");
-		return diagnostics.map(({ kind, target }) => `${kind}: ${target}`);
+		return diagnostics.map(({ kind, subject }) => `${kind}: ${subject}`);
 	};
 	const shared = "which is the folder that all published notes share";
 	assert.deepEqual(await reasons({ "Docs/a.md": "A", "Docs/Sub/b.md": "B" }), [

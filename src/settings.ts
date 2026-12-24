@@ -157,6 +157,9 @@ export function runSettings(settings: ObsidianPluginSettings): ObsidianPluginSet
 	const run = structuredClone(settings);
 	run.confluenceBaseUrl = run.confluenceBaseUrl.trim().replace(/\/+$/, "");
 	run.confluenceParentId = run.confluenceParentId.trim();
+	run.accessToken = run.accessToken.trim();
+	run.atlassianUserName = run.atlassianUserName.trim();
+	run.assetLinkBaseUrl = run.assetLinkBaseUrl.trim();
 	run.folderToPublish = vaultPath(run.folderToPublish);
 	run.excludeListFile = vaultPath(run.excludeListFile);
 	run.labelAllowlistFile = vaultPath(run.labelAllowlistFile);

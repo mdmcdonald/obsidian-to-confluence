@@ -167,7 +167,7 @@ test("the metadata panel is a Page Properties macro with links to related pages"
 		{ label: "Type", values: [{ text: "Tool & rig" }, { text: "x<sub>2</sub>" }] },
 		{
 			label: "Parent",
-			values: [{ text: "P", link: { title: "Overview", anchor: "Section One", display: "P" } }],
+			values: [{ text: "P", link: { kind: "page", title: "Overview", anchor: "Section One", display: "P" } }],
 		},
 		{ label: "Empty", values: [] },
 	];

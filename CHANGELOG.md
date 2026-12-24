@@ -148,6 +148,9 @@ themselves change. After that, unchanged notes really are skipped.
 * Stop at once, with one message, when the parent page or the account cannot be read.
 * Accept stray slashes and backslashes in the folder and file settings, and report a label
   vocabulary file that lists no terms.
+* Read the label vocabulary file with Obsidian's own YAML parser. Before, the terms of a list in
+  square brackets were lost when it went on over several lines. A file that is not valid YAML
+  is now reported, and labels are then not filtered.
 * With "Preserve folder structure" off, publish every note directly under the parent page, as
   the setting says. Before, each batch still made folder pages of its own, some of which
   replaced notes with the same title, and a README at the top was not published. Attached

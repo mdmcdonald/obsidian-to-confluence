@@ -23,6 +23,24 @@ import {
 
 type AdfNode = any;
 
+/** How LaTeX is shown (see StorageFormatOptions). */
+export type LatexRendering = "appfire" | "fallback";
+
+export interface StorageFormatOptions {
+	/**
+	 * How to render LaTeX. "appfire" emits the mathblock/mathinline macros (the
+	 * default, correct when the LaTeX Math app is installed); "fallback" emits a
+	 * `latex` code macro / inline `<code>` so the source stays readable on an
+	 * instance without the app, where the macros would render as error boxes.
+	 */
+	latexRendering?: LatexRendering;
+	/** Attachment id → file name. Leave it out before anything has been uploaded, as in a dry run. */
+	fileNames?: ReadonlyMap<string, string>;
+}
+
+/** What every part of one page is converted with. */
+type PageContext = StorageFormatOptions & Required<Pick<StorageFormatOptions, "latexRendering">>;
+
 // Obsidian highlight ==text==. Confluence DC has no native highlight feature or
 // macro (Cloud-only), so we emit a best-effort inline span. background-color on
 // a span renders in DC but is undocumented and may be normalised/stripped on a
@@ -51,19 +69,19 @@ function escapeHtml(text: string): string {
 // Only bare tags, not ones with attributes: "max<strong value>100" is prose.
 const INLINE_TAG_OR_HIGHLIGHT = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)\s*\/?>|==/g;
 
-function convertChildren(node: AdfNode): string {
+function convertChildren(node: AdfNode, context: PageContext): string {
 	if (!node.content || !Array.isArray(node.content)) return "";
-	return convertBlocks(node.content);
+	return convertBlocks(node.content, context);
 }
 
 /** Convert siblings, and put quotes and callouts back together (see quoteBlocks.ts). */
-function convertBlocks(nodes: AdfNode[]): string {
+function convertBlocks(nodes: AdfNode[], context: PageContext): string {
 	const unclosed: string[] = [];
 	let out = "";
 	for (const node of nodes) {
 		const mark = quoteMarkOf(node);
 		if (mark === undefined) {
-			const html = convertNode(node);
+			const html = convertNode(node, context);
 			// What is left of a comment, for example.
 			if (html !== "<p></p>") out += html;
 		} else if (mark.kind === "end") {
@@ -85,14 +103,14 @@ function quoteMarkOf(node: AdfNode): QuoteMark | undefined {
 }
 
 /** Maths on lines of its own ends the paragraph it is in, and the text after it starts another. */
-function convertParagraph(node: AdfNode): string {
+function convertParagraph(node: AdfNode, context: PageContext): string {
 	const content: AdfNode[] = (node.content ?? []).flatMap(splitNode);
 	const mathsAt = content.findIndex((child) => mathsBlockOf(child) !== undefined);
-	if (mathsAt < 0) return `<p>${convertInlineContent(content)}</p>`;
+	if (mathsAt < 0) return `<p>${convertInlineContent(content, context)}</p>`;
 	return (
-		convertPart(content.slice(0, mathsAt)) +
-		renderBlockMaths(mathsBlockOf(content[mathsAt]) ?? "") +
-		convertPart(content.slice(mathsAt + 1))
+		convertPart(content.slice(0, mathsAt), context) +
+		renderBlockMaths(mathsBlockOf(content[mathsAt]) ?? "", context) +
+		convertPart(content.slice(mathsAt + 1), context)
 	);
 }
 
@@ -101,8 +119,8 @@ function mathsBlockOf(node: AdfNode): string | undefined {
 }
 
 /** One side of the maths in a paragraph, without the line break next to it. */
-function convertPart(content: AdfNode[]): string {
-	const html = convertParagraph({ content });
+function convertPart(content: AdfNode[], context: PageContext): string {
+	const html = convertParagraph({ content }, context);
 	return html
 		.replace(/^<p>(?:\s|<br \/>)+/, "<p>")
 		.replace(/(?:\s|<br \/>)+<\/p>$/, "</p>")
@@ -119,7 +137,7 @@ function isCode(node: AdfNode): boolean {
 	return Array.isArray(node?.marks) && node.marks.some((mark: AdfNode) => mark?.type === "code");
 }
 
-function convertText(node: AdfNode): string {
+function convertText(node: AdfNode, context: PageContext): string {
 	const text: string = node.text ?? "";
 	const marks: AdfNode[] = (node.marks ?? []).filter((mark: AdfNode) => mark && !isFileNameLink(mark, text));
 	const mark = isCode(node) ? undefined : decodeMark(text);
@@ -127,7 +145,7 @@ function convertText(node: AdfNode): string {
 	// Neither a page link nor a macro can be in another link.
 	return applyMarks(
 		marks.filter(({ type }) => type !== "link"),
-		renderMark(mark),
+		renderMark(mark, context),
 	);
 }
 
@@ -141,10 +159,10 @@ function convertPlainText(text: string): string {
 		.join("");
 }
 
-function renderMark({ link, maths, mathsBlock }: Mark): string {
+function renderMark({ link, maths, mathsBlock }: Mark, context: PageContext): string {
 	if (link) return renderLink(link);
-	if (maths !== undefined) return renderInlineMaths(maths);
-	return mathsBlock === undefined ? "" : renderBlockMaths(mathsBlock);
+	if (maths !== undefined) return renderInlineMaths(maths, context);
+	return mathsBlock === undefined ? "" : renderBlockMaths(mathsBlock, context);
 }
 
 /** The first mark is the outermost. */
@@ -157,9 +175,9 @@ function isFileNameLink({ type, attrs }: AdfNode, text: string): boolean {
 	return type === "link" && attrs?.href === `http://${text}` && /^[^/]+\.(?:md|py|rs|sh|so)$/i.test(text);
 }
 
-function renderInlineMaths(tex: string): string {
+function renderInlineMaths(tex: string, context: PageContext): string {
 	// Without the LaTeX Math app, `mathinline` shows as an "unknown macro" error.
-	if (activeLatexRendering === "fallback") return `<code>${escapeHtml(tex)}</code>`;
+	if (context.latexRendering === "fallback") return `<code>${escapeHtml(tex)}</code>`;
 	return (
 		`<ac:structured-macro ac:name="mathinline">` +
 		`<ac:parameter ac:name="body">${escapeHtml(tex)}</ac:parameter>` +
@@ -173,23 +191,17 @@ function escapeCdataEnd(text: string): string {
 	return text.replace(NOT_IN_XML, "").replace(/]]>/g, "]]]]><![CDATA[>");
 }
 
-function renderLink(p: PageLink): string {
-	const body = `<ac:plain-text-link-body><![CDATA[${escapeCdataEnd(p.display ?? "")}]]></ac:plain-text-link-body>`;
-	// Confluence heading auto-anchors are the heading text with whitespace
-	// removed (case + punctuation preserved) — verified against Atlassian DC
-	// docs. NB: fragile for headings with special characters, but the page
-	// link still resolves even when the anchor does not.
-	const anchorAttr = p.anchor ? ` ac:anchor="${escapeHtml(p.anchor.replace(/\s+/g, ""))}"` : "";
-	if (p.kind === "attachment") {
-		// A file uploaded to THIS page (a script, notebook, dataset). Anchors have
-		// no meaning for an attachment, so they are dropped.
-		return `<ac:link>` + `<ri:attachment ri:filename="${escapeHtml(p.filename ?? "")}" />` + body + `</ac:link>`;
+function renderLink(link: PageLink): string {
+	const body = `<ac:plain-text-link-body><![CDATA[${escapeCdataEnd(link.display)}]]></ac:plain-text-link-body>`;
+	if (link.kind === "attachment") {
+		return `<ac:link><ri:attachment ri:filename="${escapeHtml(link.filename)}" />${body}</ac:link>`;
 	}
-	if (p.kind === "anchor") {
-		// Same-page heading link — no <ri:page>.
-		return `<ac:link${anchorAttr}>${body}</ac:link>`;
-	}
-	return `<ac:link${anchorAttr}>` + `<ri:page ri:content-title="${escapeHtml(p.title ?? "")}" />` + body + `</ac:link>`;
+	// The anchor of a heading is its text without the spaces, case and punctuation
+	// kept (Atlassian's Data Center documentation). If it is wrong for a heading with
+	// unusual characters, the link still leads to the page.
+	const anchor = link.anchor ? ` ac:anchor="${escapeHtml(link.anchor.replace(/\s+/g, ""))}"` : "";
+	const page = link.kind === "page" ? `<ri:page ri:content-title="${escapeHtml(link.title)}" />` : "";
+	return `<ac:link${anchor}>${page}${body}</ac:link>`;
 }
 
 /**
@@ -198,21 +210,12 @@ function renderLink(p: PageLink): string {
  * become ac:links; everything else is plain text. The details macro also lets
  * Confluence roll these up in a Page Properties Report.
  */
-function renderMetadataPanel(fields: MetaField[]): string {
+function renderMetadataPanel(fields: MetaField[], context: PageContext): string {
 	const rows = fields
 		.filter((f) => f.values && f.values.length > 0)
 		.map((f) => {
 			const vals = f.values
-				.map((v) =>
-					v.link
-						? renderLink({
-								kind: "page",
-								title: v.link.title,
-								anchor: v.link.anchor,
-								display: v.link.display,
-							})
-						: convertInlineContent([{ type: "text", text: v.text }]),
-				)
+				.map((v) => (v.link ? renderLink(v.link) : convertInlineContent([{ type: "text", text: v.text }], context)))
 				.join(", ");
 			return `<tr><th><p>${escapeHtml(f.label)}</p></th><td><p>${vals}</p></td></tr>`;
 		})
@@ -303,16 +306,16 @@ function touchesText(piece: InlinePiece | undefined, edge: RegExp): boolean {
 	return piece.node?.type !== "text" || edge.test(piece.node.text ?? "");
 }
 
-function convertInlineContent(content: AdfNode[] | undefined): string {
+function convertInlineContent(content: AdfNode[] | undefined, context: PageContext): string {
 	if (!Array.isArray(content)) return "";
 	const pieces = content.flatMap(splitNode).flatMap(splitAtTags);
 	const paired = pairTags(pieces);
 	return pieces
 		.map((piece, at) => {
-			if ("node" in piece) return convertNode(piece.node);
+			if ("node" in piece) return convertNode(piece.node, context);
 			const { name, literal } = piece.tag;
 			const role = paired.get(at);
-			if (role === undefined) return convertText(literal);
+			if (role === undefined) return convertText(literal, context);
 			if (name === HIGHLIGHT) return role === "open" ? HIGHLIGHT_OPEN : HIGHLIGHT_CLOSE;
 			return role === "open" ? `<${name}>` : `</${name}>`;
 		})
@@ -350,12 +353,12 @@ function applyMark(mark: AdfNode, innerHtml: string): string {
 	}
 }
 
-function convertCodeBlock(node: AdfNode): string {
+function convertCodeBlock(node: AdfNode, context: PageContext): string {
 	const language: string | undefined = node.attrs?.language;
 	const code: string = node.content?.map((child: AdfNode) => child.text ?? "").join("") ?? "";
 	if (language === METADATA_LANGUAGE) {
 		const fields = decodeBlock(METADATA_LANGUAGE, code);
-		if (fields) return renderMetadataPanel(fields);
+		if (fields) return renderMetadataPanel(fields, context);
 	}
 	return renderCode(code, language);
 }
@@ -372,8 +375,8 @@ function renderCode(code: string, language?: string): string {
 	);
 }
 
-function renderBlockMaths(tex: string): string {
-	if (activeLatexRendering === "fallback") return renderCode(tex, "latex");
+function renderBlockMaths(tex: string, context: PageContext): string {
+	if (context.latexRendering === "fallback") return renderCode(tex, "latex");
 	return (
 		`<ac:structured-macro ac:name="mathblock">` +
 		`<ac:plain-text-body><![CDATA[${escapeCdataEnd(tex)}]]></ac:plain-text-body>` +
@@ -381,16 +384,7 @@ function renderBlockMaths(tex: string): string {
 	);
 }
 
-// Module-level reference to the active file map during conversion.
-// Set by convertAdfToStorageFormat() and used by convertMedia() to resolve
-// attachment filenames for media nodes that only have collection/id (e.g. mermaid).
-let activeFileMap: Map<string, string> | undefined;
-
-/** LaTeX rendering strategy for the current conversion (see StorageFormatOptions). */
-export type LatexRendering = "appfire" | "fallback";
-let activeLatexRendering: LatexRendering = "appfire";
-
-function convertMedia(node: AdfNode): string {
+function convertMedia(node: AdfNode, context: PageContext): string {
 	const attrs = node.attrs ?? {};
 	let filename = attrs.__fileName || attrs.alt || "";
 	const displayWidth = attrs.__displayWidth ?? attrs.width;
@@ -400,21 +394,19 @@ function convertMedia(node: AdfNode): string {
 		return `<ac:image${width}>` + `<ri:url ri:value="${escapeHtml(attrs.url ?? "")}" />` + `</ac:image>`;
 	}
 
-	// If no filename, try resolving from the attachment file map (populated
-	// from attachment upload responses). This handles media nodes created by
-	// MermaidRendererPlugin which only have collection/id but no __fileName.
-	if (!filename && attrs.id && activeFileMap) {
-		const lookupId = String(attrs.id);
-		filename = activeFileMap.get(lookupId) ?? "";
-	}
+	// A diagram has no file name of its own.
+	if (!filename && attrs.id) filename = context.fileNames?.get(String(attrs.id)) ?? "";
 
 	// File attachment
 	if (filename) {
 		return `<ac:image${width}>` + `<ri:attachment ri:filename="${escapeHtml(filename)}" />` + `</ac:image>`;
 	}
 
-	// Fallback: no filename could be resolved
-	console.warn(`[ADF→Storage] Media node with no resolvable filename: id=${attrs.id}, collection=${attrs.collection}`);
+	if (context.fileNames) {
+		console.warn(
+			`[ADF→Storage] Media node with no resolvable filename: id=${attrs.id}, collection=${attrs.collection}`,
+		);
+	}
 	return "";
 }
 
@@ -422,12 +414,14 @@ function convertMedia(node: AdfNode): string {
  * A panel or an expand section from an `adf` code block. Callouts do not come this
  * way: see quoteBlocks.ts.
  */
-function convertPanel(node: AdfNode): string {
-	return openMacro(calloutMacro(node.attrs?.panelType ?? "info"), undefined) + convertChildren(node) + MACRO_END;
+function convertPanel(node: AdfNode, context: PageContext): string {
+	return (
+		openMacro(calloutMacro(node.attrs?.panelType ?? "info"), undefined) + convertChildren(node, context) + MACRO_END
+	);
 }
 
-function convertExpand(node: AdfNode): string {
-	return openMacro("expand", node.attrs?.title) + convertChildren(node) + MACRO_END;
+function convertExpand(node: AdfNode, context: PageContext): string {
+	return openMacro("expand", node.attrs?.title) + convertChildren(node, context) + MACRO_END;
 }
 
 /**
@@ -439,9 +433,9 @@ function convertExpand(node: AdfNode): string {
  * Macro params come from `attrs.parameters.macroParams` (each `{ value }`); a
  * bodiedExtension's children become the macro's rich-text body.
  */
-function convertExtension(node: AdfNode): string {
+function convertExtension(node: AdfNode, context: PageContext): string {
 	const macro = node.attrs?.extensionKey;
-	if (!macro) return convertChildren(node); // not a macro we can name — fall back
+	if (!macro) return convertChildren(node, context); // not a macro we can name — fall back
 	const macroParams = node.attrs?.parameters?.macroParams ?? {};
 	let params = "";
 	for (const key of Object.keys(macroParams)) {
@@ -450,7 +444,9 @@ function convertExtension(node: AdfNode): string {
 		params += `<ac:parameter ac:name="${escapeHtml(key)}">${escapeHtml(String(value))}</ac:parameter>`;
 	}
 	const body =
-		node.content && node.content.length > 0 ? `<ac:rich-text-body>${convertChildren(node)}</ac:rich-text-body>` : "";
+		node.content && node.content.length > 0
+			? `<ac:rich-text-body>${convertChildren(node, context)}</ac:rich-text-body>`
+			: "";
 	return `<ac:structured-macro ac:name="${escapeHtml(String(macro))}">${params}${body}</ac:structured-macro>`;
 }
 
@@ -483,7 +479,7 @@ function isPlaceholderCell(text: string): boolean {
 	return text === "" || /^(n\/?a|tbd|tbc|—|–|-{1,3}|\.{1,3}|\?|✓|✗|✔|✘|x)$/i.test(text);
 }
 
-function convertTable(node: AdfNode): string {
+function convertTable(node: AdfNode, context: PageContext): string {
 	const width = node.attrs?.width;
 	const layout = node.attrs?.layout;
 	let style = "";
@@ -517,7 +513,7 @@ function convertTable(node: AdfNode): string {
 					const tag = cell.type === "tableHeader" ? "th" : "td";
 					const align = rightCol[ci] ? "right" : undefined;
 					ci += Math.max(1, cell.attrs?.colspan ?? 1);
-					return convertTableCell(tag, cell, align);
+					return convertTableCell(tag, cell, context, align);
 				})
 				.join("");
 			return `<tr>${cells}</tr>`;
@@ -526,7 +522,7 @@ function convertTable(node: AdfNode): string {
 	return `<table${classAttr}${styleAttr}><tbody>${body}</tbody></table>`;
 }
 
-function convertTableCell(tag: string, node: AdfNode, align?: string): string {
+function convertTableCell(tag: string, node: AdfNode, context: PageContext, align?: string): string {
 	const attrs = node.attrs ?? {};
 	const parts: string[] = [];
 	if (attrs.colspan && attrs.colspan > 1) parts.push(` colspan="${attrs.colspan}"`);
@@ -538,7 +534,7 @@ function convertTableCell(tag: string, node: AdfNode, align?: string): string {
 	// convertInlineContent (not convertChildren) so ==highlights== render in
 	// cells too. Harmless when a cell wraps block content (paragraphs): those
 	// nodes are passed through convertNode unchanged.
-	return `<${tag}${parts.join("")}>${convertInlineContent(node.content)}</${tag}>`;
+	return `<${tag}${parts.join("")}>${convertInlineContent(node.content, context)}</${tag}>`;
 }
 
 const STATUS_COLOUR_TO_DC: Record<string, string> = {
@@ -552,57 +548,57 @@ const STATUS_COLOUR_TO_DC: Record<string, string> = {
 	purple: "Blue",
 };
 
-function convertNode(node: AdfNode): string {
+function convertNode(node: AdfNode, context: PageContext): string {
 	if (!node || !node.type) return "";
 
 	switch (node.type) {
 		case "doc":
-			return convertChildren(node);
+			return convertChildren(node, context);
 		case "paragraph":
-			return convertParagraph(node);
+			return convertParagraph(node, context);
 		case "heading": {
 			const level = node.attrs?.level ?? 1;
-			return `<h${level}>${convertInlineContent(node.content)}</h${level}>`;
+			return `<h${level}>${convertInlineContent(node.content, context)}</h${level}>`;
 		}
 		case "text":
-			return convertText(node);
+			return convertText(node, context);
 		case "hardBreak":
 			return `<br />`;
 		case "rule":
 			return `<hr />`;
 		case "bulletList":
-			return `<ul>${convertChildren(node)}</ul>`;
+			return `<ul>${convertChildren(node, context)}</ul>`;
 		case "orderedList":
-			return `<ol${node.attrs?.order > 1 ? ` start="${Number(node.attrs.order)}"` : ""}>${convertChildren(node)}</ol>`;
+			return `<ol${node.attrs?.order > 1 ? ` start="${Number(node.attrs.order)}"` : ""}>${convertChildren(node, context)}</ol>`;
 		case "listItem":
-			return `<li>${convertChildren(node)}</li>`;
+			return `<li>${convertChildren(node, context)}</li>`;
 		case "blockquote":
-			return `<blockquote>${convertChildren(node)}</blockquote>`;
+			return `<blockquote>${convertChildren(node, context)}</blockquote>`;
 		case "codeBlock":
-			return convertCodeBlock(node);
+			return convertCodeBlock(node, context);
 		case "table":
-			return convertTable(node);
+			return convertTable(node, context);
 		case "tableRow":
-			return `<tr>${convertChildren(node)}</tr>`;
+			return `<tr>${convertChildren(node, context)}</tr>`;
 		case "tableHeader":
-			return convertTableCell("th", node);
+			return convertTableCell("th", node, context);
 		case "tableCell":
-			return convertTableCell("td", node);
+			return convertTableCell("td", node, context);
 		case "mediaSingle":
-			return convertChildren(node);
+			return convertChildren(node, context);
 		case "mediaGroup":
-			return convertChildren(node);
+			return convertChildren(node, context);
 		case "media":
-			return convertMedia(node);
+			return convertMedia(node, context);
 		case "inlineCard":
 			return `<a href="${escapeHtml(node.attrs?.url ?? "")}">${escapeHtml(node.attrs?.url ?? "")}</a>`;
 		case "emoji":
 			return escapeHtml(String(node.attrs?.text ?? node.attrs?.shortName ?? ""));
 		case "panel":
-			return convertPanel(node);
+			return convertPanel(node, context);
 		case "expand":
 		case "nestedExpand":
-			return convertExpand(node);
+			return convertExpand(node, context);
 		case "status": {
 			const text = node.attrs?.text ?? "";
 			const rawColor = String(node.attrs?.color ?? "neutral").toLowerCase();
@@ -615,10 +611,10 @@ function convertNode(node: AdfNode): string {
 			);
 		}
 		case "taskList":
-			return `<ac:task-list>${convertChildren(node)}</ac:task-list>`;
+			return `<ac:task-list>${convertChildren(node, context)}</ac:task-list>`;
 		case "taskItem": {
 			const status = node.attrs?.state === "DONE" ? "complete" : "incomplete";
-			return `<ac:task><ac:task-status>${status}</ac:task-status><ac:task-body>${convertInlineContent(node.content)}</ac:task-body></ac:task>`;
+			return `<ac:task><ac:task-status>${status}</ac:task-status><ac:task-body>${convertInlineContent(node.content, context)}</ac:task-body></ac:task>`;
 		}
 		case "mention": {
 			const userKey = String(node.attrs?.id ?? "");
@@ -627,47 +623,15 @@ function convertNode(node: AdfNode): string {
 		case "extension":
 		case "inlineExtension":
 		case "bodiedExtension":
-			return convertExtension(node);
+			return convertExtension(node, context);
 		default:
 			// Unknown node type: render children if any, otherwise empty
 			console.warn(`[ADF→Storage] Unknown node type: ${node.type}`);
-			return convertChildren(node);
+			return convertChildren(node, context);
 	}
 }
 
-export interface StorageFormatOptions {
-	/**
-	 * How to render LaTeX. "appfire" emits the mathblock/mathinline macros (the
-	 * default, correct when the LaTeX Math app is installed); "fallback" emits a
-	 * `latex` code macro / inline `<code>` so the source stays readable on an
-	 * instance without the app, where the macros would render as error boxes.
-	 */
-	latexRendering?: LatexRendering;
-}
-
-/**
- * Convert an ADF document (as parsed JSON object) to Confluence storage format XHTML.
- * @param adf The ADF document JSON
- * @param fileMap Optional map of attachment ID → filename, used to resolve media nodes
- *               that only have id/collection (e.g. mermaid chart attachments)
- * @param options Rendering options (currently the LaTeX strategy)
- */
-export function convertAdfToStorageFormat(
-	adf: AdfNode,
-	fileMap?: Map<string, string>,
-	options?: StorageFormatOptions,
-): string {
-	activeFileMap = fileMap;
-	activeLatexRendering = options?.latexRendering ?? "appfire";
-	try {
-		if (!adf) return "";
-		if (adf.type === "doc") {
-			return convertChildren(adf);
-		}
-		// If it's not a doc node, try to convert it directly
-		return convertNode(adf);
-	} finally {
-		activeFileMap = undefined;
-		activeLatexRendering = "appfire";
-	}
+/** Convert an ADF document, or a part of one, to Confluence storage format (XHTML). */
+export function convertAdfToStorageFormat(adf: AdfNode, options: StorageFormatOptions = {}): string {
+	return convertNode(adf, { latexRendering: "appfire", ...options });
 }

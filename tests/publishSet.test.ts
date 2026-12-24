@@ -69,7 +69,7 @@ test("a pattern that cannot be read stops the publish, instead of letting its no
 	await assert.rejects(h.publish(), /Exclusion patterns: \[z-a\]\* cannot be read\. Nothing was published/);
 	assert.deepEqual(h.dc.titles(), ["Home"]);
 	assert.deepEqual(
-		(await h.dryRun()).diagnostics.map(({ kind, target, display }) => [kind, target, display]),
+		(await h.dryRun()).diagnostics.map(({ kind, subject, detail }) => [kind, subject, detail]),
 		[["setting-unusable", "Exclusion patterns", "[z-a]* cannot be read"]],
 	);
 
@@ -86,6 +86,15 @@ test("a check that breaks off is not shown as a failed publish", async () => {
 	await h.run("check-links");
 	assert.deepEqual(shown.modals, []);
 	assert.equal(shown.notices.at(-1), "Could not check the links and titles: No room");
+});
+
+test("only the terms in the label vocabulary become labels", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": { frontmatter: { tags: ["radar", "ad hoc"] } }, "vocabulary.yaml": 'domain: ["Radar", "ew"]' },
+		{ labelAllowlistFile: "vocabulary.yaml" },
+	);
+	await h.publish();
+	assert.deepEqual([...h.dc.page("a").labels], ["radar"]);
 });
 
 test("a missing label vocabulary is reported and labels are left unfiltered", async () => {

@@ -86,7 +86,7 @@ export function attachmentNameFor(vaultPath: string, claimed: Map<string, string
 
 /** Join a base URL with a vault-relative path, without doubling separators. */
 export function joinBaseUrl(baseUrl: string, vaultPath: string): string {
-	const base = baseUrl.trim().replace(/\/+$/, "");
+	const base = baseUrl.replace(/\/+$/, "");
 	const path = vaultPath.replace(/^\/+/, "");
 	const encoded = path
 		.split("/")
