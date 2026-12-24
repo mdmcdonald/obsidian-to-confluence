@@ -19,6 +19,12 @@ export function parentOf(path: string): string {
 	return splitPath(path).slice(0, -1).join("/");
 }
 
+/** The folders around a file or folder, outermost first: "a" and "a/b" for "a/b/c.md". */
+export function foldersAbove(path: string): string[] {
+	const folders = splitPath(path).slice(0, -1);
+	return folders.map((_, depth) => folders.slice(0, depth + 1).join("/"));
+}
+
 /** A path someone typed, as Obsidian writes paths: "/Docs\\Radar/" becomes "Docs/Radar". */
 export function vaultPath(typed: string): string {
 	return typed
@@ -39,16 +45,11 @@ export function isPathInFolder(filePath: string, folderPath: string): boolean {
 	return file === folder || file.startsWith(`${folder}/`);
 }
 
-/** The parts that all paths start with, as the library finds them. That of one path is the path itself. */
-export function commonPathOf(paths: readonly string[]): string {
-	const [first = [], ...others] = paths.map(splitPath);
-	const differs = first.findIndex((part, index) => others.some((other) => other[index] !== part));
-	return first.slice(0, differs < 0 ? undefined : differs).join("/");
-}
-
 /** The deepest folder that holds all of these notes. */
 export function commonFolderOf(paths: readonly string[]): string {
-	return commonPathOf(paths.map(parentOf));
+	const [first = [], ...others] = paths.map((path) => splitPath(parentOf(path)));
+	const differs = first.findIndex((part, index) => others.some((other) => other[index] !== part));
+	return first.slice(0, differs < 0 ? undefined : differs).join("/");
 }
 
 /** `path` without the parts it shares with the start of `base`. */

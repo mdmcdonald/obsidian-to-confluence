@@ -9,7 +9,7 @@ import { MermaidRendererPlugin } from "@markdown-confluence/lib";
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import { publishProblem } from "./connection";
 import type { DataCenterClient } from "./DataCenterClient";
-import { folderPagePath, isFolderPagePath, readablePath } from "./folderTree";
+import { isFolderPagePath, readablePath } from "./folderTree";
 import { makeDiagnostic } from "./diagnostics";
 import type { MermaidPngRenderer } from "./MermaidPngRenderer";
 import { handleOrphanPages } from "./orphanPages";
@@ -382,8 +382,8 @@ export class PublishRun {
 			parentPageId: settings.confluenceParentId,
 			server: settings.confluenceBaseUrl,
 			isFolderPending: (path) => {
-				const title = adaptor.index.titleOfFolderWithoutLanding(path);
-				return title !== undefined && !publisher.folderPages.has(folderPagePath(title));
+				const folderPage = adaptor.index.folderPageAfter(path);
+				return folderPage !== undefined && !publisher.folderPages.has(folderPage);
 			},
 		});
 		const action = settings.onDeletedNote;

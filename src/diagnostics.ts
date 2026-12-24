@@ -3,6 +3,7 @@
  * two landing notes, a page that could not be moved. The window with the results and
  * the report of a check (F6) both show these.
  */
+import { groupBy } from "./collections";
 
 interface DiagnosticRule {
 	/**
@@ -92,18 +93,11 @@ export interface PageDiagnosticCount {
  * warnings, then path) — the ordering the completion modal shows.
  */
 export function rankPagesByDiagnostics(diagnostics: readonly Diagnostic[]): PageDiagnosticCount[] {
-	const byPage = new Map<string, PageDiagnosticCount>();
-	for (const d of diagnostics) {
-		let entry = byPage.get(d.sourcePath);
-		if (!entry) {
-			entry = { sourcePath: d.sourcePath, errors: 0, warnings: 0, diagnostics: [] };
-			byPage.set(d.sourcePath, entry);
-		}
-		entry.diagnostics.push(d);
-		if (isError(d)) entry.errors++;
-		else entry.warnings++;
-	}
-	return [...byPage.values()].sort(
+	const pages = [...groupBy(diagnostics, ({ sourcePath }) => sourcePath)].map(([sourcePath, own]) => {
+		const errors = own.filter(isError).length;
+		return { sourcePath, errors, warnings: own.length - errors, diagnostics: own };
+	});
+	return pages.sort(
 		(a, b) => b.errors - a.errors || b.warnings - a.warnings || a.sourcePath.localeCompare(b.sourcePath),
 	);
 }

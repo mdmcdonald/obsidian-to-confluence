@@ -4,7 +4,7 @@
  * what it found in one Markdown note. Nothing is uploaded and no note is changed.
  */
 import type ObsidianAdaptor from "./adaptors/obsidian";
-import type { FolderTitleOrigin, LandingConflict } from "./folderTree";
+import type { FolderTitle, FolderTitleOrigin, LandingConflict } from "./folderTree";
 import {
 	DIAGNOSTIC_KINDS,
 	DIAGNOSTICS,
@@ -14,7 +14,7 @@ import {
 	type DiagnosticKind,
 } from "./diagnostics";
 import { NOT_PUBLISHED_REASON } from "./publishFilter";
-import type { FolderTitle, TitleRename } from "./publishIndex";
+import type { TitleRename } from "./publishIndex";
 import type { ObsidianPluginSettings } from "./settings";
 import { errorText } from "./text";
 
@@ -40,8 +40,8 @@ export interface DryRunInput {
 	/** The note whose text would replace that of the parent page. */
 	rootLanding?: string;
 	renames: readonly TitleRename[];
-	landingConflicts: LandingConflict[];
-	folderTitles: Pick<FolderTitle, "relPath" | "title" | "origin">[];
+	landingConflicts: readonly LandingConflict[];
+	folderTitles: FolderTitle[];
 	diagnostics: Diagnostic[];
 	labels: {
 		/** Number of distinct labels over all pages. */
@@ -104,7 +104,7 @@ export async function checkNotes(adaptor: ObsidianAdaptor, settings: ObsidianPlu
 		overruledExclusions: overruled,
 		rootLanding: index.rootLanding,
 		renames: index.renames,
-		landingConflicts: index.landingConflicts(),
+		landingConflicts: index.landingConflicts,
 		folderTitles,
 		diagnostics: adaptor.getDiagnostics(),
 		labels: {

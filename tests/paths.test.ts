@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
 	baseName,
 	commonFolderOf,
-	commonPathOf,
+	foldersAbove,
 	isPathInFolder,
 	parentOf,
 	relativeTo,
@@ -19,13 +19,17 @@ test("a path is read part by part, whatever slashes it has", () => {
 	assert.equal(vaultPath(" \\Docs\\Radar/ "), "Docs/Radar");
 });
 
-test("the common path ends at the first part that differs", () => {
-	assert.equal(commonPathOf(["a/b/c.md", "a/b/d.md"]), "a/b");
-	assert.equal(commonPathOf(["a/b/c.md", "a/x/d.md", "a/b/e.md"]), "a");
-	assert.equal(commonPathOf(["a/c.md", "b/d.md"]), "");
-	assert.equal(commonPathOf(["a/b", "a/b/c"]), "a/b");
-	assert.equal(commonPathOf([]), "");
-	assert.equal(commonPathOf(["only/one/file.md"]), "only/one/file.md", "one path is its own common path");
+test("the folders around a path are listed from the outside in", () => {
+	assert.deepEqual(foldersAbove("a/b/c.md"), ["a", "a/b"]);
+	assert.deepEqual(foldersAbove("/a//b/"), ["a"]);
+	assert.deepEqual([foldersAbove("a.md"), foldersAbove("")], [[], []]);
+});
+
+test("the common folder ends at the first part that differs", () => {
+	assert.equal(commonFolderOf(["a/b/c.md", "a/b/d.md"]), "a/b");
+	assert.equal(commonFolderOf(["a/b/c.md", "a/x/d.md", "a/b/e.md"]), "a");
+	assert.equal(commonFolderOf(["a/c.md", "b/d.md"]), "");
+	assert.equal(commonFolderOf([]), "");
 	assert.equal(commonFolderOf(["only/one/file.md"]), "only/one");
 	assert.equal(commonFolderOf(["a/b/c.md", "a/b.md"]), "a");
 });

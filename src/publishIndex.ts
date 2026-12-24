@@ -13,13 +13,13 @@ import {
 	deriveStructure,
 	folderPagePath,
 	isLandingFileName,
-	titlesExcludingLandings,
 	type DerivedStructure,
-	type FolderTitleOrigin,
+	type FolderTitle,
 	type LandingConflict,
 } from "./folderTree";
+import { groupBy } from "./collections";
 import { makeDiagnostic, type Diagnostic } from "./diagnostics";
-import { baseName, isPathInFolder, noteName, relativeTo, splitPath } from "./paths";
+import { baseName, foldersAbove, noteName, parentOf } from "./paths";
 import type { ObsidianPluginSettings } from "./settings";
 import { stripQuotes } from "./text";
 import { resolveTitle, titleKey, withTitleSuffix, type ResolvedTitle } from "./titleResolution";
@@ -34,18 +34,12 @@ export interface NoteSource {
 	body: string;
 }
 
-type TitleSettings = Pick<ObsidianPluginSettings, "titleSource" | "publishRootLanding">;
+type TitleSettings = Pick<ObsidianPluginSettings, "folderToPublish" | "titleSource" | "publishRootLanding">;
 
 export interface TitleRename {
 	filePath: string;
 	originalTitle: string;
 	renamedTitle: string;
-}
-
-export interface FolderTitle {
-	relPath: string;
-	title: string;
-	origin: FolderTitleOrigin;
 }
 
 /**
@@ -56,11 +50,21 @@ function titleForFolder(landing: ResolvedTitle | undefined): string | undefined 
 	return landing?.source === "filename" ? undefined : landing?.title;
 }
 
+function whyNoRootLanding(root: string, folderToPublish: string): string {
+	const reason = `there is no README or index note in ${root ? `"${root}"` : "the vault's top folder"}`;
+	return root === folderToPublish ? reason : `${reason}, which is the folder that all published notes share`;
+}
+
 export class PublishIndex {
-	/** The folder hierarchy. Every folder in it is published as a page. */
-	readonly structure: DerivedStructure;
+	/** The deepest folder that holds every note. The configured parent page stands for it. */
+	readonly root: string;
 	/** The note written into the configured parent page, if any. */
 	readonly rootLanding: string | undefined;
+	/**
+	 * Folders with more than one candidate landing note. The root only has a landing
+	 * note when the settings ask for one.
+	 */
+	readonly landingConflicts: readonly LandingConflict[];
 	/** Notes whose title was changed to make it unique. */
 	readonly renames: readonly TitleRename[];
 	/** Problems with titles and folders that no single page's rendering shows. */
@@ -70,22 +74,28 @@ export class PublishIndex {
 	private readonly titles = new Map<string, string>();
 	/** Note path → that title before anything was added to make it unique. */
 	private readonly plainTitles = new Map<string, string>();
-	private readonly folders = new Map<string, FolderTitle>();
-	private readonly pathsByStem = new Map<string, string[]>();
-	private readonly pathsById = new Map<string, string[]>();
+	/** Folder → the note that is its page. The root has one when that is written into the parent page. */
+	private readonly landings: ReadonlyMap<string, string>;
+	/** Every folder that is published as a page. */
+	private readonly folders: ReadonlyMap<string, FolderTitle>;
+	private readonly pathsByStem: ReadonlyMap<string, string[]>;
+	private readonly pathsById: ReadonlyMap<string, string[]>;
 
 	/**
 	 * @param parentPageTitle the configured parent page's title, given only when
 	 *   the root landing note may be written into that page.
 	 */
-	constructor(
-		notes: readonly NoteSource[],
-		private readonly settings: TitleSettings,
-		parentPageTitle?: string,
-	) {
-		const diagnostics: Diagnostic[] = [];
-		this.structure = deriveStructure(notes.map((note) => note.path));
-		this.rootLanding = parentPageTitle === undefined ? undefined : this.structure.rootLandingFile;
+	constructor(notes: readonly NoteSource[], settings: TitleSettings, parentPageTitle?: string) {
+		const structure = deriveStructure(notes.map(({ path }) => path));
+		const { root, landings } = structure;
+		const lacksRootLanding = settings.publishRootLanding && notes.length > 0 && !landings.has(root);
+		if (parentPageTitle === undefined) landings.delete(root);
+		this.root = root;
+		this.landings = landings;
+		this.rootLanding = landings.get(root);
+		this.landingConflicts = structure.landingConflicts.filter(
+			({ folderRelPath }) => folderRelPath !== "" || settings.publishRootLanding,
+		);
 
 		const resolved = new Map<string, ResolvedTitle>();
 		for (const { path, frontmatter, body } of notes) {
@@ -93,22 +103,32 @@ export class PublishIndex {
 			resolved.set(path, own);
 			this.setTitle(path, own.title, own.title);
 		}
-
 		this.renames = this.resolveDuplicates(resolved);
-		this.titleFolders(resolved, diagnostics);
+		this.folders = this.titleFolders(structure, resolved);
 		if (this.rootLanding && parentPageTitle !== undefined) {
 			this.setTitle(this.rootLanding, parentPageTitle, parentPageTitle);
 		}
 
-		for (const [path, { truncated, title }] of resolved) {
-			// The root landing note can have the title of the parent page instead.
-			if (truncated && this.plainTitles.get(path) === title) {
-				diagnostics.push(makeDiagnostic("title-truncated", path, title));
-			}
-		}
+		this.diagnostics = [
+			...this.landingConflicts.map(({ folderRelPath, candidates }) =>
+				makeDiagnostic("landing-conflict", candidates[0], folderRelPath || "(publish root)", candidates.join(", ")),
+			),
+			...[...resolved]
+				// The root landing note can have the title of the parent page instead.
+				.filter(([path, { truncated, title }]) => truncated && this.plainTitles.get(path) === title)
+				.map(([path, { title }]) => makeDiagnostic("title-truncated", path, title)),
+			...(lacksRootLanding
+				? [makeDiagnostic("root-landing-refused", "(publish root)", whyNoRootLanding(root, settings.folderToPublish))]
+				: []),
+		];
 
-		this.indexForLinks(notes);
-		this.diagnostics = diagnostics;
+		const byPath = [...notes].sort((a, b) => (a.path < b.path ? -1 : 1));
+		const pathsBy = (keyOf: (note: NoteSource) => string) =>
+			new Map([...groupBy(byPath, keyOf)].map(([key, group]) => [key, group.map(({ path }) => path)]));
+		this.pathsByStem = pathsBy(({ path }) => noteName(path).toLowerCase());
+		const pathsById = pathsBy(({ frontmatter }) => stripQuotes(String(frontmatter?.id ?? "")));
+		pathsById.delete(""); // notes without an id
+		this.pathsById = pathsById;
 	}
 
 	private setTitle(path: string, title: string, plainTitle: string): void {
@@ -123,25 +143,17 @@ export class PublishIndex {
 	 * the folder's title.
 	 */
 	private resolveDuplicates(notes: ReadonlyMap<string, ResolvedTitle>): TitleRename[] {
-		const landings = new Set(this.structure.indexFileByFolder.values());
-		if (this.rootLanding) landings.add(this.rootLanding);
 		// A folder titled from its landing note claims that title, so an ordinary
 		// note with the same one still has to give way.
-		const namesFolder = (path: string, { source }: ResolvedTitle) => path !== this.rootLanding && source !== "filename";
-
-		const byTitle = new Map<string, string[]>();
-		for (const [path, resolved] of notes) {
-			if (landings.has(path) && !namesFolder(path, resolved)) continue;
-			const key = titleKey(this.titles.get(path) as string);
-			byTitle.set(key, [...(byTitle.get(key) ?? []), path]);
-		}
-
+		const claimants = [...notes].filter(
+			([path, { source }]) => !this.isLanding(path) || (path !== this.rootLanding && source !== "filename"),
+		);
 		const renames: TitleRename[] = [];
-		for (const paths of byTitle.values()) {
-			if (paths.length < 2) continue;
-			for (const path of paths) {
-				if (landings.has(path)) continue;
-				const title = this.titles.get(path) as string;
+		for (const namesakes of groupBy(claimants, ([, { title }]) => titleKey(title)).values()) {
+			if (namesakes.length < 2) continue;
+			for (const [path, { title }] of namesakes) {
+				if (this.isLanding(path)) continue;
+				// Not shortHash, because pages have been published under these titles.
 				const renamedTitle = withTitleSuffix(title, ` (${SparkMD5.hash(path).substring(0, 6)})`);
 				renames.push({ filePath: path, originalTitle: title, renamedTitle });
 				this.titles.set(path, renamedTitle);
@@ -150,35 +162,27 @@ export class PublishIndex {
 		return renames;
 	}
 
-	private titleFolders(resolved: ReadonlyMap<string, ResolvedTitle>, diagnostics: Diagnostic[]): void {
-		const { structure } = this;
-		const preferred = (folder: string) => titleForFolder(resolved.get(structure.indexFileByFolder.get(folder) ?? ""));
-		// A landing note is not a page of its own, so its title does not compete.
-		const taken = titlesExcludingLandings(this.titles, structure, this.rootLanding ? [this.rootLanding] : []);
-		const { titles, origins } = computeFolderTitles(structure.folders, taken, { preferredTitle: preferred });
-
-		for (const [relPath, title] of titles) {
-			this.folders.set(relPath, { relPath, title, origin: origins.get(relPath) ?? "segment" });
-			// The landing note IS the folder page, so links to it use the folder's title.
-			const landing = structure.indexFileByFolder.get(relPath);
-			if (landing) this.setTitle(landing, title, preferred(relPath) ?? baseName(relPath));
+	/** Give every folder a title, and its landing note the same one. */
+	private titleFolders(
+		structure: DerivedStructure,
+		resolved: ReadonlyMap<string, ResolvedTitle>,
+	): Map<string, FolderTitle> {
+		const landingTitle = (folder: string) => titleForFolder(resolved.get(this.landings.get(folder) ?? ""));
+		// A landing note is not a page of its own but that of its folder, or the parent page. If
+		// its title counted as taken, every folder with a title from its landing note would
+		// clash with itself.
+		const taken = [...this.titles].filter(([path]) => !this.isLanding(path)).map(([, title]) => title);
+		const folders = computeFolderTitles(structure, taken, landingTitle);
+		for (const [folder, { title }] of folders) {
+			const landing = this.landings.get(folder);
+			if (landing) this.setTitle(landing, title, landingTitle(folder) ?? baseName(folder));
 		}
-
-		for (const { folderRelPath, candidates } of this.landingConflicts()) {
-			diagnostics.push(
-				makeDiagnostic("landing-conflict", candidates[0], folderRelPath || "(publish root)", candidates.join(", ")),
-			);
-		}
+		return folders;
 	}
 
-	private indexForLinks(notes: readonly NoteSource[]): void {
-		const byPath = [...notes].sort((a, b) => (a.path < b.path ? -1 : 1));
-		for (const { path, frontmatter } of byPath) {
-			const stem = noteName(path).toLowerCase();
-			this.pathsByStem.set(stem, [...(this.pathsByStem.get(stem) ?? []), path]);
-			const id = frontmatter?.id == null ? "" : stripQuotes(String(frontmatter.id));
-			if (id) this.pathsById.set(id, [...(this.pathsById.get(id) ?? []), path]);
-		}
+	/** Whether this note is the page of its folder. */
+	isLanding(path: string): boolean {
+		return this.landings.get(parentOf(path)) === path;
 	}
 
 	/** The title this note's page is published under, or undefined when it is not published. */
@@ -205,60 +209,43 @@ export class PublishIndex {
 		return [...this.folders.values()].sort((a, b) => a.relPath.localeCompare(b.relPath));
 	}
 
-	/** Folder path (relative to the common root) → its page title. */
-	folderTitleMap(): Map<string, string> {
-		return new Map([...this.folders].map(([relPath, { title }]) => [relPath, title]));
-	}
-
 	/**
-	 * The page a vault folder is published as. The common root of the publish set
-	 * has no folder page: it is the configured parent page, whose title is only
-	 * known when the root landing is written into it.
+	 * The page a vault folder is published as. The root has no folder page: it is
+	 * the configured parent page, whose title is only known when the root landing
+	 * is written into it.
 	 */
-	titleOfFolder(vaultPath: string): string | undefined {
-		if (!isPathInFolder(vaultPath, this.structure.commonPath)) return undefined;
-		const relPath = relativeTo(this.structure.commonPath, vaultPath);
-		if (relPath === "") return this.rootLanding && this.titles.get(this.rootLanding);
-		return this.folders.get(relPath)?.title;
-	}
-
-	/**
-	 * The title of the folder page that `path` was the landing note of, when that
-	 * folder is still published but has no landing note now. The folder page then
-	 * lives on without a note behind it.
-	 */
-	titleOfFolderWithoutLanding(path: string): string | undefined {
-		if (!isPathInFolder(path, this.structure.commonPath)) return undefined;
-		const segments = splitPath(relativeTo(this.structure.commonPath, path));
-		const fileName = segments.pop() ?? "";
-		const folder = segments.join("/");
-		if (this.structure.indexFileByFolder.has(folder)) return undefined;
-		if (!isLandingFileName(fileName, segments[segments.length - 1] ?? "")) return undefined;
+	titleOfFolder(folder: string): string | undefined {
+		if (folder === this.root) return this.rootLanding && this.titles.get(this.rootLanding);
 		return this.folders.get(folder)?.title;
 	}
 
 	/**
-	 * Folders with more than one candidate landing note. The publish root only has
-	 * a landing note when the settings ask for one.
+	 * The made-up path of the folder page that `path` was the landing note of, when
+	 * that folder is still published but has no landing note now. The folder page
+	 * then lives on without a note behind it.
 	 */
-	landingConflicts(): LandingConflict[] {
-		return this.structure.landingConflicts.filter(
-			({ folderRelPath }) => folderRelPath !== "" || this.settings.publishRootLanding,
-		);
+	folderPageAfter(path: string): string | undefined {
+		const folder = parentOf(path);
+		if (this.landings.has(folder) || !isLandingFileName(baseName(path), baseName(folder))) return undefined;
+		return this.folderPageOf(folder);
 	}
 
-	/**
-	 * The folders around a note, outermost first and relative to the common root.
-	 */
+	/** The made-up path of a folder's page, for a folder without a landing note. */
+	private folderPageOf(folder: string): string | undefined {
+		const title = this.folders.get(folder)?.title;
+		return title === undefined ? undefined : folderPagePath(title);
+	}
+
+	/** The folder pages above a note, outermost first. */
 	private foldersAround(path: string): string[] {
-		const segments = splitPath(relativeTo(this.structure.commonPath, path)).slice(0, -1);
-		return segments.map((_, depth) => segments.slice(0, depth + 1).join("/"));
+		return foldersAbove(path).filter((folder) => this.folders.has(folder));
 	}
 
 	/** The landing notes of the folders around a note, without the note itself. */
 	landingNotesAbove(path: string): string[] {
-		const landings = this.foldersAround(path).map((folder) => this.structure.indexFileByFolder.get(folder));
-		return landings.filter((landing) => landing !== undefined && landing !== path) as string[];
+		return this.foldersAround(path)
+			.flatMap((folder) => this.landings.get(folder) ?? [])
+			.filter((landing) => landing !== path);
 	}
 
 	/**
@@ -268,11 +255,8 @@ export class PublishIndex {
 	 * identifies it; one without is found by title.
 	 */
 	parentChainOf(path: string): string[] {
-		const chain: string[] = [];
-		for (const folder of this.foldersAround(path)) {
-			const landing = this.structure.indexFileByFolder.get(folder);
-			if (landing !== path) chain.push(landing ?? folderPagePath(this.folders.get(folder)?.title ?? folder));
-		}
-		return chain;
+		return this.foldersAround(path)
+			.flatMap((folder) => this.landings.get(folder) ?? this.folderPageOf(folder) ?? [])
+			.filter((page) => page !== path);
 	}
 }
