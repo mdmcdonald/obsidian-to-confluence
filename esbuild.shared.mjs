@@ -28,7 +28,6 @@ export const testBuild = {
 	target: "node18",
 	plugins,
 	alias: { obsidian: "./tests/support/obsidianStub.ts" },
-	external: ["electron"],
 	sourcemap: "inline",
 	logLevel: "warning",
 };

@@ -6,8 +6,8 @@
     "type": "module",
     "scripts": {
         "dev": "node esbuild.config.mjs",
-        "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
-        "typecheck": "tsc -noEmit -skipLibCheck && tsc -p tsconfig.tests.json",
+        "build": "tsc && node esbuild.config.mjs production",
+        "typecheck": "tsc",
         "test": "node esbuild.test.mjs && node --test \"dist-tests/*.cjs\"",
         "fmt": "prettier --write src/ tests/ \"*.mjs\"",
         "lint": "eslint src/ tests/",
@@ -34,7 +34,6 @@
         "@typescript-eslint/parser": "^8.40.0",
         "esbuild": "^0.25.9",
         "eslint": "^9.33.0",
-        "mermaid": "^11.10.0",
         "obsidian": "1.8.7",
         "prettier": "^3.4.2",
         "typescript": "^5.9.2",

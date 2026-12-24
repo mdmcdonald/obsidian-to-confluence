@@ -20,8 +20,7 @@ export default [
 		},
 		rules: {
 			...tsPlugin.configs.recommended.rules,
-			// The Data Center adapter must bridge several Cloud-shaped, untyped
-			// third-party response objects until the upstream library is replaced.
+			// Confluence's answers have no types. In a few places "any" stands for them.
 			"@typescript-eslint/no-explicit-any": "off",
 			"@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
 		},

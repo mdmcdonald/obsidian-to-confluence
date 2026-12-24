@@ -12,7 +12,7 @@ import type { DataCenterClient } from "./DataCenterClient";
 import { folderPagePath, isFolderPagePath, readablePath } from "./folderTree";
 import { makeDiagnostic } from "./diagnostics";
 import { LibrarySettingsLoader } from "./librarySettings";
-import type { MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
+import type { MermaidPngRenderer } from "./MermaidPngRenderer";
 import { handleOrphanPages } from "./orphanPages";
 import { codeBlocks, NoteNotConverted, type AdfNode } from "./parsedPage";
 import { NOT_PUBLISHED_REASON } from "./publishFilter";
@@ -43,7 +43,7 @@ export interface PublishRunParts {
 	settings: ObsidianPluginSettings;
 	adaptor: ObsidianAdaptor;
 	client: DataCenterClient;
-	diagrams: Pick<MermaidElectronPNGRenderer, "captureMermaidCharts" | "failures">;
+	diagrams: Pick<MermaidPngRenderer, "captureMermaidCharts" | "failures">;
 	store: PublishStore;
 	/** Called with a short text while the publish goes on. */
 	onProgress(message: string): void;

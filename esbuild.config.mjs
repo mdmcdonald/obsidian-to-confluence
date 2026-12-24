@@ -1,6 +1,4 @@
 import esbuild from "esbuild";
-import process from "process";
-import { builtinModules } from "node:module";
 import { plugins } from "./esbuild.shared.mjs";
 
 const banner = `/*
@@ -11,7 +9,7 @@ if you want to view the source, please visit the github repository of this plugi
 
 const prod = process.argv[2] === "production";
 
-const context = await esbuild.context({
+const options = {
 	banner: {
 		js: banner,
 	},
@@ -19,36 +17,17 @@ const context = await esbuild.context({
 	bundle: true,
 	plugins,
 	platform: "node",
-	external: [
-		"obsidian",
-		"electron",
-		"@codemirror/autocomplete",
-		"@codemirror/collab",
-		"@codemirror/commands",
-		"@codemirror/language",
-		"@codemirror/lint",
-		"@codemirror/search",
-		"@codemirror/state",
-		"@codemirror/view",
-		"@lezer/common",
-		"@lezer/highlight",
-		"@lezer/lr",
-		...builtinModules,
-	],
+	// Obsidian also provides electron, @codemirror/* and @lezer/*. Add the ones that src/ imports.
+	external: ["obsidian"],
 	format: "cjs",
 	target: "es2018",
 	logLevel: "info",
 	sourcemap: prod ? false : "inline",
-	treeShaking: true,
 	outfile: "main.js",
 	minify: prod,
 	// Without this, the bundle has React's development build in it.
 	define: { "process.env.NODE_ENV": JSON.stringify(prod ? "production" : "development") },
-});
+};
 
-if (prod) {
-	await context.rebuild();
-	process.exit(0);
-} else {
-	await context.watch();
-}
+if (prod) await esbuild.build(options);
+else await (await esbuild.context(options)).watch();

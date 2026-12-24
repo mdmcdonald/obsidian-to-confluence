@@ -10,7 +10,7 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 - Before you commit, all of these must pass: `npm test`, `npm run lint`, `npm run prettier-check`, `npm run typecheck` and `npm run build`.
 - `npm test` bundles `tests/*.test.ts` into `dist-tests/` (`esbuild.test.mjs`) and runs them with `node --test`. The bundle replaces `obsidian` with `tests/support/obsidianStub.ts`.
 - `npm run check:corpus -- <folder>` publishes a folder of real notes to the simulated Data Center twice, and fails when a note fails or the second publish changes anything. Run it before and after a change to what a page looks like, with `--save` and then `--compare`, and account for every difference. Real notes and their settings stay outside this repository, which is public.
-- `npm run build` type-checks `src/` and bundles `src/main.ts` into `main.js`. `main.js` is committed: rebuild and commit it whenever `src/` changes. `npm run dev` rebuilds on every change.
+- `npm run build` type-checks `src/` and `tests/`, and bundles `src/main.ts` into `main.js`. `main.js` is committed: rebuild and commit it whenever `src/` changes. `npm run dev` rebuilds on every change.
 - Format with `npm run fmt` (Prettier: tabs, 120 columns). ESLint covers `src/` and `tests/`; Prettier also covers the `*.mjs` build scripts.
 
 ## Structure
@@ -26,7 +26,7 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 - `src/sentinels.ts`: how those passes tell `src/AdfToStorageFormat.ts` about links, images, code spans, maths and quotes, as marks in the text that the library lets through. `src/parsedPage.ts` completes the page after the library has parsed it, and `src/missingText.ts` finds text that the library lost.
 - `src/markdownBlocks.ts`: the block structure of a note, read with the same parser as the library. `src/maskedMarkdown.ts` takes the code out of a note, so that no pass changes it.
 - `src/ConfluenceSettingTab.ts` and `src/CompletedModal.tsx`: the user interface.
-- `src/MermaidElectronPNGRenderer.ts` draws Mermaid diagrams with Electron, and `src/mermaidSvg.ts` prepares their SVG for that.
+- `src/MermaidPngRenderer.ts` draws Mermaid diagrams on a canvas, with the Mermaid that comes with Obsidian, and `src/mermaidSvg.ts` prepares their SVG for that.
 - `src/diagnostics.ts` has every kind of problem that is reported to the author. `src/paths.ts`, `src/text.ts` and `src/plainText.ts` are small helpers.
 - Modules without an `obsidian` import, such as `titleResolution.ts`, `publishFilter.ts` and `dryRun.ts`, hold the logic that `tests/` covers.
 
