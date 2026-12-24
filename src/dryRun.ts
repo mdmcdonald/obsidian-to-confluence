@@ -46,14 +46,6 @@ export interface DryRunInput {
 	};
 }
 
-/** Everything `plugin.runDryRun()` hands back. */
-export interface DryRunResult extends DryRunInput {
-	/** Vault path the report was written to (empty if writing failed). */
-	reportPath: string;
-	/** Rendered markdown, so a caller can inspect it without reading the vault. */
-	report: string;
-}
-
 /** How many pages have each label, the most frequent first. */
 function byCount(labels: readonly string[]): LabelCount[] {
 	return [...groupBy(labels, (label) => label)]

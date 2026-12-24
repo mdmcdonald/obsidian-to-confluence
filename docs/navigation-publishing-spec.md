@@ -185,7 +185,7 @@ The command runs `computePublishContext`, then `loadMarkdownFile` for every publ
 5. Diagnostics grouped by kind, then by source page, each line `source → target (display)`.
 6. Label preview (F8): total distinct labels, labels dropped by the vocabulary filter, top 30 by frequency.
 
-`dryRun.ts` exports `formatDryRunReport(input): string` and is tested with a fixture. The command is also exposed as `plugin.runDryRun(): Promise<DryRunResult>` so a test harness can call it.
+`dryRun.ts` exports `formatDryRunReport(input): string` and is tested with a fixture. The command is also exposed as `plugin.runDryRun()`, which returns the findings and the report, so a test harness can call it.
 
 **Tests** (`tests/dryRun.test.ts`): report contains every section; counts agree with the diagnostics passed in; the report path is excluded from the publish set.
 

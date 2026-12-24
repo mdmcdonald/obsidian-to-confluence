@@ -4,7 +4,7 @@ import { CompletedModal } from "./CompletedModal";
 import { ConfluenceSettingTab } from "./ConfluenceSettingTab";
 import { DataCenterClient } from "./DataCenterClient";
 import { isError } from "./diagnostics";
-import { checkNotes, formatDryRunReport, type DryRunResult } from "./dryRun";
+import { checkNotes, formatDryRunReport, type DryRunInput } from "./dryRun";
 import { clearDiagramCache, MermaidPngRenderer } from "./MermaidPngRenderer";
 import { CHECK_REPORT_PATH } from "./publishFilter";
 import type { UploadResults } from "./publishResults";
@@ -45,19 +45,15 @@ export default class ConfluencePlugin extends Plugin {
 	}
 
 	/** Check every note without publishing any, and write a report into the vault. See dryRun.ts. */
-	async runDryRun(): Promise<DryRunResult> {
+	async runDryRun(): Promise<DryRunInput & { report: string }> {
 		const findings = await checkNotes(this.createAdaptor());
 		const report = formatDryRunReport(findings);
-		const reportPath = await this.writeDryRunReport(report);
-		return { ...findings, report, reportPath };
+		await this.writeDryRunReport(report);
+		return { ...findings, report };
 	}
 
-	/**
-	 * Write the dry-run report into the vault and open it. Returns the path it
-	 * landed at, or "" when the write failed — a report we could not save is
-	 * still returned in memory rather than lost.
-	 */
-	private async writeDryRunReport(report: string): Promise<string> {
+	/** Write the report of a check into the vault and open it. A failure is shown, and does not end the check. */
+	private async writeDryRunReport(report: string): Promise<void> {
 		const path = CHECK_REPORT_PATH;
 		try {
 			const existing = this.app.vault.getAbstractFileByPath(path);
@@ -68,11 +64,9 @@ export default class ConfluencePlugin extends Plugin {
 			}
 			const file = this.app.vault.getAbstractFileByPath(path);
 			if (file instanceof TFile) await this.app.workspace.getLeaf(true).openFile(file);
-			return path;
 		} catch (e) {
 			console.error("[Confluence] Could not write the dry-run report:", e);
 			new Notice(`Confluence check: could not write ${path} — see the console.`);
-			return "";
 		}
 	}
 
