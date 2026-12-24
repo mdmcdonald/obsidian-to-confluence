@@ -9,7 +9,6 @@ import { setTransport } from "./support/obsidianStub";
 const SETTINGS: ObsidianPluginSettings = {
 	...DEFAULT_SETTINGS,
 	confluenceBaseUrl: "https://confluence.example.test",
-	usePersonalAccessToken: true,
 	accessToken: "pat",
 	retryMax: 2,
 	retryBaseMs: 0,
@@ -61,7 +60,7 @@ function replyWith(
 	};
 }
 
-test("sends the credentials, and the page in storage format", () =>
+test("sends the token, and the page in storage format", () =>
 	withServer(async (client, dc) => {
 		await client.content.createContent({
 			type: "page",
@@ -194,7 +193,7 @@ test("explains an answer that is not from the REST API", () =>
 		await assert.rejects(client.currentAccount(), /did not come from the Confluence REST API/);
 	}));
 
-test("logs a failure once, and no part of the credentials", () =>
+test("logs a failure once, and no part of the token", () =>
 	withServer(
 		async (client, dc, log) => {
 			dc.intercept = () => failure(401, "Bad credentials");
@@ -233,5 +232,5 @@ test("the connection test names the account, or the problem", () =>
 		);
 		await assert.rejects(testConnection({ ...SETTINGS, accessToken: "" }), /Enter a Personal Access Token/);
 		dc.intercept = () => ({ status: 200, json: { type: "anonymous", displayName: "Anonymous" } });
-		await assert.rejects(testConnection(SETTINGS), /did not recognise the credentials/);
+		await assert.rejects(testConnection(SETTINGS), /did not recognise the Personal Access Token/);
 	}));

@@ -14,6 +14,7 @@ import { convertAdfToStorageFormat } from "../AdfToStorageFormat";
 import type { AttachmentRequest } from "../attachments";
 import { buildFlatTree, buildTree, type FolderTreeNode } from "../folderTree";
 import { makeDiagnostic, type Diagnostic } from "../diagnostics";
+import { librarySettings } from "../librarySettings";
 import { LinkResolver, type VaultLinks } from "../linkResolver";
 import { isImage, type ReportLink } from "../linkSyntax";
 import { Relationships } from "../metadataPanel";
@@ -403,7 +404,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 	private convert(file: MarkdownFile): LocalAdfFile {
 		const path = file.absoluteFilePath;
 		try {
-			const page = convertMDtoADF(file, this.settings);
+			const page = convertMDtoADF(file, librarySettings(this.settings));
 			// The library puts an error where the value of an invalid property should be.
 			const invalid = Object.values(page).find((value: unknown) => value instanceof Error);
 			if (invalid) throw invalid;

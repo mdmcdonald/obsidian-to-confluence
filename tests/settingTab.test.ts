@@ -15,19 +15,12 @@ async function openSettings(settings: Partial<ObsidianPluginSettings> = {}) {
 	return { plugin, setting };
 }
 
-/** Kept by the plugin itself, or by the library for its command line. */
-const NOT_SHOWN = [
-	"publishedPages",
-	"atlassianApiToken",
-	"contentRoot",
-	"firstHeadingPageTitle",
-	// Shown one property at a time.
-	"labelSources",
-];
+/** Kept by the plugin itself, or shown one property at a time. */
+const NOT_SHOWN = ["publishedPages", "labelSources"];
 
 test("every setting can be changed in the settings tab", async () => {
 	const changed = new Set<string>();
-	for (const variant of [{}, { usePersonalAccessToken: true }, { assetLinkMode: "base-url" as const }]) {
+	for (const variant of [{}, { assetLinkMode: "base-url" as const }]) {
 		const { plugin } = await openSettings(variant);
 		plugin.saveSettings = async () => {};
 		plugin.settings = new Proxy(plugin.settings, {

@@ -250,8 +250,7 @@ export async function startPlugin(
 	await harness.boot({
 		confluenceBaseUrl: "https://confluence.example.test",
 		confluenceParentId: PARENT_ID,
-		atlassianUserName: "user",
-		atlassianPassword: "password",
+		accessToken: "pat",
 		folderToPublish: "Docs",
 		retryMax: 0,
 		...settings,

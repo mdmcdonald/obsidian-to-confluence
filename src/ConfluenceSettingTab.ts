@@ -44,21 +44,15 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 			'Full address of Confluence, with its context path if it has one, for example "https://intranet.example.com/confluence". Do not add "/rest/api".',
 			"https://confluence.example.com",
 		);
-		this.addToggle(
-			"usePersonalAccessToken",
-			"Use a Personal Access Token",
-			"Sign in with a token instead of a username and password.",
-			() => this.display(),
-		);
-		if (settings.usePersonalAccessToken) {
-			this.addText("accessToken", "Personal Access Token", "Made in your Confluence profile.", "").type = "password";
-		} else {
-			this.addText("atlassianUserName", "Username", "Your Confluence username.", "");
-			this.addText("atlassianPassword", "Password", "Your Confluence password.", "").type = "password";
-		}
+		this.addText(
+			"accessToken",
+			"Personal Access Token",
+			"Pages are published with the account that the token belongs to. Make one in your Confluence profile, under Personal Access Tokens.",
+			"",
+		).type = "password";
 		this.addSetting(
 			"Test connection",
-			"Check the base URL and the credentials, and show which account they belong to. This does not check the parent page.",
+			"Check the base URL and the token, and show which account it belongs to. This does not check the parent page.",
 		).addButton((button) =>
 			button.setButtonText("Test").onClick(async () => {
 				button.setDisabled(true).setButtonText("Testing…");

@@ -1,12 +1,9 @@
 /** How to reach Confluence, and what is wrong with the settings when that cannot work. */
 import type { ObsidianPluginSettings } from "./settings";
 
-export type ConnectionSettings = Pick<
-	ObsidianPluginSettings,
-	"confluenceBaseUrl" | "usePersonalAccessToken" | "accessToken" | "atlassianUserName" | "atlassianPassword"
->;
+export type ConnectionSettings = Pick<ObsidianPluginSettings, "confluenceBaseUrl" | "accessToken">;
 
-/** What is missing or malformed in the address or the credentials, or undefined. */
+/** What is missing or malformed in the address or the token, or undefined. */
 export function connectionProblem(settings: ConnectionSettings): string | undefined {
 	if (!settings.confluenceBaseUrl) return "Enter the Confluence base URL in the settings.";
 	let protocol: string;
@@ -17,11 +14,7 @@ export function connectionProblem(settings: ConnectionSettings): string | undefi
 	}
 	if (protocol !== "https:" && protocol !== "http:")
 		return "The Confluence base URL must start with https:// or http://.";
-	if (settings.usePersonalAccessToken) {
-		return settings.accessToken ? undefined : "Enter a Personal Access Token in the settings.";
-	}
-	if (!settings.atlassianUserName) return "Enter your Confluence username in the settings.";
-	return settings.atlassianPassword ? undefined : "Enter your Confluence password in the settings.";
+	return settings.accessToken ? undefined : "Enter a Personal Access Token in the settings.";
 }
 
 /** The same, for a publish, which also needs a page to publish under. */
@@ -30,11 +23,4 @@ export function publishProblem(settings: ConnectionSettings & { confluenceParent
 	if (problem) return problem;
 	if (/^[1-9][0-9]*$/.test(settings.confluenceParentId)) return undefined;
 	return 'The "Confluence parent page ID" must be a number. Find it in the address of the page\'s "Page information" view.';
-}
-
-/** The Authorization header for the chosen authentication method. */
-export function authorizationHeader(settings: ConnectionSettings): string {
-	if (settings.usePersonalAccessToken) return `Bearer ${settings.accessToken}`;
-	const credentials = `${settings.atlassianUserName}:${settings.atlassianPassword}`;
-	return `Basic ${Buffer.from(credentials).toString("base64")}`;
 }

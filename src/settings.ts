@@ -1,5 +1,4 @@
 /** The plugin's settings: what they are, their defaults, and how old ones are carried over. */
-import { ConfluenceUploadSettings } from "@markdown-confluence/lib";
 import type { LatexRendering } from "./AdfToStorageFormat";
 import { DEFAULT_ASSET_EXTENSIONS, type AssetLinkMode } from "./attachments";
 import type { ChildrenMacroMode } from "./folderTree";
@@ -10,11 +9,14 @@ import { migrateRecords, type PublishRecord } from "./publishState";
 import type { LabelSources } from "./taxonomyLabels";
 import type { ConsumeFirstHeading, TitleSource } from "./titleResolution";
 
-export interface ObsidianPluginSettings extends ConfluenceUploadSettings.ConfluenceSettings {
-	mermaidQuality: PNGQuality;
-	usePersonalAccessToken: boolean;
+export interface ObsidianPluginSettings {
+	confluenceBaseUrl: string;
+	/** A Personal Access Token. */
 	accessToken: string;
-	atlassianPassword: string;
+	confluenceParentId: string;
+	/** Vault path. Empty for the whole vault. */
+	folderToPublish: string;
+	mermaidQuality: PNGQuality;
 	batchSize: number;
 	batchDelayMs: number;
 	debugLogging: boolean;
@@ -90,11 +92,11 @@ export interface ObsidianPluginSettings extends ConfluenceUploadSettings.Conflue
 
 /** Every default keeps what the plugin did before the setting existed. */
 export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
-	...ConfluenceUploadSettings.DEFAULT_SETTINGS,
-	mermaidQuality: "high",
-	usePersonalAccessToken: false,
+	confluenceBaseUrl: "",
 	accessToken: "",
-	atlassianPassword: "",
+	confluenceParentId: "",
+	folderToPublish: "",
+	mermaidQuality: "high",
 	batchSize: 20,
 	batchDelayMs: 0,
 	debugLogging: false,
@@ -128,21 +130,28 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	requestTimeoutMs: 60000,
 };
 
-/** Complete the settings Obsidian has stored, and carry over retired ones. */
+/** What is stored next to the settings, and has no value until the first publish. */
+const LAST_PUBLISH = ["lastPublishedAt", "lastPublishSucceeded", "lastPublishFailed"];
+
+/**
+ * Complete the settings Obsidian has stored, and carry over retired ones. Anything
+ * else is left out, such as the password that the plugin once signed in with, so it
+ * is gone from the settings file when that is next saved.
+ */
 export function settingsFrom(stored: Readonly<Record<string, unknown>> | null | undefined): ObsidianPluginSettings {
+	const known = new Set([...Object.keys(DEFAULT_SETTINGS), ...LAST_PUBLISH]);
 	// A null left by an earlier version means "not set", so it takes the default.
-	const saved = Object.fromEntries(Object.entries(stored ?? {}).filter(([, value]) => value != null));
-	const settings: ObsidianPluginSettings = { ...structuredClone(DEFAULT_SETTINGS), ...saved };
+	const saved = Object.entries(stored ?? {}).filter(([key, value]) => known.has(key) && value != null);
+	const settings: ObsidianPluginSettings = { ...structuredClone(DEFAULT_SETTINGS), ...Object.fromEntries(saved) };
 	settings.labelSources = { ...DEFAULT_SETTINGS.labelSources, ...settings.labelSources };
 	settings.publishedPages = migrateRecords(settings.publishedPages, settings.confluenceParentId.trim());
 
 	// The library's own switch for titles from headings, from before "Page title
 	// source" existed. It also removed the heading that became the title.
-	if (settings.firstHeadingPageTitle && settings.titleSource === "filename") {
+	if (stored?.firstHeadingPageTitle === true && settings.titleSource === "filename") {
 		settings.titleSource = "first-heading";
 		if (settings.consumeFirstHeading === "never") settings.consumeFirstHeading = "when-matching";
 	}
-	settings.firstHeadingPageTitle = false;
 
 	// Archiving a page is a Cloud API that Data Center does not document.
 	if ((settings.onDeletedNote as string) === "archive") settings.onDeletedNote = "report";
@@ -158,7 +167,6 @@ export function runSettings(settings: ObsidianPluginSettings): ObsidianPluginSet
 	run.confluenceBaseUrl = run.confluenceBaseUrl.trim().replace(/\/+$/, "");
 	run.confluenceParentId = run.confluenceParentId.trim();
 	run.accessToken = run.accessToken.trim();
-	run.atlassianUserName = run.atlassianUserName.trim();
 	run.assetLinkBaseUrl = run.assetLinkBaseUrl.trim();
 	run.folderToPublish = vaultPath(run.folderToPublish);
 	run.excludeListFile = vaultPath(run.excludeListFile);

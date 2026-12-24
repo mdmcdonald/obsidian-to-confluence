@@ -17,7 +17,7 @@ Properties and labels.
 
 - Target: Confluence Data Center 9.2.x, using Atlassian's versioned 9.2 documentation.
 - Content representation: Confluence storage format for page creation and update.
-- Authentication: Data Center Personal Access Token (preferred) or Basic authentication.
+- Authentication: a Data Center Personal Access Token.
 - Deletion: do nothing (the default), report only, or the documented content `DELETE`
   operation, which moves a current page to the space trash.
 - Page archive is not offered because it is not a documented 9.2 content operation.
@@ -49,16 +49,16 @@ Open **Settings → Community plugins → Confluence Integration**.
 
 1. **Confluence base URL**: the full address, with the context path if there is one, such as
    `https://intranet.example.com/confluence`. Do not add `/rest/api`.
-2. **Use a Personal Access Token**: turn this on and enter a token, or leave it off and enter
-   a username and password.
-3. Select **Test**. It shows the account that the plugin signs in with.
+2. **Personal Access Token**: make one in Confluence, in your profile under **Personal Access
+   Tokens**. The pages are published with the account that it belongs to.
+3. Select **Test**. It shows the account of the token.
 4. **Confluence parent page ID**: the number of the page that all notes go below.
 5. **Folder to publish**: a folder in the vault, such as `Work/Documentation`. Leave it empty
    to publish the whole vault.
 
-Obsidian stores the token or password as plain text in the plugin's data, inside the vault. If
-the vault is synchronised, so are they. Use an account that can edit only the space it needs,
-and an HTTPS address.
+Obsidian stores the token as plain text in the plugin's data, inside the vault. If the vault is
+synchronised, so is the token. Use an account that can edit only the space it needs, and an
+HTTPS address. You can revoke a token in Confluence at any time.
 
 ## Publish
 

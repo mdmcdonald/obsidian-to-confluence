@@ -20,9 +20,8 @@ test("stored settings win, and what is missing or null takes the default", () =>
 });
 
 test('the old "First header page name" switch becomes the title source, and still removes the heading', () => {
-	const { titleSource, consumeFirstHeading, firstHeadingPageTitle } = settingsFrom({ firstHeadingPageTitle: true });
+	const { titleSource, consumeFirstHeading } = settingsFrom({ firstHeadingPageTitle: true });
 	assert.deepEqual([titleSource, consumeFirstHeading], ["first-heading", "when-matching"]);
-	assert.equal(firstHeadingPageTitle, false, "the library must not take titles from headings as well");
 
 	const chosen = settingsFrom({ firstHeadingPageTitle: true, titleSource: "frontmatter" });
 	assert.deepEqual([chosen.titleSource, chosen.consumeFirstHeading], ["frontmatter", "never"]);
@@ -34,22 +33,38 @@ test("the unsupported archive action becomes a report", () => {
 	assert.equal(settingsFrom({ onDeletedNote: "trash" }).onDeletedNote, "trash");
 });
 
-test("a publish uses the typed settings without stray spaces and slashes, except in the password", () => {
+test("only known settings are kept, so the name and password of an earlier version are not", () => {
+	const settings = settingsFrom({
+		atlassianUserName: "publisher",
+		atlassianPassword: "secret",
+		usePersonalAccessToken: false,
+		contentRoot: "/",
+		accessToken: "pat",
+		lastPublishedAt: 1,
+		lastPublishSucceeded: 2,
+		lastPublishFailed: 3,
+	});
+	assert.deepEqual(settings, {
+		...DEFAULT_SETTINGS,
+		accessToken: "pat",
+		lastPublishedAt: 1,
+		lastPublishSucceeded: 2,
+		lastPublishFailed: 3,
+	});
+});
+
+test("a publish uses the typed settings without stray spaces and slashes", () => {
 	const typed = {
 		...DEFAULT_SETTINGS,
 		confluenceBaseUrl: " https://confluence.example.test/wiki/ ",
 		confluenceParentId: " 123\n",
 		accessToken: " pat\n",
-		atlassianUserName: " publisher ",
-		atlassianPassword: " secret ",
 		assetLinkBaseUrl: " https://git.example.test/files ",
 	};
 	assert.partialDeepStrictEqual(runSettings(typed), {
 		confluenceBaseUrl: "https://confluence.example.test/wiki",
 		confluenceParentId: "123",
 		accessToken: "pat",
-		atlassianUserName: "publisher",
-		atlassianPassword: " secret ",
 		assetLinkBaseUrl: "https://git.example.test/files",
 	});
 	assert.equal(typed.accessToken, " pat\n", "what the author typed stays as it is");

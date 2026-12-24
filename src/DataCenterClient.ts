@@ -9,7 +9,7 @@ import { Api, type Client, type RequestConfig } from "confluence.js";
 import type { RequiredConfluenceClient } from "@markdown-confluence/lib";
 import { requestUrl, type RequestUrlResponse } from "obsidian";
 import { convertAdfToStorageFormat } from "./AdfToStorageFormat";
-import { authorizationHeader, connectionProblem, type ConnectionSettings } from "./connection";
+import { connectionProblem, type ConnectionSettings } from "./connection";
 import {
 	attachmentListPage,
 	encodeBody,
@@ -46,11 +46,13 @@ export class DataCenterClient implements Client, RequiredConfluenceClient {
 	/** @param settings as returned by `runSettings`. */
 	constructor(private readonly settings: ClientSettings) {}
 
-	/** The account the credentials belong to. Throws when Confluence does not know them. */
+	/** The account the token belongs to. Throws when Confluence does not know it. */
 	async currentAccount(): Promise<{ id: string; name: string }> {
 		const user = (await this.users.getCurrentUser()) as { type?: string; accountId?: string; displayName?: string };
 		if (user.type === "anonymous" || !user.accountId) {
-			throw new Error("Confluence did not recognise the credentials, and treats this connection as anonymous.");
+			throw new Error(
+				"Confluence did not recognise the Personal Access Token, and treats this connection as anonymous.",
+			);
 		}
 		return { id: user.accountId, name: user.displayName ?? user.accountId };
 	}
@@ -123,7 +125,7 @@ export class DataCenterClient implements Client, RequiredConfluenceClient {
 	 */
 	private async send(method: string, path: string, body = encodeBody(undefined)): Promise<RequestUrlResponse> {
 		const { content, contentType } = body;
-		const { confluenceBaseUrl, retryBaseMs, retryMax } = this.settings;
+		const { accessToken, confluenceBaseUrl, retryBaseMs, retryMax } = this.settings;
 		this.debug(`${method} ${path}`, typeof content === "string" ? content : "");
 		let unanswered: unknown;
 		const response = await runWithRetry<RequestUrlResponse>({
@@ -141,7 +143,7 @@ export class DataCenterClient implements Client, RequiredConfluenceClient {
 							headers: {
 								"User-Agent": "Obsidian.md",
 								Accept: "application/json",
-								Authorization: authorizationHeader(this.settings),
+								Authorization: `Bearer ${accessToken}`,
 								"Content-Type": contentType,
 								// Data Center refuses an upload without it.
 								...(typeof content === "object" && { "X-Atlassian-Token": "no-check" }),
