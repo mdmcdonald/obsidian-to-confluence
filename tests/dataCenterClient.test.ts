@@ -153,6 +153,26 @@ test("sends a replacement again after a rate limit", () =>
 		assert.equal(dc.page("Home").attachments[0].metadata.comment, "hash-2");
 	}));
 
+test("sends an upload once when the server may have stored it", async () => {
+	for (const [reply, problem] of [
+		[failure(503, "Try later"), /HTTP 503/],
+		[new Error("socket hang up"), /socket hang up/],
+	] as const) {
+		await withServer(async (client, dc) => {
+			replyWith(dc, ({ method }) => method === "POST", [reply]);
+			await assert.rejects(upload(client, "a.png", "hash"), problem);
+			assert.equal(dc.requests.length, 1);
+		});
+	}
+});
+
+test("gives the attachments that it looks up what the library reads of them", () =>
+	withServer(async (client) => {
+		await upload(client, "a.png", "hash");
+		const { results } = await client.contentAttachments.getAttachments({ id: PARENT_ID, filename: "a.png" });
+		assert.equal((results[0] as unknown as Record<string, any>).container.id, PARENT_ID);
+	}));
+
 test("reports an upload that was refused for another reason", () =>
 	withServer(async (client, dc) => {
 		replyWith(dc, ({ method }) => method === "POST", [failure(400, "This file type is not allowed")]);

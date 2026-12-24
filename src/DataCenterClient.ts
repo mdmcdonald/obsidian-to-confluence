@@ -3,25 +3,18 @@
  *
  * It takes the place of confluence.js's own client, because Obsidian can only
  * reach another host through `requestUrl`. What Data Center needs differently from
- * Cloud is in dataCenterRequest.ts and dataCenterResponse.ts.
+ * Cloud is in dataCenterRequest.ts, dataCenterResponse.ts and `Attachments` below.
  */
-import { Api, type Client, type RequestConfig } from "confluence.js";
+import { Api, type Client, type Parameters, type RequestConfig } from "confluence.js";
 import type { RequiredConfluenceClient } from "@markdown-confluence/lib";
 import { requestUrl, type RequestUrlResponse } from "obsidian";
 import { convertAdfToStorageFormat } from "./AdfToStorageFormat";
 import { connectionProblem, type ConnectionSettings } from "./connection";
-import {
-	attachmentListPage,
-	encodeBody,
-	queryString,
-	toDataCenterRequest,
-	uploadedFileName,
-	type EncodedBody,
-} from "./dataCenterRequest";
+import { attachmentsPage, toDataCenterRequest, type DataCenterRequest } from "./dataCenterRequest";
 import { addCloudFields, attachmentNames } from "./dataCenterResponse";
 import { HTTPError } from "./httpError";
 import type { AdfNode } from "./parsedPage";
-import { DEFAULT_RETRY_POLICY, parseRetryAfter, runWithRetry, type RetryPolicy } from "./retry";
+import { DEFAULT_RETRY_POLICY, sendWithRetry, type RetryPolicy } from "./retry";
 import { runSettings, type ObsidianPluginSettings } from "./settings";
 import { errorText } from "./text";
 
@@ -30,10 +23,35 @@ type ClientSettings = ConnectionSettings & Pick<ObsidianPluginSettings, "debugLo
 /** How much of a request or response the debug log shows. */
 const DEBUG_LENGTH = 2000;
 
+/** Uploads that replace a file of the same name, which Data Center does in two steps. */
+class Attachments extends Api.ContentAttachments {
+	/**
+	 * Cloud does this with one PUT, to which Data Center answers 405. Its POST only adds.
+	 *
+	 * @param upload has one attachment, like every upload of the library and of this plugin.
+	 */
+	override async createOrUpdateAttachments(upload: Parameters.CreateOrUpdateAttachments): Promise<any> {
+		const { id } = upload;
+		const [attachment] = [upload.attachments].flat();
+		try {
+			return await this.createAttachments({ id, attachments: attachment });
+		} catch (error) {
+			// The name is taken, or the file was refused for another reason.
+			if (!(error instanceof HTTPError) || error.response.status !== 400) throw error;
+			const { filename } = attachment;
+			const { results } = await this.getAttachments({ id, filename, limit: 200 });
+			const existing = results?.find(({ title }) => title === filename);
+			if (!existing) throw error;
+			const replaced = await this.updateAttachmentData({ id, attachmentId: existing.id, attachment });
+			return "results" in replaced ? replaced : { results: [replaced] }; // as an upload is answered
+		}
+	}
+}
+
 export class DataCenterClient implements Client, RequiredConfluenceClient {
 	readonly content = new Api.Content(this);
 	readonly space = new Api.Space(this);
-	readonly contentAttachments = new Api.ContentAttachments(this);
+	readonly contentAttachments = new Attachments(this);
 	readonly contentLabels = new Api.ContentLabels(this);
 	readonly users = new Api.Users(this);
 
@@ -62,14 +80,10 @@ export class DataCenterClient implements Client, RequiredConfluenceClient {
 
 	async sendRequest<T>(cloudRequest: RequestConfig, _callback?: unknown): Promise<T> {
 		const request = toDataCenterRequest(cloudRequest, (adf) => this.toStorage(adf));
-		const { method = "GET", url: path = "" } = request;
-		const body = encodeBody(request.data);
-		const pageId = attachmentListPage(path);
+		const { method, path } = request;
 		try {
-			const response = await this.send(method, path + queryString(request.params), body);
-			const isRefusedUpload = response.status === 400 && method === "POST" && pageId !== undefined;
-			const data = (isRefusedUpload && (await this.replaceAttachment(pageId, body))) || this.read(response);
-			addCloudFields(data, pageId);
+			const data = this.read(await this.send(request));
+			addCloudFields(data, attachmentsPage(path));
 			for (const [id, name] of attachmentNames(data)) this.attachmentFileNames.set(id, name);
 			return data as T;
 		} catch (error) {
@@ -86,24 +100,6 @@ export class DataCenterClient implements Client, RequiredConfluenceClient {
 		} catch (error) {
 			throw new Error(`The page could not be converted to Confluence's storage format. ${errorText(error)}`);
 		}
-	}
-
-	/**
-	 * Data Center refuses to add an attachment whose name is taken. Find the one that
-	 * is there and give it the new content. Undefined when there is none, because the
-	 * upload was then refused for another reason.
-	 */
-	private async replaceAttachment(pageId: string, body: EncodedBody): Promise<object | undefined> {
-		const filename = uploadedFileName(body);
-		if (filename === undefined) return undefined;
-		const list = `/api/content/${pageId}/child/attachment`;
-		const { results } = this.read(await this.send("GET", list + queryString({ filename, limit: 200 }))) as {
-			results?: { id: string; title: string }[];
-		};
-		const existing = results?.find(({ title }) => title === filename);
-		if (!existing) return undefined;
-		const replaced = this.read(await this.send("POST", `${list}/${existing.id}/data`, body)) as object;
-		return "results" in replaced ? replaced : { results: [replaced] }; // as an upload is answered
 	}
 
 	/** The JSON in a response. Throws when Confluence reports an error, or something else answers. */
@@ -123,51 +119,39 @@ export class DataCenterClient implements Client, RequiredConfluenceClient {
 	/**
 	 * Send a request, and again after a rate limit, a gateway error or no answer.
 	 *
-	 * `requestUrl` cannot be cancelled. After a timeout the request may still be
-	 * carried out, which retry.ts takes into account.
+	 * `requestUrl` cannot be cancelled, so after a timeout the request may still be
+	 * carried out.
 	 */
-	private async send(method: string, path: string, body = encodeBody(undefined)): Promise<RequestUrlResponse> {
-		const { content, contentType } = body;
+	private async send({ method, path, contentType, body }: DataCenterRequest): Promise<RequestUrlResponse> {
 		const { accessToken, confluenceBaseUrl } = this.settings;
-		const { retryBaseMs, retryMax } = this.retryPolicy;
-		this.debug(`${method} ${path}`, typeof content === "string" ? content : "");
-		let unanswered: unknown;
-		const response = await runWithRetry<RequestUrlResponse>({
-			retryMax,
-			retryBaseMs,
-			url: path,
+		const isUpload = typeof body === "object";
+		this.debug(`${method} ${path}`, typeof body === "string" ? body : "");
+		const request = {
+			url: `${confluenceBaseUrl}/rest${path}`,
 			method,
-			wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-			attempt: async () => {
-				try {
-					const response = await this.withTimeout(
-						requestUrl({
-							url: `${confluenceBaseUrl}/rest${path}`,
-							method,
-							headers: {
-								"User-Agent": "Obsidian.md",
-								Accept: "application/json",
-								Authorization: `Bearer ${accessToken}`,
-								"Content-Type": contentType,
-								// Data Center refuses an upload without it.
-								...(typeof content === "object" && { "X-Atlassian-Token": "no-check" }),
-							},
-							body: content,
-							contentType,
-							throw: false,
-						}),
-					);
-					const retryAfter = response.headers?.["retry-after"] ?? response.headers?.["Retry-After"];
-					return { response, status: response.status, retryAfterMs: parseRetryAfter(retryAfter) };
-				} catch (error) {
-					return { error };
-				}
+			headers: {
+				"User-Agent": "Obsidian.md",
+				Accept: "application/json",
+				Authorization: `Bearer ${accessToken}`,
+				"Content-Type": contentType,
+				...(isUpload && { "X-Atlassian-Token": "no-check" }), // Data Center refuses an upload without it.
 			},
-			onRetry: ({ attempt, delay, status, error }) => {
+			body,
+			contentType,
+			throw: false,
+		};
+		let unanswered: unknown;
+		const response = await sendWithRetry(() => this.withTimeout(requestUrl(request)), {
+			policy: this.retryPolicy,
+			// Data Center may have stored the file already, and every further upload adds a version
+			// to it. The other writes are safe to repeat: a page update names its version, and a page
+			// that exists is not created twice.
+			isRepeatable: !isUpload,
+			onRetry: ({ retry, delay, status, error }) => {
 				unanswered ??= error;
 				const problem = error === undefined ? `HTTP ${status}` : errorText(error);
 				console.warn(
-					`[Confluence API] ${method} ${path}: ${problem}. Trying again in ${delay} ms (${attempt + 1} of ${retryMax}).`,
+					`[Confluence API] ${method} ${path}: ${problem}. Trying again in ${delay} ms (${retry + 1} of ${this.retryPolicy.retryMax}).`,
 				);
 			},
 		});
