@@ -220,6 +220,7 @@
 * Leave a page where it is when its note has `connie-dont-change-parent-page: true`, unless
   it sits directly under the parent page, where new pages start.
 * Do not write a page when its labels cannot be read, because labels people added would be lost.
+  Keep a label that someone adds while the page is written.
   Remove a label the plugin added even if the note has moved since.
 * Disabling the plugin stops a publish after the current batch.
 * Stop at once, with one message, when the parent page or the account cannot be read.

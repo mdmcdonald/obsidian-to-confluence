@@ -21,7 +21,7 @@ import {
 	type UploadAdfFileResult,
 } from "@markdown-confluence/lib";
 import { prepareAdfToUpload } from "@markdown-confluence/lib/dist/AdfProcessing.js";
-import type { Models } from "confluence.js";
+import { Api, type Models } from "confluence.js";
 import SparkMD5 from "spark-md5";
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import type { AttachmentRequest } from "./attachments";
@@ -137,6 +137,8 @@ export class StructuredPublisher {
 	private readonly made = new Set<string>();
 	/** Folder page → the page of its landing note, for landing notes that cannot be published now. */
 	private readonly heldBackLandings: ReadonlyMap<string, string>;
+	/** Page id → its labels, as they were just before the page was written. */
+	private readonly labels = new Map<string, Models.LabelArray>();
 	/** The library's publisher, which writes one page at a time. */
 	private readonly writer: PageWriter;
 
@@ -149,7 +151,12 @@ export class StructuredPublisher {
 		// The library asks for the settings and the whole publish set only in the method that this class replaces.
 		const noLoader = undefined as unknown as SettingsLoader;
 		const pages = notes as unknown as LoaderAdaptor;
-		this.writer = new Publisher(pages, noLoader, client, plugins) as unknown as PageWriter;
+		// It asks for the labels of a page after it has written the page, and removes each one that it was
+		// not given. It must not see one that a person has added in between.
+		const contentLabels = Object.assign(new Api.ContentLabels(client), {
+			getLabelsForContent: async ({ id }: { id: string }) => this.labels.get(id),
+		});
+		this.writer = new Publisher(pages, noLoader, { ...client, contentLabels }, plugins) as unknown as PageWriter;
 		this.writer.myAccountId = target.accountId;
 		const { index } = notes;
 		this.heldBackLandings = new Map(
@@ -332,8 +339,9 @@ export class StructuredPublisher {
 		// First, because a link to an attachment that is not there yet shows as broken.
 		await this.uploadAttachments(path, file.pageId);
 		try {
-			const { results } = await this.client.contentLabels.getLabelsForContent({ id: file.pageId });
-			const remote = results.map((label) => label.label ?? label.name);
+			const labels = await this.client.contentLabels.getLabelsForContent({ id: file.pageId });
+			this.labels.set(file.pageId, labels);
+			const remote = labels.results.map((label) => label.label ?? label.name);
 			const owned = this.target.ownedLabels.get(file.pageId);
 			ownLabels = labelsToOwn(owned, this.notes.getLabelsFor(path), remote);
 			file.tags = [...file.tags, ...labelsToPreserve(owned, file.tags, remote)];
