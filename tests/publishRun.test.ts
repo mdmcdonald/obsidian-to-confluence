@@ -147,6 +147,29 @@ test("a note deleted during a publish is reported as that", async () => {
 	assert.match(failedFiles[0].reason, /moved or deleted during the publish/);
 });
 
+test("the other notes of a folder are published when its landing note is deleted meanwhile", async () => {
+	for (const isNew of [true, false]) {
+		const h = await startPlugin(
+			{ "Docs/Sub/a.md": "A", "Docs/Sub/b.md": "B", "Docs/Sub/README.md": "Landing", "Docs/z.md": "Z" },
+			{ batchSize: 1 },
+		);
+		if (!isNew) await h.publish();
+		h.dc.intercept = (r) => {
+			if (r.method === "PUT" && r.body?.title === "a") h.remove("Docs/Sub/README.md");
+			return undefined;
+		};
+		const results = await h.publish(undefined, true);
+		h.dc.intercept = undefined;
+		assert.deepEqual(failedPaths(results), ["Docs/Sub/README.md"]);
+		assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "b"]);
+
+		await h.publish();
+		assert.match(h.dc.page("Sub").body, /pagetree/, "a folder without a landing note");
+		assert.deepEqual(h.dc.titles(), ["Home", "Sub", "a", "b", "z"]);
+		assert.equal((await h.publish()).skipped, 3);
+	}
+});
+
 test("a note that is moved while its page is written is reported", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
 	h.dc.intercept = (r) => {
