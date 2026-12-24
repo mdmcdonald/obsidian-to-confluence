@@ -1,11 +1,5 @@
 import { Vault, MetadataCache, App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
-import {
-	BinaryFile,
-	LoaderAdaptor,
-	MarkdownFile,
-	type ConfluencePageConfig,
-	convertMDtoADF,
-} from "@markdown-confluence/lib";
+import { BinaryFile, LoaderAdaptor, MarkdownFile, convertMDtoADF } from "@markdown-confluence/lib";
 import { folderFile } from "@markdown-confluence/lib/dist/FolderFile.js";
 import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
 import { lookup } from "mime-types";
@@ -72,8 +66,8 @@ export interface BatchTree {
 	notConverted: ReadonlyMap<string, string>;
 }
 
-/** The part of the library's interface that its page writer uses, and `updateMarkdownValues`. */
-type NoteLoader = Pick<LoaderAdaptor, "readBinary" | "updateMarkdownValues">;
+/** The part of the library's interface that its page writer uses. */
+type NoteLoader = Pick<LoaderAdaptor, "readBinary">;
 
 export default class ObsidianAdaptor implements NoteLoader {
 	/** Which exclusion setting could not be used in full, if there is one, and why. */
@@ -560,20 +554,11 @@ export default class ObsidianAdaptor implements NoteLoader {
 		};
 	}
 
-	/**
-	 * Called by the library to write back what it learnt about a page. Only the
-	 * page id is stored. The library also passes `publish: true` for every note it
-	 * publishes, which would turn the note into a permanent opt-in that no
-	 * exclusion pattern can reach, and `publish: false` when a page has gone from
-	 * Confluence, which would silently unpublish the note.
-	 */
-	async updateMarkdownValues(
-		absoluteFilePath: string,
-		values: Partial<ConfluencePageConfig.ConfluencePerPageAllValues>,
-	): Promise<void> {
-		if (!("pageId" in values) || this.pageIdOf(absoluteFilePath) === values.pageId) return;
-		await this.writeProperty(absoluteFilePath, "connie-page-id", values.pageId);
-		this.foreignPageIds.delete(absoluteFilePath);
+	/** Write the id of a note's page into the note. */
+	async savePageId(path: string, pageId: string): Promise<void> {
+		if (this.pageIdOf(path) === pageId) return;
+		await this.writeProperty(path, "connie-page-id", pageId);
+		this.foreignPageIds.delete(path);
 	}
 
 	/** Write a property into a note, or take it out when the value is undefined. */

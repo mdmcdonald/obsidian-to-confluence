@@ -43,6 +43,8 @@ export interface PreflightContext {
 	foreignIdOf(path: string): string | undefined;
 	/** The page of the landing note of this folder page, while that note cannot be published. */
 	pageOfHeldBackLanding(path: string): string | undefined;
+	/** The page of this folder page. It recurs in every batch, so it is looked up by id after the first time. */
+	knownFolderPage(path: string): string | undefined;
 }
 
 export interface RefusedNote {
@@ -165,7 +167,8 @@ function choosePage(
 
 /** Decide which page a note or folder is written to. */
 async function findPage(file: FolderTreeNode["file"], context: PreflightContext): Promise<Outcome> {
-	const { absoluteFilePath: path, pageTitle: title, pageId } = file;
+	const { absoluteFilePath: path, pageTitle: title } = file;
+	const pageId = file.pageId ?? context.knownFolderPage(path);
 	// The folder keeps the page of its landing note, and that keeps its text and title.
 	const heldBack = context.pageOfHeldBackLanding(path);
 	if (heldBack !== undefined && (await context.pageById(heldBack))?.type === "page") return { pageId: heldBack };
