@@ -212,7 +212,7 @@ When on, and the publish root (the `commonPath` folder) contains a landing file 
 
 ### F8. Label policy
 
-**Files:** `src/taxonomyLabels.ts`, `src/publishState.ts`, `src/adaptors/obsidian.ts`, `src/main.ts` (label ownership in publish records), `src/ConfluenceSettingTab.ts`.
+**Files:** `src/taxonomyLabels.ts` (`derivePageLabels`), `src/publishState.ts`, `src/adaptors/obsidian.ts`, `src/publishRun.ts` (label ownership in publish records), `src/ConfluenceSettingTab.ts`.
 
 **Settings**
 

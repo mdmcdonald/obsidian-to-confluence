@@ -28,10 +28,15 @@ export function vaultPath(typed: string): string {
 		.join("/");
 }
 
-/** A frontmatter value as a list of non-empty strings: one value counts as a list of one. */
+/**
+ * A frontmatter value as a list of non-empty strings: one value counts as a list
+ * of one. Leaves out empty list items, which are null, and nested structures.
+ */
 export function stringList(value: unknown): string[] {
-	if (value == null) return [];
-	return (Array.isArray(value) ? value : [value]).map((v) => stripQuotes(String(v)).trim()).filter((v) => v.length > 0);
+	return (Array.isArray(value) ? value : [value])
+		.filter((item) => item !== undefined && typeof item !== "object")
+		.map((item) => stripQuotes(String(item)).trim())
+		.filter(Boolean);
 }
 
 /**

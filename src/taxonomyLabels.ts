@@ -1,15 +1,23 @@
-// Projects a note's taxonomy frontmatter (e.g. `subject`, `type`) onto
-// Confluence labels, which — unlike the Page Properties panel — are clickable
-// and feed label search, the Content-by-Label macro, and label pages. Kept
-// dependency-free (no `obsidian` import) so it can be unit-tested directly.
+/**
+ * The Confluence labels of a page, from its note's frontmatter. Unlike the Page
+ * Properties panel, labels are links, and feed label search, the Content by Label
+ * macro and the label pages.
+ */
+import type { ObsidianPluginSettings } from "./settings";
+import { stringList, stripQuotes } from "./text";
 
-import { stripQuotes } from "./text";
+/** The frontmatter fields that can become labels, in the order their labels come. */
+export const LABEL_FIELDS = ["tags", "subject", "type", "domain", "status", "lifecycle_phase"] as const;
 
-/** Frontmatter fields that can be projected onto Confluence labels. */
-export type TaxonomyLabelField = "tags" | "subject" | "type" | "domain" | "status" | "lifecycle_phase";
+export type LabelField = (typeof LABEL_FIELDS)[number];
 
-/** Which frontmatter fields feed the label set (F8). */
-export type LabelSources = Record<TaxonomyLabelField, boolean>;
+/** Which frontmatter fields become labels. */
+export type LabelSources = Record<LabelField, boolean>;
+
+export type LabelPolicy = Pick<
+	ObsidianPluginSettings,
+	"mapTaxonomyToLabels" | "labelSources" | "labelPrefixes" | "labelMaxPerPage"
+>;
 
 /** Confluence truncates long labels; 255 is the documented ceiling. */
 export const MAX_LABEL_LENGTH = 255;
@@ -33,74 +41,39 @@ export function slugifyLabel(value: unknown): string {
 		.replace(/-+$/g, ""); // a slice can leave a trailing hyphen
 }
 
-function toList(v: unknown): unknown[] {
-	if (v == null) return [];
-	return Array.isArray(v) ? v : [v];
-}
-
 /**
- * Derive Confluence labels from a note's frontmatter for the requested taxonomy
- * fields. Returns slugified, de-duplicated labels (empty slugs dropped), ordered
- * by field then value. `type` falls back to `document_type`. Pure — no Obsidian
- * deps, so it's unit-testable.
+ * Work out the labels of one page.
  *
- * `prefixes` maps a source field to a string prefixed BEFORE uniqueness, so a
- * `type: hub` becomes `type-hub` and can coexist with a plain `hub` tag.
+ * Tags come first, never take a prefix, and apply even when the other fields are
+ * not mapped to labels. A prefix lets `type: hub` (`type-hub`) and the tag `hub`
+ * exist side by side.
+ *
+ * @param vocabulary the allowed terms, with or without their prefix. When it is
+ *   empty, every term is allowed.
  */
-export function deriveTaxonomyLabels(
-	frontmatter: Record<string, unknown> | undefined,
-	fields: readonly TaxonomyLabelField[],
-	prefixes: Readonly<Record<string, string>> = {},
-): string[] {
-	if (!frontmatter) return [];
-	const out: string[] = [];
-	const seen = new Set<string>();
-	const add = (raw: unknown, field: TaxonomyLabelField) => {
-		const slug = slugifyLabel(raw);
-		if (!slug) return;
-		const prefix = prefixes[field] ?? "";
-		const label = (prefix ? `${prefix}${slug}` : slug).slice(0, MAX_LABEL_LENGTH);
-		if (label && !seen.has(label)) {
-			seen.add(label);
-			out.push(label);
-		}
-	};
-	for (const field of fields) {
-		if (field === "type") {
-			const t = frontmatter.type ?? frontmatter.document_type;
-			if (t != null) add(t, field);
-		} else {
-			for (const v of toList(frontmatter[field])) add(v, field);
+export function derivePageLabels(
+	frontmatter: Readonly<Record<string, unknown>>,
+	{ mapTaxonomyToLabels, labelSources, labelPrefixes, labelMaxPerPage }: LabelPolicy,
+	vocabulary: ReadonlySet<string>,
+): { labels: string[]; dropped: string[] } {
+	const labels = new Set<string>();
+	const dropped = new Set<string>();
+	for (const field of LABEL_FIELDS) {
+		if (!labelSources[field] || (field !== "tags" && !mapTaxonomyToLabels)) continue;
+		const prefix = field === "tags" ? "" : (labelPrefixes[field] ?? "");
+		const value = field === "type" ? (frontmatter.type ?? frontmatter.document_type) : frontmatter[field];
+		for (const term of stringList(value).map(slugifyLabel).filter(Boolean)) {
+			const label = `${prefix}${term}`.slice(0, MAX_LABEL_LENGTH);
+			const isAllowed = vocabulary.size === 0 || vocabulary.has(term) || vocabulary.has(slugifyLabel(label));
+			(isAllowed ? labels : dropped).add(label);
 		}
 	}
-	return out;
-}
-
-/**
- * Merge derived taxonomy labels into any pre-existing `tags` value, preserving
- * the existing entries verbatim (so author-set tags keep working as before) and
- * appending the new slugs. De-dupes exact matches; non-string existing entries
- * are dropped (matching the library's own `tags` reader).
- */
-export function mergeTags(existing: unknown, derived: readonly string[]): string[] {
-	const out: string[] = [];
-	const seen = new Set<string>();
-	const push = (s: string) => {
-		if (s && !seen.has(s)) {
-			seen.add(s);
-			out.push(s);
-		}
+	const kept = [...labels];
+	return {
+		labels: labelMaxPerPage > 0 ? kept.slice(0, labelMaxPerPage) : kept,
+		dropped: [...dropped].filter((label) => !labels.has(label)),
 	};
-	for (const v of toList(existing)) {
-		if (typeof v === "string") push(v);
-	}
-	for (const s of derived) push(s);
-	return out;
 }
-
-// ---------------------------------------------------------------------------
-// Vocabulary allowlist (F8)
-// ---------------------------------------------------------------------------
 
 /**
  * Build a lookup of allowed labels from a controlled-vocabulary file. Every
@@ -135,41 +108,4 @@ export function parseLabelAllowlist(content: string): Set<string> {
 		}
 	}
 	return allowed;
-}
-
-/**
- * Drop labels that are not in the controlled vocabulary. An empty allowlist
- * means "no vocabulary configured" and lets everything through.
- *
- * `prefixes` are the configured per-field prefixes. A vocabulary file lists the
- * taxonomy's own terms ("hub"), not the plugin's presentation of them
- * ("type-hub"), so a label is also admitted when it matches an allowed term
- * once a configured prefix is stripped. Without this, turning on a prefix and a
- * vocabulary together — the documented baseline — would drop every label the
- * prefixed field produces.
- */
-export function filterByAllowlist(
-	labels: readonly string[],
-	allowed: ReadonlySet<string> | undefined,
-	prefixes: Readonly<Record<string, string>> = {},
-): { kept: string[]; dropped: string[] } {
-	if (!allowed || allowed.size === 0) return { kept: [...labels], dropped: [] };
-	const configured = Object.values(prefixes).filter((p) => p.length > 0);
-	const isAllowed = (label: string): boolean => {
-		if (allowed.has(label) || allowed.has(slugifyLabel(label))) return true;
-		return configured.some((prefix) => label.startsWith(prefix) && allowed.has(label.slice(prefix.length)));
-	};
-	const kept: string[] = [];
-	const dropped: string[] = [];
-	for (const label of labels) {
-		if (isAllowed(label)) kept.push(label);
-		else dropped.push(label);
-	}
-	return { kept, dropped };
-}
-
-/** Apply the per-page cap (0 = uncapped), keeping the first N in order. */
-export function capLabels(labels: readonly string[], max: number): string[] {
-	if (!max || max <= 0) return [...labels];
-	return labels.slice(0, max);
 }

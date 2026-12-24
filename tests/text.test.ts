@@ -15,7 +15,7 @@ test("stripQuotes removes only a matching pair around the whole value", () => {
 test("stringList reads one value or a list, and drops what is empty", () => {
 	assert.deepEqual(stringList(undefined), []);
 	assert.deepEqual(stringList("a, b"), ["a, b"]);
-	assert.deepEqual(stringList(["'a'", null, 7, " "]), ["a", "null", "7"]);
+	assert.deepEqual(stringList(["'a'", null, 7, " ", { b: 1 }]), ["a", "7"]);
 });
 
 test("noteBody drops the frontmatter and the blank lines after it", () => {
