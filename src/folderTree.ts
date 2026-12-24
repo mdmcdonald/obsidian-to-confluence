@@ -15,7 +15,7 @@
  */
 
 import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
-import { baseName, commonPathOf, noteName, parentOf, relativeTo, splitPath } from "./paths";
+import { baseName, commonFolderOf, noteName, parentOf, relativeTo, splitPath } from "./paths";
 import { hasContent } from "./rootLanding";
 import { shortHash } from "./text";
 import { MAX_TITLE_LENGTH, titleKey, withTitleSuffix } from "./titleResolution";
@@ -86,7 +86,7 @@ export function isLandingFileName(fileName: string, folderName: string): boolean
  * regardless of which subset a batch publishes.
  */
 export function deriveStructure(allFilePaths: string[]): DerivedStructure {
-	const commonPath = commonPathOf(allFilePaths);
+	const commonPath = commonFolderOf(allFilePaths);
 	const folders = new Map<string, FolderInfo>();
 	const filesInFolder = new Map<string, string[]>();
 
