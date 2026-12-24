@@ -125,8 +125,7 @@ export function readable(text: string): string {
 			);
 		})
 		.join("")
-		.split(INVISIBLE)
-		.join("")
+		.replaceAll(INVISIBLE, "")
 		.split(ADDRESS_END)
 		.join("")
 		.trim();

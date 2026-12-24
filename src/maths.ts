@@ -2,7 +2,7 @@
  * Finds Obsidian's maths, `$...$` and `$$...$$`, and marks it for the storage format
  * converter, so that the library leaves it alone.
  */
-import { containerPrefix, indentLike, mapTableRows } from "./markdownBlocks";
+import { containerPrefix, indentLike, LINE_START, lineBefore, mapTableRows } from "./markdownBlocks";
 import { encodeMark } from "./sentinels";
 
 /** Characters `start` up to, but not including, `end`. */
@@ -22,9 +22,6 @@ const ESCAPED = String.raw`\\[^\n\p{Co}]`;
  * wants them escaped.
  */
 const IN_CELL = String.raw`${ESCAPED}|[^$|\\\n\p{Co}]|\|(?=\S)[^$|\n\p{Co}]*(?<=\S)\|`;
-
-/** The start of a line, with the markers of the lists it is in. */
-const LINE_START = String.raw`(?<=^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*)`;
 
 /**
  * A blank line can only be in maths that starts and ends on lines of its own, so that a
@@ -77,7 +74,7 @@ function findBlockMaths(text: string): BlockMaths[] {
 		const { 0: maths, 1: lines, 2: short, index: start } = match;
 		const tex = lines ?? short;
 		if (tex === undefined) continue; // an address
-		const before = text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
+		const before = lineBefore(text, start);
 		const prefix = containerPrefix(before);
 		if (leavesListItem(tex, prefix)) pattern.lastIndex = start + 2;
 		else
@@ -120,6 +117,7 @@ function withoutEscapedBars(maths: string): string {
 }
 
 export function markMaths(text: string): string {
+	if (!text.includes("$")) return text;
 	return mapTableRows(
 		markBlockMaths(text),
 		(row) => markInlineMaths(row, INLINE_MATHS_IN_ROW, withoutEscapedBars),

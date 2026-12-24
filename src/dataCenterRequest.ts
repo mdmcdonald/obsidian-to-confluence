@@ -3,6 +3,7 @@
  * written for Confluence Cloud, into ones that Data Center 9.2 accepts.
  */
 import type { RequestConfig } from "confluence.js";
+import type { AdfNode } from "./parsedPage";
 
 const PAGE = /^\/api\/content(?:\/[^/]+)?\/?$/;
 const ATTACHMENTS = /^\/api\/content\/([^/]+)\/child\/attachment\/?$/;
@@ -13,7 +14,7 @@ export function attachmentListPage(path: string): string | undefined {
 }
 
 /** @param toStorage converts an ADF document to storage format. */
-export function toDataCenterRequest(request: RequestConfig, toStorage: (adf: unknown) => string): RequestConfig {
+export function toDataCenterRequest(request: RequestConfig, toStorage: (adf: AdfNode) => string): RequestConfig {
 	const method = (request.method ?? "GET").toUpperCase();
 	const path = request.url ?? "";
 

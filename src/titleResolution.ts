@@ -97,7 +97,7 @@ function readFirstHeading(body: string): Heading | undefined {
 	if (!heading) return undefined;
 	const { line } = heading;
 	const visibleLine = visible.split("\n")[line];
-	const text = plainText(heading.text.split(INVISIBLE).join(""));
+	const text = plainText(heading.text.replaceAll(INVISIBLE, ""));
 	return {
 		line,
 		text: collapseWhitespace(stripLeadingSymbols(text)),

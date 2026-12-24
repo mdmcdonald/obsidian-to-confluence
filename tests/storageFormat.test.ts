@@ -2,18 +2,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { convertAdfToStorageFormat } from "../src/AdfToStorageFormat";
+import type { AdfNode } from "../src/parsedPage";
 import { encodeBlock, encodeMark, METADATA_LANGUAGE, type MetaField, type PageLink } from "../src/sentinels";
 
 const HIGHLIGHT = `<span style="background-color: rgb(255,248,179)">`;
 
-const convert = (...content: unknown[]) => convertAdfToStorageFormat({ type: "doc", content });
+const convert = (...content: AdfNode[]) => convertAdfToStorageFormat({ type: "doc", content });
 const text = (value: string, ...marks: string[]) => ({
 	type: "text",
 	text: value,
 	marks: marks.map((type) => ({ type })),
 });
-const paragraph = (...content: unknown[]) => ({ type: "paragraph", content });
-const inline = (...content: unknown[]) => convert(paragraph(...content));
+const paragraph = (...content: AdfNode[]) => ({ type: "paragraph", content });
+const inline = (...content: AdfNode[]) => convert(paragraph(...content));
 const link = (payload: PageLink) => text(encodeMark({ link: payload }));
 
 const row = (type: "tableHeader" | "tableCell", ...cells: string[]) => ({

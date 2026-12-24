@@ -12,7 +12,7 @@ import {
 	type PageLinks,
 	type ReportLink,
 } from "./linkSyntax";
-import { hasAddress } from "./markdownBlocks";
+import { hasAddress, LINE_START } from "./markdownBlocks";
 import { MaskedMarkdown, outsideCode } from "./maskedMarkdown";
 import { markMaths } from "./maths";
 import { protectTableCells, wrapNestedBlocks } from "./nestedBlocks";
@@ -57,7 +57,7 @@ const NETWORK_PATH = /(?<=^|\s)\/\/(?=[\p{L}\p{N}])/gmu;
 const NOT_AN_IMAGE = /\\[^]|!(?=\[)/g;
 
 /** Three backticks that start no code block, because there are more in their line. Marks take those away. */
-const LITERAL_FENCE = /(?<=^[ \t]*(?:(?:[-+*]|\d+[.)])[ \t]+)*)(?=`{3})/gm;
+const LITERAL_FENCE = new RegExp(`${LINE_START}(?=\`{3})`, "gm");
 
 /** @param markdown the note's text without its frontmatter. */
 export function preprocessMarkdown(markdown: string, links: PageLinks, report: ReportLink): string {

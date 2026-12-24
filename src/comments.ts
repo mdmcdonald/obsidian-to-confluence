@@ -8,7 +8,7 @@
  * hides stays off the page, unless there is one "%%" too many. The editor then hides the
  * wrong text from there on, so the reading view decides.
  */
-import { containerEnd, containerPrefix } from "./markdownBlocks";
+import { containerEnd, containerPrefix, lineBefore } from "./markdownBlocks";
 import { literalRanges } from "./maskedMarkdown";
 import type { TextRange } from "./maths";
 import { INVISIBLE } from "./sentinels";
@@ -24,11 +24,6 @@ const QUOTE_PREFIX = /^(?:[ \t]*>)+ ?/;
 const CONTAINERS = /^(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*/;
 /** The end of bold text and such. */
 const CLOSING_MARKS = /^[*_~=]+(?:[\s.,;:!?)\]]|$)/;
-
-/** What is on a line before a place. */
-function lineBefore(text: string, offset: number): string {
-	return text.slice(text.lastIndexOf("\n", offset - 1) + 1, offset);
-}
 
 /**
  * The text with other characters in some ranges, so that everything else stays in its place.
@@ -122,7 +117,7 @@ export function withoutComments(markdown: string, reportOpen: (comment: string) 
 		// Comments in a row count as one.
 		if (comments[at + 1]?.start === end + after.length) return void (next += after.length);
 		next += after.length;
-		const line = out.slice(out.lastIndexOf("\n") + 1).replace(QUOTE_PREFIX, "");
+		const line = lineBefore(out, out.length).replace(QUOTE_PREFIX, "");
 		const following = markdown.slice(next, next + 8);
 		if (containerPrefix(line) !== line) {
 			// `**Decision %%pending%%**` is only bold without the space.

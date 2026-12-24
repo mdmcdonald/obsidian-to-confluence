@@ -215,6 +215,14 @@ function textOf({ type, content, markup }: { type: string; content: string; mark
 /** List markers, up to a rule such as "- - -" that looks like more of them. */
 const CONTAINER = /^[ \t]*(?:(?!([-*])(?:[ \t]*\1){2,}[ \t]*$)(?:[-+*]|\d{1,9}[.)])[ \t]+)*/;
 
+/** The start of a line, after the markers of the lists it is in: a piece of a regular expression with the flag "m". */
+export const LINE_START = String.raw`(?<=^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*)`;
+
+/** What is on a line before a place. */
+export function lineBefore(text: string, offset: number): string {
+	return text.slice(text.lastIndexOf("\n", offset - 1) + 1, offset);
+}
+
 /** The indentation and the list markers at the start of a line. */
 export function containerPrefix(line: string): string {
 	return CONTAINER.exec(line)![0];
