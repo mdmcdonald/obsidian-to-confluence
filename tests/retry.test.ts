@@ -1,195 +1,93 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mock, test } from "node:test";
+import { sendWithRetry } from "../src/retry";
 
-import {
-	JITTER_MAX_MS,
-	RETRYABLE_STATUSES,
-	RETRY_AFTER_MAX_MS,
-	isAttachmentUpload,
-	isRetryableStatus,
-	parseRetryAfter,
-	planRetry,
-	retryDelay,
-	runWithRetry,
-	type AttemptOutcome,
-} from "../src/retry";
+interface TestAnswer {
+	status: number;
+	headers?: Record<string, string>;
+}
+const OK = { status: 200 };
+const NO_ANSWER = new Error("socket hang up");
 
-// ---------------------------------------------------------------------------
-// Status classification (F9)
-// ---------------------------------------------------------------------------
-
-test("only rate limiting and transient gateway failures are retryable", () => {
-	for (const status of [429, 502, 503, 504]) {
-		assert.equal(isRetryableStatus(status), true, `${status} should retry`);
-		assert.equal(RETRYABLE_STATUSES.has(status), true);
-	}
-	for (const status of [400, 401, 403, 404, 409, 413, 422, 500, 501]) {
-		assert.equal(isRetryableStatus(status), false, `${status} should not retry`);
-	}
-});
-
-test("a transport failure with no status is retryable", () => {
-	assert.equal(isRetryableStatus(undefined), true);
-});
-
-// ---------------------------------------------------------------------------
-// Backoff (F9)
-// ---------------------------------------------------------------------------
-
-test("retryDelay doubles the base each attempt and adds bounded jitter", () => {
-	assert.equal(retryDelay(0, 1000, undefined, 0), 1000);
-	assert.equal(retryDelay(1, 1000, undefined, 0), 2000);
-	assert.equal(retryDelay(2, 1000, undefined, 0), 4000);
-	// Jitter is additive and never exceeds JITTER_MAX_MS.
-	assert.equal(retryDelay(0, 1000, undefined, 0.5), 1000 + Math.floor(0.5 * JITTER_MAX_MS));
-	assert.ok(retryDelay(0, 1000, undefined, 0.999) < 1000 + JITTER_MAX_MS);
-});
-
-test("waits as long as Retry-After asks for, up to a limit", () => {
-	assert.equal(retryDelay(0, 1000, 30_000, 0), 30_000);
-	assert.equal(retryDelay(0, 1000, 3_600_000, 0), RETRY_AFTER_MAX_MS);
-	// Jitter still applies, so that parallel requests do not all return at once.
-	assert.ok(retryDelay(0, 1000, 30_000, 0.5) > 30_000);
-});
-
-test("a Retry-After shorter than the backoff does not shorten it", () => {
-	assert.equal(retryDelay(3, 1000, 500, 0), 8000);
-	assert.equal(retryDelay(0, 1000, 0, 0), 1000);
-});
-
-test("parseRetryAfter reads delta-seconds and HTTP dates", () => {
-	assert.equal(parseRetryAfter("30"), 30_000);
-	assert.equal(parseRetryAfter("  5 "), 5000);
-	assert.equal(parseRetryAfter(undefined), undefined);
-	assert.equal(parseRetryAfter(""), undefined);
-	assert.equal(parseRetryAfter("not a date"), undefined);
-
-	const now = Date.parse("2026-09-01T12:00:00Z");
-	assert.equal(parseRetryAfter("Tue, 01 Sep 2026 12:00:10 GMT", now), 10_000);
-	// A date already in the past clamps to zero rather than going negative.
-	assert.equal(parseRetryAfter("Tue, 01 Sep 2026 11:59:00 GMT", now), 0);
-});
-
-// ---------------------------------------------------------------------------
-// Attachment uploads (F9)
-// ---------------------------------------------------------------------------
-
-test("an attachment upload is recognised only for POST/PUT", () => {
-	assert.equal(isAttachmentUpload("/api/content/123/child/attachment", "POST"), true);
-	assert.equal(isAttachmentUpload("/api/content/123/child/attachment/456/data", "PUT"), true);
-	assert.equal(isAttachmentUpload("/api/content/123/child/attachment?x=1", "POST"), true);
-	assert.equal(isAttachmentUpload("/api/content/123/child/attachment", "GET"), false);
-	assert.equal(isAttachmentUpload("/api/content/123", "POST"), false);
-	assert.equal(isAttachmentUpload(undefined, "POST"), false);
-});
-
-test("a 5xx on an attachment upload is never retried, but a 429 is", () => {
-	const base = { attempt: 0, retryMax: 3, retryBaseMs: 1000, url: "/api/content/1/child/attachment", method: "POST" };
-	assert.equal(planRetry({ ...base, status: 503 }), null);
-	// A network error may also have been applied server-side.
-	assert.equal(planRetry({ ...base, status: undefined }), null);
-	// 429 never reached the handler, so re-sending cannot duplicate the file.
-	assert.equal(planRetry({ ...base, status: 429, jitterFraction: 0 }), 1000);
-});
-
-// ---------------------------------------------------------------------------
-// planRetry (F9)
-// ---------------------------------------------------------------------------
-
-test("planRetry stops once retryMax attempts have been made", () => {
-	const base = { retryMax: 3, retryBaseMs: 1000, status: 503, jitterFraction: 0 };
-	assert.equal(planRetry({ ...base, attempt: 0 }), 1000);
-	assert.equal(planRetry({ ...base, attempt: 2 }), 4000);
-	assert.equal(planRetry({ ...base, attempt: 3 }), null);
-	// retryMax 0 disables retrying entirely.
-	assert.equal(planRetry({ ...base, retryMax: 0, attempt: 0 }), null);
-});
-
-test("planRetry refuses a non-retryable status regardless of the attempt count", () => {
-	assert.equal(planRetry({ attempt: 0, retryMax: 5, retryBaseMs: 1000, status: 400 }), null);
-	assert.equal(planRetry({ attempt: 0, retryMax: 5, retryBaseMs: 1000, status: 404 }), null);
-});
-
-// ---------------------------------------------------------------------------
-// The loop itself (F9)
-// ---------------------------------------------------------------------------
-
-/** Build a transport that yields the given outcomes in order, counting calls. */
-function transport(outcomes: AttemptOutcome<string>[]) {
+/**
+ * What a request comes to when it gets these answers, the last one for good, and
+ * the waits before each retry.
+ *
+ * @param random what `Math.random` returns.
+ */
+async function send(answers: (TestAnswer | Error)[], { retryMax = 3, isRepeatable = true, random = 0 } = {}) {
 	const waits: number[] = [];
 	let calls = 0;
-	return {
-		get calls() {
-			return calls;
-		},
-		waits,
-		run: (retryMax = 3) =>
-			runWithRetry<string>({
-				retryMax,
-				retryBaseMs: 1000,
-				jitterFraction: 0,
-				url: "/api/content/1",
-				method: "PUT",
-				wait: async (ms) => {
-					waits.push(ms);
-				},
-				attempt: async () => {
-					const outcome = outcomes[calls] ?? outcomes[outcomes.length - 1];
-					calls++;
-					return outcome;
-				},
-			}),
-	};
+	const randomMock = mock.method(Math, "random", () => random);
+	try {
+		const result = await sendWithRetry<TestAnswer>(
+			async () => {
+				const answer = answers[Math.min(calls++, answers.length - 1)];
+				if (answer instanceof Error) throw answer;
+				return answer;
+			},
+			{
+				policy: { retryMax, retryBaseMs: 1000, timeoutMs: 0 },
+				isRepeatable,
+				onRetry: () => {},
+				wait: async (ms) => void waits.push(ms),
+			},
+		).catch((error: Error) => error);
+		assert.equal(calls, waits.length + 1);
+		return { result, waits };
+	} finally {
+		randomMock.mock.restore();
+	}
 }
 
-test("a transport that fails twice then succeeds is called three times", async () => {
-	const down = { status: 503, response: "down" };
-	const t = transport([down, down, { status: 200, response: "ok" }]);
-	assert.equal(await t.run(), "ok");
-	assert.equal(t.calls, 3);
-	assert.deepEqual(t.waits, [1000, 2000]);
+test("only a rate limit, a gateway failure and no answer are tried again", async () => {
+	for (const status of [429, 502, 503, 504]) {
+		assert.deepEqual(await send([{ status }, OK]), { result: OK, waits: [1000] }, `${status}`);
+	}
+	assert.deepEqual(await send([NO_ANSWER, OK]), { result: OK, waits: [1000] });
+	for (const status of [200, 400, 401, 403, 404, 409, 413, 422, 500, 501]) {
+		assert.deepEqual(await send([{ status }, OK]), { result: { status }, waits: [] }, `${status}`);
+	}
 });
 
-test("a 400 is not retried — one call, no wait, the error response returned", async () => {
-	const t = transport([{ status: 400, response: "bad request" }]);
-	assert.equal(await t.run(), "bad request");
-	assert.equal(t.calls, 1);
-	assert.deepEqual(t.waits, []);
+test("the wait doubles each time, and the last answer or error is passed on", async () => {
+	const down = { status: 503 };
+	assert.deepEqual(await send([down]), { result: down, waits: [1000, 2000, 4000] });
+	assert.deepEqual(await send([NO_ANSWER], { retryMax: 1 }), { result: NO_ANSWER, waits: [1000] });
+	assert.deepEqual(await send([down], { retryMax: 0 }), { result: down, waits: [] });
 });
 
-test("a persistent failure gives up after retryMax retries and returns the last response", async () => {
-	const t = transport([{ status: 503, response: "still down" }]);
-	assert.equal(await t.run(2), "still down");
-	// One initial attempt plus two retries.
-	assert.equal(t.calls, 3);
-	assert.deepEqual(t.waits, [1000, 2000]);
+test("what may have been carried out already is only sent again after a rate limit", async () => {
+	const once = { isRepeatable: false };
+	assert.deepEqual(await send([{ status: 503 }, OK], once), { result: { status: 503 }, waits: [] });
+	assert.deepEqual(await send([NO_ANSWER, OK], once), { result: NO_ANSWER, waits: [] });
+	assert.deepEqual(await send([{ status: 429 }, OK], once), { result: OK, waits: [1000] });
 });
 
-test("a network error is retried and finally rethrown, not swallowed", async () => {
-	const boom = new Error("socket hang up");
-	const t = transport([{ error: boom }]);
-	await assert.rejects(() => t.run(1), /socket hang up/);
-	assert.equal(t.calls, 2);
+test("the server can ask for a longer wait, up to a minute, and not for a shorter one", async () => {
+	mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-09-01T12:00:00Z") });
+	try {
+		for (const [asked, wait] of [
+			["30", 30_000],
+			[" 5 ", 5000],
+			["3600", 60_000],
+			["0", 1000],
+			["Tue, 01 Sep 2026 12:00:10 GMT", 10_000],
+			["Tue, 01 Sep 2026 11:59:00 GMT", 1000],
+			["not a date", 1000],
+		] as const) {
+			for (const name of ["retry-after", "Retry-After"]) {
+				const { waits } = await send([{ status: 429, headers: { [name]: asked } }, OK]);
+				assert.deepEqual(waits, [wait], asked);
+			}
+		}
+	} finally {
+		mock.timers.reset();
+	}
 });
 
-test("a network error that later succeeds resolves to the response", async () => {
-	const t = transport([{ error: new Error("ECONNRESET") }, { status: 200, response: "recovered" }]);
-	assert.equal(await t.run(), "recovered");
-	assert.equal(t.calls, 2);
-});
-
-test("the loop honours a Retry-After the server sent", async () => {
-	const t = transport([
-		{ status: 429, response: "slow down", retryAfterMs: 5000 },
-		{ status: 200, response: "ok" },
-	]);
-	assert.equal(await t.run(), "ok");
-	assert.deepEqual(t.waits, [5000]);
-});
-
-test("a successful first attempt never waits", async () => {
-	const t = transport([{ status: 200, response: "ok" }]);
-	assert.equal(await t.run(), "ok");
-	assert.equal(t.calls, 1);
-	assert.deepEqual(t.waits, []);
+test("up to a quarter of a second is added to every wait, so that requests do not all return at once", async () => {
+	assert.deepEqual((await send([{ status: 503 }], { random: 0.5 })).waits, [1125, 2125, 4125]);
+	const limited = { status: 429, headers: { "retry-after": "30" } };
+	assert.deepEqual((await send([limited, OK], { random: 0.5 })).waits, [30_125]);
 });
