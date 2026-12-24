@@ -158,7 +158,7 @@ function parseFlowList(text: string): string[] {
  *
  *   `not-a-note`   a drawing, or the generated dry-run report
  *   `not-indexed`  Obsidian has not read the note's frontmatter yet
- *   `unreadable`   its frontmatter is not valid YAML, so its choices are unknown
+ *   `unreadable`   it cannot be read, or its frontmatter is not valid YAML, so its choices are unknown
  *   `opted-out`    `connie-publish: false`
  *   `excluded`     an exclusion pattern matches
  *   `out-of-scope` outside the publish folder, and not opted in
@@ -182,7 +182,7 @@ export interface PublishScope {
 	folderToPublish: string;
 	/** Compiled exclusion patterns, matched relative to the publish folder. */
 	excludes: ExcludePredicate;
-	/** Notes whose frontmatter is not valid YAML. */
+	/** Notes that cannot be read, or whose frontmatter is not valid YAML. */
 	unreadable: ReadonlySet<string>;
 }
 

@@ -1,6 +1,6 @@
 /**
  * What happens in Confluence to pages whose source note is gone. Which pages
- * those are is decided by `detectOrphans` in publishState.ts.
+ * those are is decided by `PublishRecords.findOrphans` in publishState.ts.
  */
 import { isPageNotFound } from "./httpError";
 import type { OrphanSummary } from "./publishResults";
