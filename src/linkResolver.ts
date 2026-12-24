@@ -6,13 +6,13 @@
  * caller knows how the link reads on the page. Pure: the vault is passed in, so
  * the rules can be tested without Obsidian.
  */
-import { attachmentNameFor, type AttachmentRequest } from "./attachments";
 import { isLandingFileName } from "./folderTree";
 import type { DiagnosticKind } from "./diagnostics";
 import type { LinkDestination, LinkProblem, PageLinks } from "./linkSyntax";
-import { resolveRelativePath, splitPath } from "./paths";
+import { baseName, resolveRelativePath, splitPath } from "./paths";
 import type { PublishIndex } from "./publishIndex";
 import type { ObsidianPluginSettings } from "./settings";
+import { shortHash } from "./text";
 
 /** What following a link needs to know about the vault. */
 export interface VaultLinks {
@@ -23,6 +23,14 @@ export interface VaultLinks {
 	isExcluded(path: string): boolean;
 	/** The headings in a note, as written, or undefined when they are not known. */
 	headingsOf(path: string): readonly string[] | undefined;
+}
+
+/** One file to upload as an attachment of one page. */
+export interface AttachmentRequest {
+	/** Vault path of the source file. */
+	vaultPath: string;
+	/** Name the attachment is stored (and referenced) under on the page. */
+	filename: string;
 }
 
 type LinkSettings = Pick<ObsidianPluginSettings, "folderToPublish" | "attachLinkedFiles">;
@@ -46,7 +54,11 @@ export class LinkResolver implements PageLinks {
 		private readonly settings: LinkSettings,
 	) {}
 
-	/** The files this page needs as attachments. Complete once its links have been resolved. */
+	/**
+	 * The files this page needs as attachments (F4c), such as a script or a schema. Complete
+	 * once its links have been resolved. Images are not here: the library uploads them, under
+	 * names of its own.
+	 */
 	get attachments(): AttachmentRequest[] {
 		return [...this.attachmentNames].map(([filename, vaultPath]) => ({ vaultPath, filename }));
 	}
@@ -137,7 +149,20 @@ export class LinkResolver implements PageLinks {
 	 */
 	private file(path: string): LinkDestination {
 		if (!this.settings.attachLinkedFiles) return text("asset-link-dropped");
-		return { kind: "attachment", filename: attachmentNameFor(path, this.attachmentNames) };
+		return { kind: "attachment", filename: this.attachmentName(path) };
+	}
+
+	/**
+	 * The name of the file itself, because a reader sees it in the list of attachments. Names
+	 * are unique on a page, so another file of that name gets a code from its path in front.
+	 */
+	private attachmentName(path: string): string {
+		const isTaken = (name: string) => (this.attachmentNames.get(name) ?? path) !== path;
+		let name = baseName(path);
+		if (isTaken(name)) name = `${shortHash(path)}-${name}`;
+		while (isTaken(name)) name = `_${name}`; // two paths with the same code
+		this.attachmentNames.set(name, path);
+		return name;
 	}
 
 	/** "/topics/radar/index.md": from the publish folder, else from the vault root (F4d). */
