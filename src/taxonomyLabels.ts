@@ -14,10 +14,7 @@ export type LabelField = (typeof LABEL_FIELDS)[number];
 /** Which frontmatter fields become labels. */
 export type LabelSources = Record<LabelField, boolean>;
 
-export type LabelPolicy = Pick<
-	ObsidianPluginSettings,
-	"mapTaxonomyToLabels" | "labelSources" | "labelPrefixes" | "labelMaxPerPage"
->;
+export type LabelPolicy = Pick<ObsidianPluginSettings, "mapTaxonomyToLabels" | "labelSources" | "labelPrefixes">;
 
 /** Confluence truncates long labels; 255 is the documented ceiling. */
 export const MAX_LABEL_LENGTH = 255;
@@ -52,7 +49,7 @@ export function slugifyLabel(value: unknown): string {
  */
 export function derivePageLabels(
 	frontmatter: Readonly<Record<string, unknown>>,
-	{ mapTaxonomyToLabels, labelSources, labelPrefixes, labelMaxPerPage }: LabelPolicy,
+	{ mapTaxonomyToLabels, labelSources, labelPrefixes }: LabelPolicy,
 	vocabulary: ReadonlySet<string>,
 ): { labels: string[]; dropped: string[] } {
 	const labels = new Set<string>();
@@ -67,11 +64,7 @@ export function derivePageLabels(
 			(isAllowed ? labels : dropped).add(label);
 		}
 	}
-	const kept = [...labels];
-	return {
-		labels: labelMaxPerPage > 0 ? kept.slice(0, labelMaxPerPage) : kept,
-		dropped: [...dropped].filter((label) => !labels.has(label)),
-	};
+	return { labels: [...labels], dropped: [...dropped].filter((label) => !labels.has(label)) };
 }
 
 /**

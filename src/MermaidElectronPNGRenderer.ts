@@ -5,12 +5,11 @@ import SparkMD5 from "spark-md5";
 import { replaceForeignObjects, sizeSvg, stripBackgroundStyles, type SizedSvg } from "./mermaidSvg";
 import { errorText } from "./text";
 
-export type PNGQuality = "low" | "medium" | "high";
-
-const SCALES: Record<PNGQuality, number> = { low: 1, medium: 1.5, high: 2 };
+/** How many times its own size a diagram is drawn, so that it is sharp on every screen. */
+const SCALE = 2;
 
 /** Part of the name of a cached image. Change it when the same diagram would now be drawn differently. */
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "high-v2";
 
 function cacheFolder(plugin: Plugin): string {
 	return `${plugin.manifest.dir}/mermaid-cache`;
@@ -38,10 +37,7 @@ export class MermaidElectronPNGRenderer implements MermaidRenderer {
 	readonly failures = new Map<string, DiagramFailure>();
 	private previous: Promise<unknown> = Promise.resolve();
 
-	constructor(
-		private readonly quality: PNGQuality,
-		private readonly plugin: Plugin,
-	) {}
+	constructor(private readonly plugin: Plugin) {}
 
 	/** Pages are published at the same time, but Mermaid's settings are shared, so this takes one page after another. */
 	captureMermaidCharts(charts: ChartData[]): Promise<Map<string, Buffer>> {
@@ -81,7 +77,7 @@ export class MermaidElectronPNGRenderer implements MermaidRenderer {
 			const id = `confluence-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 			const { svg } = await mermaid.render(id, source);
 			isInSource = false;
-			return await rasterise(sizeSvg(stripBackgroundStyles(replaceForeignObjects(svg)), SCALES[this.quality]));
+			return await rasterise(sizeSvg(stripBackgroundStyles(replaceForeignObjects(svg)), SCALE));
 		} catch (error) {
 			console.error("[Confluence] Could not draw a Mermaid diagram:", error);
 			this.failures.set(source, { reason: errorText(error), isInSource });
@@ -90,7 +86,7 @@ export class MermaidElectronPNGRenderer implements MermaidRenderer {
 	}
 
 	private cachePath(source: string): string {
-		return `${cacheFolder(this.plugin)}/${SparkMD5.hash(source)}-${this.quality}-${CACHE_VERSION}.png`;
+		return `${cacheFolder(this.plugin)}/${SparkMD5.hash(source)}-${CACHE_VERSION}.png`;
 	}
 
 	private async readCache(source: string): Promise<Buffer | undefined> {

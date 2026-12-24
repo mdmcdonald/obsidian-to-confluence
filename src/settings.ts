@@ -1,6 +1,5 @@
 /** The plugin's settings: what they are, their defaults, and how old ones are carried over. */
 import type { LatexRendering } from "./AdfToStorageFormat";
-import type { PNGQuality } from "./MermaidElectronPNGRenderer";
 import { vaultPath } from "./paths";
 import type { DeletedNoteAction } from "./publishResults";
 import { migrateRecords, type PublishRecord } from "./publishState";
@@ -14,14 +13,8 @@ export interface ObsidianPluginSettings {
 	confluenceParentId: string;
 	/** Vault path. Empty for the whole vault. */
 	folderToPublish: string;
-	mermaidQuality: PNGQuality;
 	batchSize: number;
-	batchDelayMs: number;
 	debugLogging: boolean;
-	/** Give notes that share a title a unique suffix. */
-	deduplicateTitles: boolean;
-	/** Skip publishing notes whose rendered content is unchanged since last publish. */
-	skipUnchanged: boolean;
 	/** Emit a Page Properties panel from each note's frontmatter. */
 	showMetadataPanel: boolean;
 	/** Project taxonomy frontmatter (subject, type) onto Confluence labels. */
@@ -44,8 +37,6 @@ export interface ObsidianPluginSettings {
 	titleSource: TitleSource;
 	/** Whether the body's first heading is removed once it became the title. */
 	consumeFirstHeading: ConsumeFirstHeading;
-	/** Folder pages titled by their landing file, or by the folder name. */
-	folderTitleSource: "segment" | "landing";
 	/** Glob patterns excluded from the publish set, one per line in settings. */
 	excludeGlobs: string[];
 	/** Vault-relative YAML/text file holding more exclusion patterns. */
@@ -58,20 +49,10 @@ export interface ObsidianPluginSettings {
 	labelAllowlistFile: string;
 	/** Per-source label prefixes, e.g. { type: "type-" }. */
 	labelPrefixes: Record<string, string>;
-	/** Maximum labels applied per page (0 = uncapped). */
-	labelMaxPerPage: number;
 	/** Publish the root folder's landing file into the configured parent page. */
 	publishRootLanding: boolean;
-	/** Vault path the "Check Confluence links and titles" report is written to. */
-	dryRunReportPath: string;
 	/** LaTeX rendering strategy (Appfire macros, or a readable code fallback). */
 	latexRendering: LatexRendering;
-	/** Maximum retries per API request on 429 / 5xx / network errors. */
-	retryMax: number;
-	/** Base retry backoff in milliseconds (doubled each attempt). */
-	retryBaseMs: number;
-	/** Per-request timeout in milliseconds (0 = no timeout). */
-	requestTimeoutMs: number;
 	/** Epoch ms of last publish completion. Status-bar uses for "X min ago". */
 	lastPublishedAt?: number;
 	lastPublishSucceeded?: number;
@@ -84,12 +65,8 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	accessToken: "",
 	confluenceParentId: "",
 	folderToPublish: "",
-	mermaidQuality: "high",
 	batchSize: 20,
-	batchDelayMs: 0,
 	debugLogging: false,
-	deduplicateTitles: true,
-	skipUnchanged: true,
 	showMetadataPanel: true,
 	mapTaxonomyToLabels: false,
 	onDeletedNote: "off",
@@ -97,20 +74,14 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	publishedPages: {},
 	titleSource: "filename",
 	consumeFirstHeading: "never",
-	folderTitleSource: "segment",
 	excludeGlobs: [],
 	excludeListFile: "",
 	attachLinkedFiles: false,
 	labelSources: { tags: true, subject: true, type: true, domain: false, status: false, lifecycle_phase: false },
 	labelAllowlistFile: "",
 	labelPrefixes: {},
-	labelMaxPerPage: 0,
 	publishRootLanding: false,
-	dryRunReportPath: "_confluence-check.md",
 	latexRendering: "appfire",
-	retryMax: 3,
-	retryBaseMs: 1000,
-	requestTimeoutMs: 60000,
 };
 
 /** What is stored next to the settings, and has no value until the first publish. */
@@ -168,7 +139,6 @@ export function runSettings(settings: ObsidianPluginSettings): ObsidianPluginSet
 	run.folderToPublish = vaultPath(run.folderToPublish);
 	run.excludeListFile = vaultPath(run.excludeListFile);
 	run.labelAllowlistFile = vaultPath(run.labelAllowlistFile);
-	run.dryRunReportPath = vaultPath(run.dryRunReportPath) || DEFAULT_SETTINGS.dryRunReportPath;
 	return run;
 }
 

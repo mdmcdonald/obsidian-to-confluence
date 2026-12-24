@@ -36,10 +36,7 @@ export interface NoteSource {
 	body: string;
 }
 
-type TitleSettings = Pick<
-	ObsidianPluginSettings,
-	"titleSource" | "deduplicateTitles" | "folderTitleSource" | "publishRootLanding"
->;
+type TitleSettings = Pick<ObsidianPluginSettings, "titleSource" | "publishRootLanding">;
 
 export interface TitleRename {
 	filePath: string;
@@ -51,6 +48,14 @@ export interface FolderTitle {
 	relPath: string;
 	title: string;
 	origin: FolderTitleOrigin;
+}
+
+/**
+ * The title that a landing note gives its folder. One that only comes from the file
+ * name says nothing about the folder, as the note is called index, README or like it.
+ */
+function titleForFolder(landing: ResolvedTitle | undefined): string | undefined {
+	return landing?.source === "filename" ? undefined : landing?.title;
 }
 
 export class PublishIndex {
@@ -91,14 +96,14 @@ export class PublishIndex {
 			this.setTitle(path, own.title, own.title);
 		}
 
-		this.renames = this.resolveDuplicates(resolved, diagnostics);
+		this.renames = this.resolveDuplicates(resolved);
 		this.titleFolders(resolved, diagnostics);
 		if (this.rootLanding && parentPageTitle !== undefined) {
 			this.setTitle(this.rootLanding, parentPageTitle, parentPageTitle);
 		}
 
 		for (const [path, { truncated, title }] of resolved) {
-			// A landing note whose folder is titled another way never shows this title.
+			// The root landing note can have the title of the parent page instead.
 			if (truncated && this.plainTitles.get(path) === title) {
 				diagnostics.push(makeDiagnostic("title-truncated", path, title));
 			}
@@ -119,13 +124,12 @@ export class PublishIndex {
 	 * unrelated note is added. Landing notes are never renamed: their page carries
 	 * the folder's title.
 	 */
-	private resolveDuplicates(notes: ReadonlyMap<string, ResolvedTitle>, diagnostics: Diagnostic[]): TitleRename[] {
+	private resolveDuplicates(notes: ReadonlyMap<string, ResolvedTitle>): TitleRename[] {
 		const landings = new Set(this.structure.indexFileByFolder.values());
 		if (this.rootLanding) landings.add(this.rootLanding);
 		// A folder titled from its landing note claims that title, so an ordinary
 		// note with the same one still has to give way.
-		const namesFolder = (path: string, { source }: ResolvedTitle) =>
-			this.settings.folderTitleSource === "landing" && path !== this.rootLanding && source !== "filename";
+		const namesFolder = (path: string, { source }: ResolvedTitle) => path !== this.rootLanding && source !== "filename";
 
 		const byTitle = new Map<string, string[]>();
 		for (const [path, resolved] of notes) {
@@ -140,14 +144,9 @@ export class PublishIndex {
 			for (const path of paths) {
 				if (landings.has(path)) continue;
 				const title = this.titles.get(path) as string;
-				if (this.settings.deduplicateTitles) {
-					const renamedTitle = withTitleSuffix(title, ` (${SparkMD5.hash(path).substring(0, 6)})`);
-					renames.push({ filePath: path, originalTitle: title, renamedTitle });
-					this.titles.set(path, renamedTitle);
-				} else {
-					const others = paths.filter((other) => other !== path);
-					diagnostics.push(makeDiagnostic("title-not-unique", path, title, `also ${others.join(", ")}`));
-				}
+				const renamedTitle = withTitleSuffix(title, ` (${SparkMD5.hash(path).substring(0, 6)})`);
+				renames.push({ filePath: path, originalTitle: title, renamedTitle });
+				this.titles.set(path, renamedTitle);
 			}
 		}
 		return renames;
@@ -155,8 +154,7 @@ export class PublishIndex {
 
 	private titleFolders(resolved: ReadonlyMap<string, ResolvedTitle>, diagnostics: Diagnostic[]): void {
 		const { structure } = this;
-		const preferred = (folder: string) =>
-			this.titleForFolder(resolved.get(structure.indexFileByFolder.get(folder) ?? ""));
+		const preferred = (folder: string) => titleForFolder(resolved.get(structure.indexFileByFolder.get(folder) ?? ""));
 		// A landing note is not a page of its own, so its title does not compete.
 		const taken = titlesExcludingLandings(this.titles, structure, this.rootLanding ? [this.rootLanding] : []);
 		const { titles, origins } = computeFolderTitles(structure.folders, taken, { preferredTitle: preferred });
@@ -173,15 +171,6 @@ export class PublishIndex {
 				makeDiagnostic("landing-conflict", candidates[0], folderRelPath || "(publish root)", candidates.join(", ")),
 			);
 		}
-	}
-
-	/**
-	 * The title that a landing note gives its folder. One that only comes from the file
-	 * name says nothing about the folder, as the note is called index, README or like it.
-	 */
-	private titleForFolder(landing: ResolvedTitle | undefined): string | undefined {
-		if (this.settings.folderTitleSource !== "landing" || landing?.source === "filename") return undefined;
-		return landing?.title;
 	}
 
 	private indexForLinks(notes: readonly NoteSource[]): void {

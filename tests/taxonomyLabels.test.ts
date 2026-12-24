@@ -136,12 +136,6 @@ test("the vocabulary can list a term with or without its prefix", () => {
 	assert.deepEqual(derive({ tags: ["type-hub"] }, policy, ["hub"]).dropped, ["type-hub"]);
 });
 
-test("the limit keeps the first labels", () => {
-	const note = { tags: ["a", "b"], subject: "c" };
-	assert.deepEqual(labelsOf(note, { labelMaxPerPage: 2 }), ["a", "b"]);
-	assert.deepEqual(labelsOf(note, { labelMaxPerPage: 10 }), ["a", "b", "c"]);
-});
-
 // ---------------------------------------------------------------------------
 // vocabularyOf
 // ---------------------------------------------------------------------------

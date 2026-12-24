@@ -74,12 +74,6 @@ test("links in frontmatter are only checked when the panel shows them", async ()
 	assert.deepEqual(kinds(await hidden.publish()), []);
 });
 
-test("notes that share a title are reported when they may not be renamed", async () => {
-	const h = await startPlugin({ "Docs/x/a.md": "1", "Docs/y/a.md": "2" }, { deduplicateTitles: false });
-	const report = await h.dryRun();
-	assert.deepEqual(kinds(report), ["title-not-unique: Docs/x/a.md", "title-not-unique: Docs/y/a.md"]);
-});
-
 test("a publish of one note from an empty folder says what is wrong", async () => {
 	const h = await startPlugin({ "Docs/a.md": { frontmatter: { "connie-publish": false } } });
 	const { failedFiles } = await h.publish("Docs/a.md");

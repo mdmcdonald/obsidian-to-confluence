@@ -10,14 +10,13 @@ const SETTINGS: ObsidianPluginSettings = {
 	...DEFAULT_SETTINGS,
 	confluenceBaseUrl: "https://confluence.example.test",
 	accessToken: "pat",
-	retryMax: 2,
-	retryBaseMs: 0,
 };
+const RETRIES = { retryMax: 2, retryBaseMs: 0, timeoutMs: 60_000 };
 
 /** Run something with a client for a mock server, and collect what it logs. */
 async function withServer(
 	run: (client: DataCenterClient, dc: MockDataCenter, log: string[]) => Promise<void>,
-	settings: Partial<ObsidianPluginSettings> = {},
+	{ retries = RETRIES, ...settings }: Partial<ObsidianPluginSettings> & { retries?: typeof RETRIES } = {},
 ): Promise<void> {
 	const dc = new MockDataCenter();
 	setTransport(dc.transport);
@@ -26,7 +25,7 @@ async function withServer(
 	const record = (...args: unknown[]) => void log.push(args.map(String).join(" "));
 	Object.assign(console, { log: record, warn: record });
 	try {
-		await run(new DataCenterClient({ ...SETTINGS, ...settings }), dc, log);
+		await run(new DataCenterClient({ ...SETTINGS, ...settings }, retries), dc, log);
 	} finally {
 		Object.assign(console, { log: consoleLog, warn });
 	}
@@ -220,7 +219,7 @@ test("stops waiting after the timeout", () =>
 			setTransport(() => new Promise(() => {}));
 			await assert.rejects(client.currentAccount(), /No answer from Confluence within 5 ms/);
 		},
-		{ requestTimeoutMs: 5, retryMax: 1 },
+		{ retries: { ...RETRIES, retryMax: 1, timeoutMs: 5 } },
 	));
 
 test("the connection test names the account, or the problem", () =>

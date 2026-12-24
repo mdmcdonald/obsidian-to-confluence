@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sizeSvg } from "../src/mermaidSvg";
 import { publishedPaths, startPlugin } from "./support/pluginHarness";
-import { setMermaid } from "./support/obsidianStub";
+import { setMermaid, shown } from "./support/obsidianStub";
 
 const note = (source: string) => `Text\n\n\`\`\`mermaid\n${source}\n\`\`\``;
 
@@ -56,6 +56,18 @@ test("Obsidian's own Mermaid settings are back after a publish", async () => {
 	assert.equal(mermaid.drawnWith.length, 3);
 	for (const settings of mermaid.drawnWith) assert.partialDeepStrictEqual(settings, { theme: "default" });
 	assert.deepEqual(mermaid.settings, { theme: "obsidian", themeVariables: { fontFamily: "mono" } });
+});
+
+test("the command to clear the cache removes the kept diagrams and nothing else", async () => {
+	const harness = await startPlugin({});
+	await harness.run("clear-diagram-cache");
+	assert.match(shown.notices.at(-1) ?? "", /^Removed 0 diagram/);
+	for (const file of ["mermaid-cache/a.png", "mermaid-cache/b.png", "data.json"]) {
+		harness.pluginFiles.add(`plugin/${file}`);
+	}
+	await harness.run("clear-diagram-cache");
+	assert.deepEqual([...harness.pluginFiles], ["plugin/data.json"]);
+	assert.match(shown.notices.at(-1) ?? "", /^Removed 2 diagram/);
 });
 
 test("an SVG gets its size in pixels on its own tag only", () => {

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import type { ObsidianPluginSettings } from "../src/settings";
 import { failure, publishedPaths, startPlugin } from "./support/pluginHarness";
 
 const VAULT = {
@@ -59,6 +60,20 @@ test("a setting that changes the pages publishes all of them again", async () =>
 	assert.equal((await h.publish()).skipped, 0);
 	await h.configure({ batchSize: 7 });
 	assert.equal((await h.publish()).skipped, 4);
+});
+
+test("after the command to forget what was published, every note is sent, and lost pages are left alone", async () => {
+	const h = await startPlugin(VAULT, { onDeletedNote: "trash" });
+	await h.publish();
+	h.remove("Docs/ew/Jamming.md");
+	await h.run("forget-published");
+	assert.deepEqual((h.plugin as unknown as { disk: ObsidianPluginSettings }).disk.publishedPages, {});
+
+	const results = await h.publish();
+	assert.deepEqual([results.failedFiles, results.skipped], [[], 0]);
+	assert.equal(publishedPaths(results).length, 3);
+	assert.deepEqual(h.dc.trashedTitles(), []);
+	assert.equal((await h.publish()).skipped, 3);
 });
 
 test("a folder page that is replaced takes its unchanged notes with it", async () => {

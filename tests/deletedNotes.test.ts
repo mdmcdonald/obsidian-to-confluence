@@ -117,7 +117,7 @@ test("notes move with their folder page when it loses the landing note that titl
 			"Docs/Sub/m.md": "M",
 			"Docs/Sub/n.md": "N",
 		},
-		{ ...TRASH, folderTitleSource: "landing", titleSource: "frontmatter" },
+		{ ...TRASH, titleSource: "frontmatter" },
 	);
 	await h.publish();
 	assert.deepEqual(h.dc.breadcrumb("m"), ["Home", "Radar Overview", "m"]);
@@ -250,7 +250,7 @@ test("the publish set follows the exclusion list as it is now, not as it was las
 });
 
 test("a title is refused only while the note that owns the page still exists", async () => {
-	const h = await startPlugin({ "Docs/a.md": "A", "Docs/One/Guide.md": "First" }, { deduplicateTitles: false });
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/One/Guide.md": "First" });
 	await h.publish();
 	const id = h.pageId("Docs/One/Guide.md");
 	// The note was replaced by a new file, so no connie-page-id came with it.

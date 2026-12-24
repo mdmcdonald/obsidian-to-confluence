@@ -22,6 +22,16 @@
 * Always publish the folders as pages. If "Preserve folder structure" was off, the next publish
   makes a page for every folder and moves the notes below it. "Publish the root landing note into
   the parent page" is turned off then, because it had no effect before.
+* Settings that only had one sensible value are gone. The plugin always works as it did by default:
+  * Titles that several notes share get a short code, and unchanged notes are skipped.
+  * Mermaid diagrams are drawn at twice their size.
+  * A failed request is sent again up to 3 times, and an answer may take a minute.
+  * There is no pause between batches, and no limit on the labels of a page.
+  * The report of the check is `_confluence-check.md`.
+* The page of a folder always has the title of its landing note, if it has one. Before, that was a
+  choice, and the default was the name of the folder.
+* The buttons "Clear cache" and "Reset publish cache" are commands now: "Clear the cache of Mermaid
+  diagrams" and "Forget what has been published to Confluence".
 * Show an `adf` code block, which put Confluence Cloud's page format into a page, as code.
 * Leave Atlassian's client for feature flags out of the plugin. It was never set up and never
   connected to anything, but the file held the addresses of Atlassian's services.
