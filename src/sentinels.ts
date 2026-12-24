@@ -87,10 +87,11 @@ export function splitAtMarks(text: string): string[] {
 export const NESTED_BLOCK_LANGUAGE = "confluence-nested-block";
 export const METADATA_LANGUAGE = "confluence-metadata";
 
-/** A single value in the metadata panel: plain text or a page link. */
+/** A single value in the metadata panel: a link, a web address, or else plain text. */
 export interface MetaValue {
 	text: string;
-	link?: Extract<PageLink, { kind: "page" }>;
+	link?: Exclude<PageLink, { kind: "anchor" }>;
+	url?: string;
 }
 
 export interface MetaField {

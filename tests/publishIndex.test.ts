@@ -86,7 +86,7 @@ test("an ordinary note gives way to a folder titled the same by its landing note
 });
 
 test("the root landing note is an ordinary page until it may be written into the parent", () => {
-	const notes = { "r/index.md": { frontmatter: { id: "se:Home" } }, "r/README.md": {}, "r/A/x.md": {} };
+	const notes = { "r/index.md": {}, "r/README.md": {}, "r/A/x.md": {} };
 	const off = indexOf(notes);
 	assert.equal(off.rootLanding, undefined);
 	assert.equal(off.titleOf("r/index.md"), "index");
@@ -97,7 +97,6 @@ test("the root landing note is an ordinary page until it may be written into the
 	assert.equal(on.rootLanding, "r/index.md");
 	assert.equal(on.titleOf("r/index.md"), "Home page");
 	assert.equal(on.titleOfFolder("r"), "Home page");
-	assert.equal(on.titleOfId("se:Home"), "Home page");
 	assert.deepEqual(problems(on), ["landing-conflict: r/index.md"]);
 });
 
@@ -115,18 +114,21 @@ test("a shortened title is reported once, and not for a root landing note that n
 	assert.deepEqual(problems(indexOf({ "r/A/index.md": long, "r/b.md": {} })), ["title-truncated: r/A/index.md"]);
 });
 
-test("notes are found by file name in any case, and by graph id", () => {
+test("notes are found by file name in any case, and by an id that only one of them has", () => {
 	const index = indexOf({
 		"r/b/Radar.md": { frontmatter: { id: '"se:Radar"' } },
 		"r/c/radar.md": {},
 		"r/A/index.md": { frontmatter: { id: 42 } },
-		"r/A/x.md": {},
+		"r/A/x.md": { frontmatter: { id: "twice" } },
+		"r/A/y.md": { frontmatter: { id: "twice" } },
+		"r/A/z.md": { frontmatter: { id: "twice" } },
 	});
 	assert.deepEqual(index.pathsNamed("RADAR"), ["r/b/Radar.md", "r/c/radar.md"]);
 	assert.deepEqual(index.pathsNamed("gone"), []);
-	assert.equal(index.titleOfId("se:Radar"), index.titleOf("r/b/Radar.md"));
-	assert.equal(index.titleOfId("42"), "A", "a landing note's id leads to the folder page");
-	assert.equal(index.titleOfId("se:Gone"), undefined);
+	assert.equal(index.pathOfId("se:Radar"), "r/b/Radar.md");
+	assert.equal(index.pathOfId("42"), "r/A/index.md");
+	assert.equal(index.pathOfId("twice"), undefined);
+	assert.equal(index.pathOfId("se:Gone"), undefined);
 });
 
 test("a landing note that does not name its folder does not compete for its own title", () => {

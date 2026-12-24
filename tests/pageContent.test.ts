@@ -33,6 +33,9 @@ test("a note saved on Windows gets its title from its heading, and loses the hea
 	);
 	await h.publish();
 	assert.equal(h.dc.page("Radar basics").body, "<p>Text</p>");
+	await h.configure({ removeRepeatedHeading: false });
+	await h.publish();
+	assert.equal(h.dc.page("Radar basics").body, "<h1>Radar basics</h1><p>Text</p>");
 });
 
 test("maths follows the LaTeX setting", async () => {
@@ -59,7 +62,7 @@ test("a heading that repeats the title goes, though the title had to be made uni
 test("text between two horizontal rules at the top of a note is published", async () => {
 	const h = await startPlugin(
 		{ "Docs/a.md": { frontmatter: { id: 1 }, body: "---\nBetween the rules\n\n---\n\nAfter\n" }, "Docs/b.md": "B" },
-		{ showMetadataPanel: false },
+		{ panelProperties: [] },
 	);
 	await h.publish();
 	assert.match(h.dc.page("a").body, /Between the rules/);
@@ -70,7 +73,7 @@ test("links in frontmatter are only checked when the panel shows them", async ()
 	const notes = { "Docs/a.md": { frontmatter: { parent: "[[Ghost]]", note: "[x](gone.md)" } }, "Docs/b.md": "B" };
 	const shown = await startPlugin(notes);
 	assert.deepEqual(kinds(await shown.publish()), ["target-not-in-vault: Docs/a.md"]);
-	const hidden = await startPlugin(notes, { showMetadataPanel: false });
+	const hidden = await startPlugin(notes, { panelProperties: [] });
 	assert.deepEqual(kinds(await hidden.publish()), []);
 });
 
@@ -122,4 +125,46 @@ test("a dry run names the note that would replace the parent page, and the notes
 		[["not-converted", "Docs/a.md"]],
 	);
 	assert.match(diagnostics[0].subject, /^Its connie-content-type is "wiki", and the plugin only publishes pages\./);
+});
+
+test("the two property lists are enough for a vault with names of its own", async () => {
+	const h = await startPlugin(
+		{
+			"Docs/Pancakes.md": {
+				frontmatter: {
+					kind: "Recipe",
+					Zubereitung: "30 min",
+					uses: ["[[Flour]]", "Eggs", "https://example.com/milk"],
+					"well-known": true,
+					tags: ["breakfast"],
+				},
+			},
+			"Docs/Flour.md": { frontmatter: { kind: "ingredient", aisle: "3-B" } },
+			"Docs/b.md": "B",
+		},
+		{
+			panelProperties: ["kind: What it is", "Zubereitung", "well-known", "uses", "aisle", "<uses: Used in"],
+			labelProperties: ["kind: is-", "aisle: aisle-"],
+		},
+	);
+	assert.deepEqual((await h.publish()).failedFiles, []);
+	const rows = (title: string) =>
+		[...h.dc.page(title).body.matchAll(/<tr><th><p>(.*?)<\/p><\/th><td><p>(.*?)<\/p><\/td><\/tr>/g)].map((row) =>
+			row.slice(1),
+		);
+	const link = (title: string) =>
+		`<ac:link><ri:page ri:content-title="${title}" /><ac:plain-text-link-body><![CDATA[${title}]]></ac:plain-text-link-body></ac:link>`;
+	assert.deepEqual(rows("Pancakes"), [
+		["What it is", "Recipe"],
+		["Zubereitung", "30 min"],
+		["Well known", "true"],
+		["Uses", `${link("Flour")}, Eggs, <a href="https://example.com/milk">https://example.com/milk</a>`],
+	]);
+	assert.deepEqual(rows("Flour"), [
+		["What it is", "ingredient"],
+		["Aisle", "3-B"],
+		["Used in", link("Pancakes")],
+	]);
+	assert.deepEqual([...h.dc.page("Pancakes").labels], ["is-recipe"]);
+	assert.deepEqual([...h.dc.page("Flour").labels].sort(), ["aisle-3-b", "is-ingredient"]);
 });

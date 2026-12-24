@@ -208,16 +208,19 @@ function renderLink(link: PageLink): string {
 
 /**
  * Render a frontmatter metadata block as a Confluence Page Properties (details)
- * macro: a 2-column property/value table. Relationship values resolved to a page
- * become ac:links; everything else is plain text. The details macro also lets
- * Confluence roll these up in a Page Properties Report.
+ * macro: a 2-column property/value table, in which a value can be a link. The
+ * details macro also lets Confluence roll these up in a Page Properties Report.
  */
 function renderMetadataPanel(fields: MetaField[], context: PageContext): string {
 	const rows = fields
 		.filter((f) => f.values && f.values.length > 0)
 		.map((f) => {
 			const vals = f.values
-				.map((v) => (v.link ? renderLink(v.link) : convertInlineContent([{ type: "text", text: v.text }], context)))
+				.map(({ text, link, url }) => {
+					if (link) return renderLink(link);
+					const marks = url === undefined ? [] : [{ type: "link", attrs: { href: url } }];
+					return convertInlineContent([{ type: "text", text, marks }], context);
+				})
 				.join(", ");
 			return `<tr><th><p>${escapeHtml(f.label)}</p></th><td><p>${vals}</p></td></tr>`;
 		})

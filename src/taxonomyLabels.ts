@@ -3,18 +3,10 @@
  * Properties panel, labels are links, and feed label search, the Content by Label
  * macro and the label pages.
  */
-import type { ObsidianPluginSettings } from "./settings";
+import { wikilinkValue } from "./linkSyntax";
+import { baseName } from "./paths";
+import type { PropertyLine } from "./propertyLists";
 import { stringList, stripQuotes, withoutNamespace } from "./text";
-
-/** The frontmatter fields that can become labels, in the order their labels come. */
-export const LABEL_FIELDS = ["tags", "subject", "type", "domain", "status", "lifecycle_phase"] as const;
-
-export type LabelField = (typeof LABEL_FIELDS)[number];
-
-/** Which frontmatter fields become labels. */
-export type LabelSources = Record<LabelField, boolean>;
-
-export type LabelPolicy = Pick<ObsidianPluginSettings, "mapTaxonomyToLabels" | "labelSources" | "labelPrefixes">;
 
 /** Confluence truncates long labels; 255 is the documented ceiling. */
 export const MAX_LABEL_LENGTH = 255;
@@ -37,30 +29,35 @@ export function slugifyLabel(value: unknown): string {
 		.replace(/-+$/g, ""); // a slice can leave a trailing hyphen
 }
 
+/** The text of a value: a `[[link]]` counts as what a reader sees of it. */
+function termOf(value: string): string {
+	const link = wikilinkValue(value);
+	return link ? (link.alias ?? baseName(link.pageName)) : value;
+}
+
 /**
- * Work out the labels of one page.
- *
- * Tags come first, never take a prefix, and apply even when the other fields are
- * not mapped to labels. A prefix lets `type: hub` (`type-hub`) and the tag `hub`
+ * Work out the labels of one page: one for each value of each listed property. The text
+ * after the colon goes in front, so that `type: hub` (`type-hub`) and the tag `hub` can
  * exist side by side.
  *
- * @param vocabulary the allowed terms, with or without their prefix. When it is
- *   empty, every term is allowed.
+ * @param vocabulary the tags that are allowed, with or without the text in front. When it
+ *   is empty, every tag is. The values of other properties are never checked.
  */
 export function derivePageLabels(
 	frontmatter: Readonly<Record<string, unknown>>,
-	{ mapTaxonomyToLabels, labelSources, labelPrefixes }: LabelPolicy,
+	lines: readonly PropertyLine[],
 	vocabulary: ReadonlySet<string>,
 ): { labels: string[]; dropped: string[] } {
 	const labels = new Set<string>();
 	const dropped = new Set<string>();
-	for (const field of LABEL_FIELDS) {
-		if (!labelSources[field] || (field !== "tags" && !mapTaxonomyToLabels)) continue;
-		const prefix = field === "tags" ? "" : (labelPrefixes[field] ?? "");
-		const value = field === "type" ? (frontmatter.type ?? frontmatter.document_type) : frontmatter[field];
-		for (const term of stringList(value).map(slugifyLabel).filter(Boolean)) {
+	for (const { property, text, isReverse } of lines) {
+		if (isReverse) continue;
+		const prefix = text.toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, "-");
+		for (const term of stringList(frontmatter[property]).map((value) => slugifyLabel(termOf(value)))) {
+			if (term === "") continue;
 			const label = `${prefix}${term}`.slice(0, MAX_LABEL_LENGTH);
-			const isAllowed = vocabulary.size === 0 || vocabulary.has(term) || vocabulary.has(slugifyLabel(label));
+			const isAllowed =
+				property !== "tags" || vocabulary.size === 0 || vocabulary.has(term) || vocabulary.has(slugifyLabel(label));
 			(isAllowed ? labels : dropped).add(label);
 		}
 	}
