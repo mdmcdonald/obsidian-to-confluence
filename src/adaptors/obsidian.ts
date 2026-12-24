@@ -3,7 +3,7 @@ import {
 	BinaryFile,
 	LoaderAdaptor,
 	MarkdownFile,
-	ConfluencePageConfig,
+	type ConfluencePageConfig,
 	convertMDtoADF,
 } from "@markdown-confluence/lib";
 import { folderFile } from "@markdown-confluence/lib/dist/FolderFile.js";
@@ -584,23 +584,17 @@ export default class ObsidianAdaptor implements NoteLoader {
 		values: Partial<ConfluencePageConfig.ConfluencePerPageAllValues>,
 	): Promise<void> {
 		if (!("pageId" in values) || this.pageIdOf(absoluteFilePath) === values.pageId) return;
-		await this.writePageSettings(absoluteFilePath, { pageId: values.pageId });
+		await this.writeProperty(absoluteFilePath, "connie-page-id", values.pageId);
 		this.foreignPageIds.delete(absoluteFilePath);
 	}
 
-	/** Write per-page settings the author chose into the note's frontmatter. */
-	async writePageSettings(
-		path: string,
-		values: Partial<ConfluencePageConfig.ConfluencePerPageAllValues>,
-	): Promise<void> {
+	/** Write a property into a note, or take it out when the value is undefined. */
+	async writeProperty(path: string, key: string, value: string | boolean | undefined): Promise<void> {
 		const file = this.vault.getAbstractFileByPath(path);
 		if (!(file instanceof TFile)) return;
 		await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
-			for (const [property, value] of Object.entries(values)) {
-				const { key } = ConfluencePageConfig.conniePerPageConfig[property as keyof typeof values];
-				if (value === undefined) delete frontmatter[key];
-				else frontmatter[key] = value;
-			}
+			if (value === undefined) delete frontmatter[key];
+			else frontmatter[key] = value;
 		});
 	}
 }
