@@ -174,31 +174,10 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 			"How maths is published. The macros need the Appfire LaTeX Math app, so look for it in Confluence's macro browser first. As code, the TeX source is readable without the app.",
 			{ appfire: "Appfire LaTeX macros (default)", fallback: "As code" },
 		);
-		this.addChoice(
-			"assetLinkMode",
-			"Links to other files",
-			"What to do with a relative link to a PDF, script or other file that is not a note. The link itself would lead nowhere in Confluence.",
-			{
-				text: "Show the link's text only (default)",
-				attach: "Attach the file to the page",
-				"base-url": "Link to the file at another address",
-			},
-			() => this.display(),
-		);
-		if (this.plugin.settings.assetLinkMode === "base-url") {
-			this.addText(
-				"assetLinkBaseUrl",
-				"Address of the files",
-				"The file's path in the vault is added to this, for example the address of the vault in a Git repository.",
-				"https://git.example.com/vault/-/blob/main",
-			);
-		}
-		this.addLines(
-			"assetLinkExtensions",
-			"File extensions",
-			'The files that "Links to other files" applies to, one extension per line. Images are always uploaded.',
-			"py\nipynb\npdf",
-			(lines) => lines.map((line) => line.trim().replace(/^\./, "").toLowerCase()).filter(Boolean),
+		this.addToggle(
+			"attachLinkedFiles",
+			"Attach linked files",
+			"Attach a PDF, script or other file to the page of a note that links to it. When this is off, only the text of such a link is shown, because the link would lead nowhere in Confluence. Images are always uploaded.",
 		);
 	}
 
@@ -314,12 +293,9 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		await this.plugin.saveSettings();
 	}
 
-	private addToggle(key: KeysOf<boolean>, name: string, description: string, afterChange?: () => void): void {
+	private addToggle(key: KeysOf<boolean>, name: string, description: string): void {
 		this.addSetting(name, description).addToggle((toggle) =>
-			toggle.setValue(this.plugin.settings[key]).onChange(async (value) => {
-				await this.save(key, value);
-				afterChange?.();
-			}),
+			toggle.setValue(this.plugin.settings[key]).onChange((value) => this.save(key, value)),
 		);
 	}
 

@@ -16,6 +16,9 @@
   has a page tree, as before. A landing note can say itself what its folder holds.
 * Remove the setting that gave folders another title. Put a README or index note in the folder,
   with the title you want.
+* "Links to other files", "Address of the files" and "File extensions" are one switch now, "Attach
+  linked files". It applies to every linked file that is not a note. A vault that linked to the
+  files at another address shows only the text of these links.
 * Show an `adf` code block, which put Confluence Cloud's page format into a page, as code.
 * Leave Atlassian's client for feature flags out of the plugin. It was never set up and never
   connected to anything, but the file held the addresses of Atlassian's services.
@@ -29,7 +32,7 @@
   that share a title, and the option to leave out a first heading that repeats the title.
 * Exclusion patterns, typed into the settings or kept in a file in the vault.
 * Links: `[[wikilinks]]`, links to headings and to folders, and links to other files, which can
-  be attached to the page or lead to another address.
+  be attached to the page.
 * "Check Confluence links and titles", which reports problems without publishing.
 * Skip unchanged notes, publish in batches, and send a request again after a rate limit or a
   gateway error.
@@ -102,7 +105,7 @@ themselves change. After that, unchanged notes really are skipped.
   published, show plain text and report it. Before, the link went to whichever came first.
 * Show plain text and report it when a relative link leads nowhere. Before, it became a
   link to `#`.
-* Treat `[[file.pdf]]` like a Markdown link to that file, following "Links to other files".
+* Treat `[[file.pdf]]` like a Markdown link to that file.
 * Two notes with the same `connie-title` are both published, each with a suffix. Before, one
   of them failed. If "Deduplicate page titles" is off, both are reported.
 * Do not add a suffix to the title of a root README, or of any landing note.
@@ -247,13 +250,8 @@ Known limitations:
 
   | Before | Now |
   |---|---|
-  | Authentication method | Use a Personal Access Token |
   | Link and title check report | Report of the link and title check |
   | Remove the body's first heading | Remove the first heading |
-  | Children Display macro on folder pages | List of child pages on folder pages |
-  | Asset link handling | Links to other files |
-  | Asset base URL | Address of the files |
-  | Asset file extensions | File extensions |
   | Frontmatter fields used as labels | Properties used as labels |
 
 * Refuse a number that is not valid, and say which value is in force. Before, a half-typed

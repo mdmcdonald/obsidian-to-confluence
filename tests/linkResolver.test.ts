@@ -45,7 +45,6 @@ function shown(destination: LinkDestination): string {
 	const where = {
 		page: (d: LinkDestination) => ` ${(d as { title: string }).title.replace(/ \([0-9a-f]{6}\)$/, " (#)")}`,
 		attachment: (d: LinkDestination) => ` ${(d as { filename: string }).filename}`,
-		url: (d: LinkDestination) => ` ${(d as { href: string }).href}`,
 		text: () => "",
 	}[destination.kind](destination);
 	return `${destination.kind}${where}${destination.problem ? ` [${destination.problem.kind}]` : ""}`;
@@ -128,25 +127,18 @@ test("a folder link goes to the folder's page", () => {
 });
 
 test("a link to a file follows the setting, however it is written", () => {
-	const follow = (settings: Partial<ObsidianPluginSettings>) => {
-		const { links } = linksWith(settings);
+	const follow = (attachLinkedFiles: boolean) => {
+		const { links } = linksWith({ attachLinkedFiles });
 		return [links.relativeLink("run.py"), links.wikilink("radar/run.py"), links.relativeLink("photo.png")].map(shown);
 	};
 	const dropped = "text [asset-link-dropped]";
-	assert.deepEqual(follow({}), [dropped, dropped, dropped]);
-	assert.deepEqual(follow({ assetLinkMode: "attach" }), ["attachment run.py", "attachment run.py", dropped]);
-	const url = "url https://git.example.com/Docs/radar/run.py";
-	assert.deepEqual(follow({ assetLinkMode: "base-url", assetLinkBaseUrl: "https://git.example.com/" }), [
-		url,
-		url,
-		dropped,
-	]);
-	assert.deepEqual(follow({ assetLinkMode: "base-url", assetLinkBaseUrl: "" }), [dropped, dropped, dropped]);
+	assert.deepEqual(follow(false), [dropped, dropped, dropped]);
+	assert.deepEqual(follow(true), ["attachment run.py", "attachment run.py", "attachment photo.png"]);
 	assert.equal(shown(linksWith().links.relativeLink("gone.py")), "text [target-not-in-vault]");
 });
 
 test("each attached file is listed once, and two of the same name are told apart", () => {
-	const { links } = linksWith({ assetLinkMode: "attach" });
+	const { links } = linksWith({ attachLinkedFiles: true });
 	links.relativeLink("run.py");
 	links.relativeLink("../ew/run.py");
 	links.wikilink("radar/run.py");

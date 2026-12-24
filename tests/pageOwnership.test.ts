@@ -188,7 +188,7 @@ test("a landing note that cannot be published now keeps its page, with its folde
 test("a page someone else edited last is not touched at all, and the note does not get its id", async () => {
 	const h = await startPlugin(
 		{ "Docs/Sub/Guide.md": "See [the script](run.py)", "Docs/Sub/run.py": "print()", "Docs/z.md": "Z" },
-		{ assetLinkMode: "attach" },
+		{ attachLinkedFiles: true },
 	);
 	const people = h.dc.addPage({ title: "People" });
 	const guide = h.dc.addPage({ title: "Guide", parent: people.id, body: "Theirs", lastEditor: "alice" });

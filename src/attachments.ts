@@ -1,45 +1,12 @@
 /**
- * Links to files that are neither notes nor images (F4c), such as a script, a
- * schema or a CSV. A relative link to one leads nowhere in Confluence. With
- * `assetLinkMode: "attach"` the file is uploaded to the page that links to it and
- * the link becomes `<ac:link><ri:attachment .../></ac:link>`.
+ * The files that a page links to and that are attached to it (F4c), such as a script, a
+ * schema or a CSV. The link then becomes `<ac:link><ri:attachment .../></ac:link>`.
+ * Images are not here: the library uploads them, under names of its own.
  *
- * This module holds the pure parts: which extensions count as assets, and the
- * per-page attachment naming (Confluence attachment names are unique within a
- * page, so two different vault files with the same basename must be
- * distinguished deterministically).
+ * Attachment names are unique within a page, so two files with one name have to be told
+ * apart, in the same way every time.
  */
-
 import { shortHash } from "./text";
-
-/** How a relative link to a non-markdown file is published. */
-export type AssetLinkMode = "text" | "attach" | "base-url";
-
-/**
- * Extensions treated as linkable assets by default: the artefacts an
- * engineering corpus references but does not render inline. Images are NOT
- * here — they go through the library's image pipeline as embeds.
- */
-export const DEFAULT_ASSET_EXTENSIONS: readonly string[] = [
-	"m",
-	"mlx",
-	"ipynb",
-	"yaml",
-	"yml",
-	"json",
-	"py",
-	"html",
-	"svg",
-	"pdf",
-	"csv",
-	"txt",
-];
-
-export function isAssetExtension(extension: string, configured: readonly string[]): boolean {
-	if (!extension) return false;
-	const ext = extension.toLowerCase().replace(/^\./, "");
-	return configured.some((e) => e.toLowerCase().replace(/^\./, "") === ext);
-}
 
 /** One file to upload as an attachment of one page. */
 export interface AttachmentRequest {
@@ -82,15 +49,4 @@ export function attachmentNameFor(vaultPath: string, claimed: Map<string, string
 	while (claimed.has(candidate) && claimed.get(candidate) !== vaultPath) candidate = `_${candidate}`;
 	claimed.set(candidate, vaultPath);
 	return candidate;
-}
-
-/** Join a base URL with a vault-relative path, without doubling separators. */
-export function joinBaseUrl(baseUrl: string, vaultPath: string): string {
-	const base = baseUrl.replace(/\/+$/, "");
-	const path = vaultPath.replace(/^\/+/, "");
-	const encoded = path
-		.split("/")
-		.map((segment) => encodeURIComponent(segment))
-		.join("/");
-	return base ? `${base}/${encoded}` : `/${encoded}`;
 }

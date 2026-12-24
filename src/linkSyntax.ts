@@ -23,7 +23,6 @@ export type LinkDestination =
 	| { kind: "page"; title: string; headings?: readonly string[]; problem?: LinkProblem }
 	/** A file attached to the page the link is on. */
 	| { kind: "attachment"; filename: string; problem?: undefined }
-	| { kind: "url"; href: string; problem?: undefined }
 	/** Nowhere: only the link's text is published. */
 	| { kind: "text"; problem: LinkProblem };
 
@@ -119,8 +118,6 @@ function renderLink(
 		}
 		case "attachment":
 			return encodeMark({ link: { kind: "attachment", filename: destination.filename, display } });
-		case "url":
-			return `[${escapeMarkdown(display)}](<${destination.href}>)`;
 		case "text":
 			return label;
 	}

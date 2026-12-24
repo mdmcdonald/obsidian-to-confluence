@@ -88,7 +88,7 @@ test("a page the author pinned is not moved back", async () => {
 test("a file that could not be attached is reported and tried again", async () => {
 	const h = await startPlugin(
 		{ "Docs/a.md": "[script](run.py)", "Docs/run.py": "print(1)", "Docs/b.md": "B" },
-		{ assetLinkMode: "attach" },
+		{ attachLinkedFiles: true },
 	);
 	h.dc.intercept = (r) =>
 		r.method !== "GET" && r.path.endsWith("/child/attachment") ? failure(413, "Too large") : undefined;
@@ -113,7 +113,7 @@ test("without folder pages, every note is directly under the parent page, in any
 				"Docs/Sub/c.md": "C",
 				"Docs/Other/Sub.md": "A note with the name of a folder",
 			},
-			{ preserveFolderStructure: false, assetLinkMode: "attach", publishRootLanding: true, batchSize },
+			{ preserveFolderStructure: false, attachLinkedFiles: true, publishRootLanding: true, batchSize },
 		);
 		const results = await h.publish();
 		assert.deepEqual([results.failedFiles, results.diagnostics], [[], []]);
