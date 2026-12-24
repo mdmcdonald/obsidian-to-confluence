@@ -213,6 +213,8 @@
   pages of the unchanged notes in it move to the new page.
 * Write each folder page and the parent page once per publish, not once per batch, and count
   each note once in the results. Publishing one note leaves its folder's landing page alone.
+* Root landing page: use a note that has the name of the publish folder also when it is the only
+  note.
 * Root landing page: fill an empty parent page that someone else made. Do not overwrite
   a parent page that someone has edited since the last publish. Say so when there is no
   landing note where the page tree starts.

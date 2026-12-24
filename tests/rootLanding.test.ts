@@ -93,6 +93,13 @@ test("the check gives the root landing note the place that a publish gives it", 
 	assert.match(check.report, /`Docs\/README\.md` replaces the text of the parent page/);
 });
 
+test("a single note that is named like its folder is written into the parent page", async () => {
+	const h = await startPlugin({ "Docs/Docs.md": "Welcome [here](./)" }, { publishRootLanding: true });
+	const results = await h.publish();
+	assert.deepEqual([problemsOf(results), h.dc.titles()], [[], ["Home"]]);
+	assert.match(h.dc.page("Home").body, /Welcome .*ri:content-title="Home"/);
+});
+
 test("the root landing note is written again after another note was in the parent page", async () => {
 	const h = await startPlugin(
 		{ "Docs/README.md": "Root", "Docs/A/README.md": "Landing of A", "Docs/A/a.md": "A", "Docs/B/b.md": "B" },
