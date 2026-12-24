@@ -20,7 +20,7 @@ import {
 	type SettingsLoader,
 	type UploadAdfFileResult,
 } from "@markdown-confluence/lib";
-import { ensureAllFilesExistInConfluence } from "@markdown-confluence/lib/dist/TreeConfluence.js";
+import { prepareAdfToUpload } from "@markdown-confluence/lib/dist/AdfProcessing.js";
 import type { Models } from "confluence.js";
 import SparkMD5 from "spark-md5";
 import type ObsidianAdaptor from "./adaptors/obsidian";
@@ -36,6 +36,7 @@ import {
 import { makeDiagnostic } from "./diagnostics";
 import type { DataCenterClient } from "./DataCenterClient";
 import { isPageNotFound } from "./httpError";
+import { librarySettings } from "./librarySettings";
 import { checkPages, createMissingPages, type CheckedPages, type RefusedNote, type RemotePage } from "./pagePreflight";
 import { labelsToOwn, labelsToPreserve, type OwnedLabels } from "./publishState";
 import { planReparents } from "./reparent";
@@ -75,7 +76,7 @@ interface PageWriter {
 	publishFile(node: ConfluenceNode): Promise<{ successfulUploadResult?: UploadAdfFileResult; reason?: string }>;
 }
 
-/** What the library needs to know of a page: these fields, and its space. */
+/** What the library needs to know of a page. */
 const PAGE_FIELDS = ["version", "body.atlas_doc_format", "ancestors"];
 const LOOKUP_FIELDS = [...PAGE_FIELDS, "space"];
 
@@ -92,6 +93,31 @@ function remotePage(content: Models.Content): RemotePage {
 		title: String(content.title),
 		ancestorIds: (content.ancestors ?? []).map((ancestor) => String(ancestor.id)),
 	};
+}
+
+/** Every page below the root of a tree, parents first, as the library writes it. */
+function pagesToWrite(
+	node: FolderTreeNode,
+	fetched: ReadonlyMap<string, Models.Content>,
+	ancestors: string[],
+): ConfluenceNode[] {
+	return node.children.flatMap((child) => {
+		const pageId = String(child.file.pageId);
+		const { ancestors: current = [], body, space, title, type, version } = fetched.get(pageId) as Models.Content;
+		const page: ConfluenceNode = {
+			file: { ...child.file, pageId, spaceKey: space?.key ?? "", pageUrl: "" },
+			version: version?.number ?? 1,
+			lastUpdatedBy: version?.by?.accountId ?? "NO ACCOUNT ID",
+			existingPageData: {
+				adfContent: JSON.parse(body?.atlas_doc_format?.value ?? "{}"),
+				pageTitle: String(title),
+				ancestors: current.map(({ id }) => ({ id: String(id) })),
+				contentType: String(type),
+			},
+			ancestors,
+		};
+		return [page, ...pagesToWrite(child, fetched, [...ancestors, pageId])];
+	});
 }
 
 /** Publishes the batches of one run. */
@@ -113,18 +139,17 @@ export class StructuredPublisher {
 	private readonly heldBackLandings: ReadonlyMap<string, string>;
 	/** The library's publisher, which writes one page at a time. */
 	private readonly writer: PageWriter;
-	/** The notes, as the library wants them. It asks for the whole publish set only in the method that this class replaces. */
-	private readonly loadable: LoaderAdaptor;
 
 	constructor(
 		private readonly notes: ObsidianAdaptor,
-		private readonly loader: SettingsLoader,
 		private readonly client: DataCenterClient,
 		plugins: ConstructorParameters<typeof Publisher>[3],
 		private readonly target: PublishTarget,
 	) {
-		this.loadable = notes as unknown as LoaderAdaptor;
-		this.writer = new Publisher(this.loadable, loader, client, plugins) as unknown as PageWriter;
+		// The library asks for the settings and the whole publish set only in the method that this class replaces.
+		const noLoader = undefined as unknown as SettingsLoader;
+		const pages = notes as unknown as LoaderAdaptor;
+		this.writer = new Publisher(pages, noLoader, client, plugins) as unknown as PageWriter;
 		this.writer.myAccountId = target.accountId;
 		const { index } = notes;
 		this.heldBackLandings = new Map(
@@ -140,7 +165,9 @@ export class StructuredPublisher {
 		const { owners } = this.target;
 		const { tree: wanted, inBatch, notConverted } = await this.notes.buildPageTree(paths);
 		const { tree, refused, lifted, fetched } = await this.findOrMakePages(wanted);
-		const pages = await this.readyToWrite(tree, fetched);
+		const pages = pagesToWrite(tree, fetched, [this.target.parentPage.id]);
+		await Promise.all(pages.map((page) => this.savePageId(page)));
+		prepareAdfToUpload(pages, librarySettings(this.notes.settings));
 		for (const { file } of pages) {
 			const { absoluteFilePath: path, pageId } = file;
 			this.pageIds.set(path, pageId);
@@ -188,6 +215,12 @@ export class StructuredPublisher {
 		];
 	}
 
+	/** The page that the one of this note belongs under. Undefined directly below the parent page, and when this run has not come across it. */
+	parentIdOf(path: string): string | undefined {
+		const parent = this.notes.index.parentChainOf(path).at(-1);
+		return parent === undefined ? undefined : this.pageIds.get(parent);
+	}
+
 	/** Give every page of the tree the id of a page that exists, except the ones that cannot be published. */
 	private async findOrMakePages(
 		tree: FolderTreeNode,
@@ -198,7 +231,7 @@ export class StructuredPublisher {
 			fetched.set(String(content.id), content);
 			return remotePage(content);
 		};
-		const checked = await checkPages(this.withKnownFolderPages(tree), {
+		const checked = await checkPages(tree, {
 			parentPageId: parentPage.id,
 			aboveParentPage: parentPage.ancestorIds,
 			ownerOf: (pageId) => owners.get(pageId),
@@ -206,6 +239,7 @@ export class StructuredPublisher {
 			titleOf: (path) => this.notes.index.titleOf(path),
 			foreignIdOf: (path) => this.notes.foreignIdOf(path),
 			pageOfHeldBackLanding: (path) => this.heldBackLandings.get(path),
+			knownFolderPage: (path) => this.folderPages.get(path),
 			pageById: async (id) => {
 				try {
 					return keep(await this.client.content.getContentById({ id, expand: LOOKUP_FIELDS }));
@@ -240,48 +274,17 @@ export class StructuredPublisher {
 		return { tree: made.tree, refused: [...checked.refused, ...made.refused], lifted: checked.lifted, fetched };
 	}
 
-	/** Folder pages recur in every batch, so look each one up by id after the first time. */
-	private withKnownFolderPages(node: FolderTreeNode): FolderTreeNode {
-		const pageId = node.file.pageId ?? this.folderPages.get(node.file.absoluteFilePath);
-		return {
-			...node,
-			file: { ...node.file, pageId },
-			children: node.children.map((child) => this.withKnownFolderPages(child)),
-		};
-	}
-
-	/**
-	 * The pages of a tree as the library writes them. It looks every page up itself, and
-	 * is answered with what was just fetched.
-	 */
-	private readyToWrite(tree: FolderTreeNode, fetched: ReadonlyMap<string, Models.Content>): Promise<ConfluenceNode[]> {
-		const { accountId, parentPage } = this.target;
-		const client = { content: { getContentById: async ({ id }: { id: string }) => fetched.get(id) } };
-		const notes: Pick<LoaderAdaptor, "updateMarkdownValues"> = {
-			// A note only gets the id of a page that it may write to.
-			updateMarkdownValues: async (path, values) => {
-				const isOurs = fetched.get(String(values.pageId))?.version?.by?.accountId === accountId;
-				if (!isOurs) return;
-				try {
-					await this.notes.updateMarkdownValues(path, values);
-				} catch (error) {
-					// The record knows the page as well, as long as the note keeps its path.
-					this.incomplete.add(path);
-					this.notes.recordDiagnostic(
-						makeDiagnostic("page-id-not-saved", path, String(values.pageId), errorText(error)),
-					);
-				}
-			},
-		};
-		return ensureAllFilesExistInConfluence(
-			client as unknown as DataCenterClient,
-			notes as LoaderAdaptor,
-			tree,
-			parentPage.spaceKey,
-			parentPage.id,
-			parentPage.id,
-			this.loader.load(),
-		);
+	/** Write the id of its page into a note, if the note may write to that page. */
+	private async savePageId({ file, lastUpdatedBy }: ConfluenceNode): Promise<void> {
+		const { absoluteFilePath: path, pageId } = file;
+		if (lastUpdatedBy !== this.target.accountId) return;
+		try {
+			await this.notes.savePageId(path, pageId);
+		} catch (error) {
+			// The record knows the page as well, as long as the note keeps its path.
+			this.incomplete.add(path);
+			this.notes.recordDiagnostic(makeDiagnostic("page-id-not-saved", path, pageId, errorText(error)));
+		}
 	}
 
 	/**

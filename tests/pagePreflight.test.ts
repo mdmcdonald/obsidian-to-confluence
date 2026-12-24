@@ -46,6 +46,7 @@ function space(pages: RemotePage[], more: Partial<PreflightContext> = {}) {
 		titleOf: () => undefined,
 		foreignIdOf: () => undefined,
 		pageOfHeldBackLanding: () => undefined,
+		knownFolderPage: () => undefined,
 		...more,
 	};
 	return { context, lookups };

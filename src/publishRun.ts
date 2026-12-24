@@ -11,7 +11,6 @@ import { publishProblem } from "./connection";
 import type { DataCenterClient } from "./DataCenterClient";
 import { folderPagePath, isFolderPagePath, readablePath } from "./folderTree";
 import { makeDiagnostic } from "./diagnostics";
-import { LibrarySettingsLoader } from "./librarySettings";
 import type { MermaidPngRenderer } from "./MermaidPngRenderer";
 import { handleOrphanPages } from "./orphanPages";
 import type { RefusedNote } from "./pagePreflight";
@@ -177,9 +176,8 @@ export class PublishRun {
 
 	private publisherFor(owners: Map<string, string>, parentPage: ParentPage, accountId: string): StructuredPublisher {
 		const { adaptor, client, diagrams, settings, store } = this.parts;
-		const loader = new LibrarySettingsLoader(settings);
 		const plugins = [new MermaidRendererPlugin(diagrams)];
-		return new StructuredPublisher(adaptor, loader, client, plugins, {
+		return new StructuredPublisher(adaptor, client, plugins, {
 			parentPage,
 			accountId,
 			owners,
@@ -229,12 +227,12 @@ export class PublishRun {
 	 * that page has its new title. That can free the title for the next one.
 	 */
 	private async publishWaiting(publisher: StructuredPublisher): Promise<void> {
-		const { filesUploadResult } = this.results;
 		let before = -1;
-		while (filesUploadResult.length > before) {
-			before = filesUploadResult.length;
-			const wasPublished = new Set(filesUploadResult.map(({ adfFile }) => adfFile.absoluteFilePath));
-			const waiting = [...this.failures.values()].filter(({ waitsFor }) => waitsFor && wasPublished.has(waitsFor));
+		while (this.published.size > before) {
+			before = this.published.size;
+			const waiting = [...this.failures.values()].filter(
+				({ waitsFor }) => waitsFor !== undefined && this.published.has(waitsFor),
+			);
 			await this.publishInBatches(
 				waiting.map(({ path }) => path),
 				publisher,
@@ -250,10 +248,10 @@ export class PublishRun {
 	 * @param now publish them in this run. Otherwise the next full publish does it.
 	 */
 	private async followFolders(paths: string[], publisher: StructuredPublisher, now: boolean): Promise<void> {
-		const { adaptor, store } = this.parts;
+		const { store } = this.parts;
 		const left = paths.filter((path) => {
 			const record = store.records[path];
-			const parentId = publisher.pageIds.get(adaptor.index.parentChainOf(path).at(-1) ?? "");
+			const parentId = publisher.parentIdOf(path);
 			return record?.hash && parentId !== undefined && record.parentId !== parentId;
 		});
 		for (const path of left) store.records[path].hash = "";
@@ -337,7 +335,7 @@ export class PublishRun {
 			// An empty hash never matches, so the note is published again next time.
 			hash: isComplete ? (this.hashes.get(path) ?? "") : "",
 			labels: ownLabels,
-			parentId: publisher.pageIds.get(adaptor.index.parentChainOf(path).at(-1) ?? ""),
+			parentId: publisher.parentIdOf(path),
 			...(pageId === settings.confluenceParentId ? { isParentPage: true as const } : {}),
 		});
 	}
