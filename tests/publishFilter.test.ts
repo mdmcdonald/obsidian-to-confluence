@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 
 import {
 	compileExcludes,
-	excludeFileFormat,
+	isExcluded,
+	isHeldBack,
 	matchesExclusion,
+	NOT_PUBLISHED_REASON,
 	parseExcludeFile,
 	publishStatus,
 	type PublishScope,
+	type PublishStatus,
 } from "../src/publishFilter";
 
 // ---------------------------------------------------------------------------
@@ -64,6 +67,17 @@ test("a leading ! re-includes, and the last matching pattern wins", () => {
 	// Order matters: reversing the pair re-excludes the carve-out.
 	const reversed = compileExcludes(["!archive/keep/**", "archive/**"]).excludes;
 	assert.equal(reversed("archive/keep/important.md"), true);
+});
+
+test("an asterisk too many, and brackets that make no class, are read as they stand", () => {
+	const matches = (pattern: string, path: string) => compileExcludes([pattern]).excludes(path);
+	assert.equal(matches("/a***.md", "a/b/c.md"), true);
+	assert.equal(matches("/a[.md", "a[.md"), true);
+	assert.equal(matches("/a[].md", "a[].md"), true);
+	assert.equal(matches("/a[!b].md", "ab.md"), false);
+	assert.equal(matches("/a[!b].md", "ac.md"), true);
+	assert.equal(matches("/a[\\].md", "a\\.md"), true);
+	assert.equal(matches("/$&.md", "$&.md"), true);
 });
 
 test("matching is case-sensitive and uses POSIX separators", () => {
@@ -182,25 +196,25 @@ test("a YAML list file reads the top-level exclude: block", () => {
 		"include:",
 		"  - not-an-exclusion",
 	].join("\n");
-	assert.deepEqual(parseExcludeFile(yaml, "yaml"), ["_templates/**", "**/*.canvas", "drafts/**"]);
+	assert.deepEqual(parseExcludeFile(yaml, "list.yaml"), ["_templates/**", "**/*.canvas", "drafts/**"]);
 });
 
 test("a YAML flow-style exclude list is read on one line", () => {
-	assert.deepEqual(parseExcludeFile("exclude: [\"a/**\", 'b']", "yaml"), ["a/**", "b"]);
+	assert.deepEqual(parseExcludeFile("exclude: [\"a/**\", 'b']", "list.yaml"), ["a/**", "b"]);
 });
 
 test("a YAML flow list may span lines, and a glob in it may contain brackets", () => {
 	const yaml = ["exclude: [", "  '**/draft[0-9].md',  # numbered drafts", "  b/**", "]", "other: x"].join("\n");
-	assert.deepEqual(parseExcludeFile(yaml, "yaml"), ["**/draft[0-9].md", "b/**"]);
+	assert.deepEqual(parseExcludeFile(yaml, "list.yaml"), ["**/draft[0-9].md", "b/**"]);
 });
 
 test("a YAML exclude may be a single string", () => {
-	assert.deepEqual(parseExcludeFile("exclude: '_drafts/**' # for now", "yaml"), ["_drafts/**"]);
+	assert.deepEqual(parseExcludeFile("exclude: '_drafts/**' # for now", "list.yaml"), ["_drafts/**"]);
 });
 
 test("an empty YAML exclude list is a valid list", () => {
 	for (const yaml of ["exclude: []", "exclude:", "exclude:\n  # nothing yet\nother: x"]) {
-		assert.deepEqual(parseExcludeFile(yaml, "yaml"), [], yaml);
+		assert.deepEqual(parseExcludeFile(yaml, "list.yaml"), [], yaml);
 	}
 });
 
@@ -213,18 +227,26 @@ test("a YAML file without a readable exclude list is refused, not read as empty"
 		"exclude:\n  drafts:\n    - a/**",
 		"rules:\n  exclude:\n    - a/**",
 	]) {
-		assert.throws(() => parseExcludeFile(yaml, "yaml"), Error, yaml);
+		assert.throws(() => parseExcludeFile(yaml, "list.yaml"), Error, yaml);
 	}
 });
 
 test("a plain-text list file is one pattern per line with # comments", () => {
 	const text = ["# drafts", "_drafts/**", "", "  *.canvas  ", "keep.md # keep this one out too"].join("\r\n");
-	assert.deepEqual(parseExcludeFile(text, "text"), ["_drafts/**", "*.canvas", "keep.md"]);
+	assert.deepEqual(parseExcludeFile(text, "list.txt"), ["_drafts/**", "*.canvas", "keep.md"]);
 });
 
-test("the parse format is chosen from the file extension", () => {
-	assert.equal(excludeFileFormat("a/b/exclusions.yaml"), "yaml");
-	assert.equal(excludeFileFormat("a/b/exclusions.YML"), "yaml");
-	assert.equal(excludeFileFormat("a/b/exclusions.txt"), "text");
-	assert.equal(excludeFileFormat("a/b/exclusions"), "text");
+test("a file is read as YAML when its name says so", () => {
+	const list = "exclude:\n  - drafts/";
+	for (const path of ["x.yaml", "a/x.YML"]) assert.deepEqual(parseExcludeFile(list, path), ["drafts/"], path);
+	for (const path of ["x.txt", "yaml", "x.yaml.md"]) {
+		assert.deepEqual(parseExcludeFile(list, path), ["exclude:", "- drafts/"], path);
+	}
+});
+
+test("a note that its author excludes gives its page up, and one that is held back keeps it", () => {
+	const statuses = Object.keys(NOT_PUBLISHED_REASON) as PublishStatus[];
+	assert.deepEqual(statuses.filter(isExcluded), ["opted-out", "excluded"]);
+	assert.deepEqual(statuses.filter(isHeldBack), ["not-indexed", "unreadable", "out-of-scope", "not-a-page"]);
+	assert.deepEqual([isExcluded("published"), isHeldBack("published")], [false, false]);
 });

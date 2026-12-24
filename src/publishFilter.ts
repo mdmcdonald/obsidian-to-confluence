@@ -17,8 +17,15 @@ interface CompiledPattern {
 	negated: boolean;
 }
 
-/** Regex metacharacters that must be escaped when they appear literally. */
-const REGEX_SPECIALS = new Set(["\\", "^", "$", ".", "|", "+", "(", ")", "{", "}"]);
+const WILDCARDS: Record<string, string> = {
+	"**/": "(?:[^/]+/)*", // also no folder at all, so "**/x" matches "x"
+	"**": ".*",
+	"*": "[^/]*",
+	"?": "[^/]",
+};
+
+/** A wildcard, a character class, or a sign that means something else in a regular expression. */
+const GLOB_TOKEN = /\*\*\/|\*\*|[*?]|\[([^\]]+)\]|[\\^$.|+(){}[]/g;
 
 /**
  * Convert one glob to an anchored RegExp source.
@@ -38,44 +45,11 @@ function globToRegExpSource(glob: string): string {
 	if (!isAnchored) pattern = `**/${pattern}`;
 	if (isDirectory) pattern = `${pattern}/**`;
 
-	let out = "";
-	for (let i = 0; i < pattern.length; i++) {
-		const ch = pattern[i];
-		if (ch === "*") {
-			const isDouble = pattern[i + 1] === "*";
-			if (isDouble) {
-				i++;
-				if (pattern[i + 1] === "/") {
-					// "**/" also matches zero directories, so "**/x" matches "x".
-					i++;
-					out += "(?:[^/]+/)*";
-				} else {
-					out += ".*";
-				}
-			} else {
-				out += "[^/]*";
-			}
-			continue;
-		}
-		if (ch === "?") {
-			out += "[^/]";
-			continue;
-		}
-		if (ch === "[") {
-			const close = pattern.indexOf("]", i + 1);
-			if (close > i + 1) {
-				let body = pattern.slice(i + 1, close);
-				if (body.startsWith("!")) body = `^${body.slice(1)}`;
-				out += `[${body.replace(/\\/g, "\\\\")}]`;
-				i = close;
-				continue;
-			}
-			out += "\\[";
-			continue;
-		}
-		out += REGEX_SPECIALS.has(ch) ? `\\${ch}` : ch;
-	}
-	return `^${out}$`;
+	const source = pattern.replace(GLOB_TOKEN, (token, characters?: string) => {
+		if (characters === undefined) return WILDCARDS[token] ?? `\\${token}`;
+		return `[${characters.replace(/^!/, "^").replace(/\\/g, "\\\\")}]`;
+	});
+	return `^${source}$`;
 }
 
 /**
@@ -126,7 +100,7 @@ function stripComment(line: string): string {
 /**
  * Read exclusion patterns out of a vault file.
  *
- * A YAML file uses the top-level key `exclude:` holding a list of strings
+ * A file whose name ends in .yaml or .yml uses the top-level key `exclude:` holding a list of strings
  * (block or flow style) or a single string; everything else is treated as plain
  * text, one pattern per line with `#` comments. Deliberately a scanner rather
  * than a YAML parser: patterns are often written without quotes, and `*.canvas` or
@@ -135,9 +109,9 @@ function stripComment(line: string): string {
  * Throws when a YAML file has no list it can read. Treating that as "nothing is
  * excluded" would publish everything the file was written to hold back.
  */
-export function parseExcludeFile(content: string, format: "yaml" | "text"): string[] {
+export function parseExcludeFile(content: string, path: string): string[] {
 	const lines = content.replace(/\r\n/g, "\n").split("\n").map(stripComment);
-	if (format !== "yaml") return lines.map(stripQuotes).filter((entry) => entry.length > 0);
+	if (!/\.ya?ml$/i.test(path)) return lines.map(stripQuotes).filter((entry) => entry.length > 0);
 
 	const start = lines.findIndex((line) => /^exclude:(\s|$)/.test(line));
 	if (start < 0) throw new Error('it has no top-level "exclude:" list');
@@ -173,11 +147,6 @@ function parseFlowList(text: string): string[] {
 		if (pattern) out.push(pattern);
 		if (match[4] === "]") return out;
 	}
-}
-
-/** Choose the parse format from a vault-relative filename. */
-export function excludeFileFormat(path: string): "yaml" | "text" {
-	return /\.ya?ml$/i.test(path.trim()) ? "yaml" : "text";
 }
 
 // ---------------------------------------------------------------------------
@@ -264,3 +233,28 @@ export const NOT_PUBLISHED_REASON: Record<Exclude<PublishStatus, "published">, s
 		"Its connie-content-type is not page, and the plugin only publishes pages. To publish the note as a page, " +
 		"remove connie-content-type from it. If its connie-page-id is the number of a blog post, remove that too.",
 };
+
+/**
+ * What becomes of the page that a note had before. An excluded note gives its page up, because
+ * its author wants that. A held-back note keeps it: nobody chose to unpublish the note.
+ */
+const STANDING: Record<PublishStatus, "published" | "excluded" | "held back" | "never a page"> = {
+	published: "published",
+	"not-a-note": "never a page",
+	"not-indexed": "held back",
+	unreadable: "held back",
+	"opted-out": "excluded",
+	excluded: "excluded",
+	"out-of-scope": "held back",
+	"not-a-page": "held back",
+};
+
+/** Whether the author chose not to publish a note with this status. */
+export function isExcluded(status: PublishStatus): boolean {
+	return STANDING[status] === "excluded";
+}
+
+/** Whether a note with this status is not published now, although nobody chose that. The page it has remains its own. */
+export function isHeldBack(status: PublishStatus): boolean {
+	return STANDING[status] === "held back";
+}

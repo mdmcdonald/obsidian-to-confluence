@@ -16,7 +16,8 @@ import { completePage } from "../parsedPage";
 import { baseName, isPathInFolder, parentOf } from "../paths";
 import {
 	compileExcludes,
-	excludeFileFormat,
+	isExcluded,
+	isHeldBack,
 	matchesExclusion,
 	NOT_PUBLISHED_REASON,
 	parseExcludeFile,
@@ -104,7 +105,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 			if (!file) return undefined;
 			return file instanceof TFile ? "file" : "folder";
 		},
-		isExcluded: (path) => ["opted-out", "excluded"].includes(this.publishStatus(path)),
+		isExcluded: (path) => isExcluded(this.publishStatus(path)),
 		headingsOf: (path) => {
 			const cache = this.metadataCache.getCache(path);
 			return cache ? (cache.headings ?? []).map(({ heading }) => heading) : undefined;
@@ -147,9 +148,8 @@ export default class ObsidianAdaptor implements NoteLoader {
 		return this.vault.getMarkdownFiles().map((file) => file.path);
 	}
 
-	/** Every note with one of these statuses. */
-	notesWithStatus(...statuses: PublishStatus[]): string[] {
-		return this.allNotes().filter((path) => statuses.includes(this.publishStatus(path)));
+	notesWithStatus(status: PublishStatus): string[] {
+		return this.allNotes().filter((path) => this.publishStatus(path) === status);
 	}
 
 	/**
@@ -157,7 +157,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 	 * pages they have remain theirs.
 	 */
 	heldBackNotes(): string[] {
-		return this.notesWithStatus("out-of-scope", "not-indexed", "unreadable", "not-a-page");
+		return this.allNotes().filter((path) => isHeldBack(this.publishStatus(path)));
 	}
 
 	/** Notes that would be published, as far as anyone can tell before Obsidian has indexed them. */
@@ -205,7 +205,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 		this.exclusionProblem = undefined;
 		if (listPath) {
 			try {
-				patterns.push(...parseExcludeFile(await this.readSettingsFile(listPath), excludeFileFormat(listPath)));
+				patterns.push(...parseExcludeFile(await this.readSettingsFile(listPath), listPath));
 			} catch (e) {
 				this.exclusionProblem = { setting: `Exclusion list file ${listPath}`, reason: errorText(e) };
 			}
