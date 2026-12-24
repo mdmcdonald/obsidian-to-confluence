@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, type ObsidianPluginSettings } from "../src/settings";
 const PAGE: HashedPage = {
 	title: "Radar",
 	contents: "Body",
-	frontmatter: { id: "se:Radar", tags: ["hub"] },
+	frontmatter: { id: "kb:Radar", tags: ["hub"] },
 	parents: ["r/index.md"],
 	files: ["run.py:abc"],
 };
@@ -15,7 +15,7 @@ const hash = (page: Partial<HashedPage> = {}, settings: Partial<ObsidianPluginSe
 	publishHash({ ...PAGE, ...page }, { ...DEFAULT_SETTINGS, ...settings });
 
 test("what publishing writes into a note does not change its hash", () => {
-	const frontmatter = { tags: ["hub"], "connie-page-id": "7", "connie-publish": true, id: "se:Radar", position: {} };
+	const frontmatter = { tags: ["hub"], "connie-page-id": "7", "connie-publish": true, id: "kb:Radar", position: {} };
 	assert.equal(hash({ frontmatter }), hash());
 });
 

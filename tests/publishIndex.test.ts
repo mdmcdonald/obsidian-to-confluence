@@ -58,14 +58,14 @@ test("a folder is titled from its landing note, unless that is only titled from 
 	const index = indexOf(
 		{
 			"r/radar/index.md": { frontmatter: { title: "Radar Architecture" } },
-			"r/ew/README.md": { body: "# Electronic Warfare\n" },
+			"r/lidar/README.md": { body: "# Lidar systems\n" },
 			"r/plain/README.md": {},
 			"r/plain/nodes/c.md": {},
 		},
 		FRONTMATTER,
 	);
 	assert.deepEqual(folderTitles(index), [
-		"ew: Electronic Warfare [landing]",
+		"lidar: Lidar systems [landing]",
 		"plain: plain [segment]",
 		"plain/nodes: nodes [segment]",
 		"radar: Radar Architecture [landing]",
@@ -116,7 +116,7 @@ test("a shortened title is reported once, and not for a root landing note that n
 
 test("notes are found by file name in any case, and by an id that only one of them has", () => {
 	const index = indexOf({
-		"r/b/Radar.md": { frontmatter: { id: '"se:Radar"' } },
+		"r/b/Radar.md": { frontmatter: { id: '"kb:Radar"' } },
 		"r/c/radar.md": {},
 		"r/A/index.md": { frontmatter: { id: 42 } },
 		"r/A/x.md": { frontmatter: { id: "twice" } },
@@ -125,10 +125,10 @@ test("notes are found by file name in any case, and by an id that only one of th
 	});
 	assert.deepEqual(index.pathsNamed("RADAR"), ["r/b/Radar.md", "r/c/radar.md"]);
 	assert.deepEqual(index.pathsNamed("gone"), []);
-	assert.equal(index.pathOfId("se:Radar"), "r/b/Radar.md");
+	assert.equal(index.pathOfId("kb:Radar"), "r/b/Radar.md");
 	assert.equal(index.pathOfId("42"), "r/A/index.md");
 	assert.equal(index.pathOfId("twice"), undefined);
-	assert.equal(index.pathOfId("se:Gone"), undefined);
+	assert.equal(index.pathOfId("kb:Gone"), undefined);
 });
 
 test("a landing note that does not name its folder does not compete for its own title", () => {

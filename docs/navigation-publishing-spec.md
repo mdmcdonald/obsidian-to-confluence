@@ -1,8 +1,8 @@
 # Navigation publishing features — implementation specification
 
-**Status:** Implemented on 2026-09-02 (commit `9a0715f`), revised in December 2026. Kept as the record of what the features are for. Where it differs from the code, the code is right: see section 6.
+**Status:** Implemented on 2026-09-02 (commit `9a0715f`), revised in December 2026. Kept as the record of what the features are for. Several of the settings below were removed on 24 December 2026, and [the specification of the settings and properties](settings-and-properties-spec.md) holds where the two differ. Section 6 lists the other differences from the code.
 **Target:** `obsidian-to-confluence` v5.8.x (Obsidian plugin, Confluence Data Center 9.2, wrapping the pinned `@markdown-confluence/lib@5.5.2`)
-**Driving use case:** publishing the `Knowledge/` folder of the Engineering-knowledge-vault (about 2,700 pages after exclusions, 222 folders) as a page tree that a reader can navigate by clicking alone. The companion content specifications live in `engineering-tools/docs/specifications/knowledge-navigation-content.md` and `knowledge-navigation-tooling.md`.
+**Driving use case:** publishing one folder of a vault, called "the main corpus" here, as a page tree that a reader can navigate by clicking alone. It holds a few thousand notes in a few hundred folders. What the notes themselves have to look like is specified with them, not here.
 
 This document is written so an implementing agent can work from it without the review that produced it. Every feature names the files to change, the settings it adds, the behaviour, the edge cases, and the tests to add. Features are ordered by priority; F1 to F6 are required before the first bulk publish, F7 to F9 before the publish is left unattended, F10 to F12 are optional.
 
@@ -73,7 +73,7 @@ The resolved title is stored in `publishTitleByPath` exactly as today, then dedu
 - Titles are trimmed; a title that becomes empty falls through to the next source.
 - `computePublishHash` already folds `pageTitle` into the hash; no change beyond the schema bump.
 
-**Tests** (`tests/titleResolution.test.ts`): precedence order for all four sources; emoji and identifier stripping; `when-matching` consumes `# L3-01-01: Convert Platform Supply` for title `L3-01-01 Convert Platform Supply (Radar)`; `never` leaves the body untouched; `connie-title` injection does not overwrite an explicit one; long-title truncation.
+**Tests** (`tests/titleResolution.test.ts`): precedence order for all four sources; emoji and identifier stripping; `when-matching` consumes `# REQ-01-01: Check the input` for title `REQ-01-01 Check the input (draft)`; `never` leaves the body untouched; `connie-title` injection does not overwrite an explicit one; long-title truncation.
 
 ### F2. Folder page titles and deterministic landing selection
 
@@ -96,11 +96,11 @@ folderDisplayNames: Record<string, string>; // default {}; JSON text area in set
 
 Uniqueness is then enforced as today: if the preferred title is already taken by a file page or another folder, fall back to the parent-qualified form (`Parent / Name`) and finally the hash form. The landing file's own entry in `publishTitleByPath` is set to the folder's final title, as today, so inbound links and the hash follow the folder.
 
-**Display names for the Engineering-knowledge-vault** are supplied by the content specification; the plugin only needs the mechanism. Example entries: `"01A_Operational_Functions": "Operational functions (L1A)"`, `"03_Functional_Decomposition": "Functional decomposition (L3)"`, `"04_Nodes": "Node catalogue"`.
+**Display names** come from the author; the plugin only needs the mechanism. Example entry: `"01_Basics": "The basics"`.
 
 **Edge cases**
 
-- The preferred title is applied before the collision check, so two domains both titling their layer folder "Operational functions (L1A)" collide and both get parent-qualified ("Radar Architecture / Operational functions (L1A)") using the parent's *final title*, not its segment. Update `computeFolderTitles` to qualify with parent final titles once known (process parent-before-child, which the existing ordering guarantees).
+- The preferred title is applied before the collision check, so two folders that are both titled "Getting started" collide and both get parent-qualified ("Cooking / Getting started") using the parent's *final title*, not its segment. Update `computeFolderTitles` to qualify with parent final titles once known (process parent-before-child, which the existing ordering guarantees).
 - A container folder with no landing and no display entry keeps today's behaviour.
 
 **Tests** (extend `tests/folderTree.test.ts`): index beats README beats eponymous; conflict list populated; landing title used as folder title; display map by basename and by path; collision falls back to parent-qualified using parent final titles; `segment` mode reproduces existing test expectations unchanged.
@@ -232,7 +232,7 @@ labelMaxPerPage: number;        // default 0 (no cap)
 4. **Ownership.** The publish record (`PublishRecord`) gains `labels: string[]`, the set the plugin last applied. On publish, the plugin computes `toRemove = previousOwned − current` and `toAdd = current − remote`, and performs those two operations itself against `/rest/api/content/{id}/label` *after* the library's publish, restoring any remote label the library removed that was not plugin-owned. Implement by intercepting the library's two label calls in `sendRequest`: record the labels the library removes, and re-add those not in the previous owned set. Simpler alternative if interception is fragile: pre-fetch remote labels, let the library run, then re-add `remote − previousOwned`.
 5. Labels participate in `computePublishHash` as today.
 
-**Tests** (extend `tests/taxonomyLabels.test.ts`, `tests/publishState.test.ts`): normalisation of `DO-178C`, `L3`, `Risk & Compliance`; allowlist filtering; prefixing; owned-label diff logic (pure function `planLabelChanges(previousOwned, current, remote)`).
+**Tests** (extend `tests/taxonomyLabels.test.ts`, `tests/publishState.test.ts`): normalisation of `ISO-9001`, `V2`, `Risk & Compliance`; allowlist filtering; prefixing; owned-label diff logic (pure function `planLabelChanges(previousOwned, current, remote)`).
 
 ### F9. Bounded retry and per-batch checkpoint
 
@@ -290,51 +290,48 @@ Add `is-part-of`, `has-part`, `conforms-to`, `replaces`, `broader`, `related` af
 
 `Publisher.updatePageContent` sends the full root-first ancestor chain on update. In `toDataCenterRequest` (`src/dataCenterRequest.ts`), for `PUT /api/content/{id}` bodies with more than one `ancestors` entry, keep only the last. The move pass in `StructuredPublisher` stays as the corrective step and its applied/ignored/failed log is unchanged.
 
-## 4. Settings baseline for the Engineering-knowledge-vault
+## 4. Settings for the main corpus
+
+With the settings of 24 December 2026. The two files are kept with the notes. Settings that are not listed keep their default.
 
 | Setting | Value |
 |---|---|
-| Folder to publish | `Knowledge` |
-| Preserve folder structure | on |
-| `titleSource` / `consumeFirstHeading` | `frontmatter` / `always` |
-| `folderTitleSource` / `folderDisplayNames` | `landing` / the map in the content specification §C |
-| Deduplicate page titles | on (must report zero renames) |
-| `excludeListFile` | `Knowledge/corpus-governance/confluence-exclusions.yaml` |
-| `assetLinkMode` | `attach` |
-| Metadata panel | on |
-| Taxonomy terms as labels / `labelSources` | on / `{ tags: true, type: true }` |
-| `labelAllowlistFile` / `labelPrefixes` | `Knowledge/corpus-governance/tag-vocabulary.yaml` (a copy of `tools/tag_vocabulary.yaml`) / `{ "type": "type-" }` |
-| `publishRootLanding` | on |
-| `latexRendering` | `appfire` if the macro browser lists "LaTeX Math", else `fallback` |
-| Skip unchanged | on |
-| When a note is deleted | report |
-| Batch size / delay | 10 / 500 ms |
-| `retryMax` / `retryBaseMs` | 3 / 1000 |
-| `childrenMacro` | off |
+| Folder to publish | the folder of the corpus |
+| Exclusion list file | the corpus's list of notes that are not published |
+| When a note is deleted | list the page in the results |
+| Page title source | the `title` property (default) |
+| Remove a first heading that repeats the title | on (default) |
+| Publish the root landing note into the parent page | on |
+| Attach linked files | on |
+| LaTeX rendering | the Appfire macros if Confluence's macro browser lists "LaTeX Math", or else as code |
+| Properties used as labels | `tags`, `type: type-` and `document_type: type-` |
+| Tag vocabulary file | the corpus's list of tags |
 
 ## 5. Acceptance (as set in September 2026)
 
 1. All existing tests pass; new tests listed per feature exist and pass; lint, prettier, typecheck and build are clean; `main.js` rebuilt.
-2. A dry run over `Knowledge/` with the baseline settings reports: zero title renames, zero landing conflicts, zero `ambiguous-stem-unresolved`, and every folder title sourced from a landing or the display map. Remaining `target-*` diagnostics must correspond to items the content specification leaves out of the publish set.
-3. Publishing the folder `Knowledge/domain/radar` alone produces a page titled "Radar" (not "radar") whose children are "Radar Architecture", "Radar knowledge articles", the reading journey, the glossary and the equation register; every L3 page shows a breadcrumb line and its parent's page shows a "Decomposed into" list (both come from the content generators, not the plugin).
+2. A dry run over the main corpus with its settings reports: zero title renames, zero landing conflicts, zero `ambiguous-stem-unresolved`, and every folder title sourced from a landing or the display map. The remaining `target-*` diagnostics must correspond to notes that are left out on purpose.
+3. Publishing one folder of the corpus alone produces a page with the title of its landing note, not the name of the folder, whose children are the notes and folders in it. A page whose note is the `parent` of others lists them under "Decomposed into".
 4. A second publish with no content change reports every page skipped and issues no label removals.
 
 ## 6. Where the code departs from this document
 
 The file and function names above are those of September 2026. `AGENTS.md` describes the present structure. The behaviour differs as follows:
 
-- **Ground rule 3.** `firstHeadingPageTitle` is no longer a setting of its own. An existing choice is carried over to `titleSource: "first-heading"`.
-- **Ground rule 4.** The schema version is in `src/publishHash.ts` and is now `dc-storage-v4`.
-- **F1.** Notes that share a title each get a suffix, also when the title comes from `connie-title`. A changed title is not written into the first heading.
-- **F2.** A folder title that clashes is preceded by the title its parent folder would like, not by the parent's final one, so that one clash does not spread to every folder below.
+- **Ground rule 3.** The default of a new setting is what suits a new vault. What a vault had before is carried over in `src/settings.ts`, also from `firstHeadingPageTitle`, which is no longer a setting.
+- **Ground rule 4.** The schema version is in `src/publishHash.ts` and is now `dc-storage-v5`.
+- **F1.** `titleSource` is `frontmatter` by default. A switch takes the place of `consumeFirstHeading`, and its comparison does not know identifiers. Notes that share a title each get a suffix, also when the title comes from `connie-title`. A changed title is not written into the first heading.
+- **F2.** A folder always takes the title of its landing note, and there are no display names. A folder title that clashes is preceded by the title its parent folder would like, not by the parent's final one, so that one clash does not spread to every folder below.
 - **F3.** `drafts/` matches at any depth, and `/drafts` only at the top of the publish folder. If the list file is missing or cannot be read, or a pattern makes no sense, nothing is published, not even a single note.
 - **F4a.** See the amendment in the text.
-- **F4c.** Attachments do not go through the library's image pipeline, because it measures every file as an image and fails on a script. `StructuredPublisher` uploads them. `[[file.pdf]]` is treated like a Markdown link.
+- **F4c.** One switch, "Attach linked files", takes the place of the three settings, for every file that is not a note. Attachments do not go through the library's image pipeline, because it measures every file as an image and fails on a script. `StructuredPublisher` uploads them. `[[file.pdf]]` is treated like a Markdown link.
 - **F5.** There is no `onWarning` and no `diagnosticSummary`: the window with the results counts the diagnostics itself. There are more kinds than the list above, and not all are about links: `src/diagnostics.ts` has them all. So the type is now `Diagnostic`, `target` and `display` are `subject` and `detail`, and the severity comes from the kind.
-- **F6.** The report also lists notes that a pattern matches but `connie-publish: true` keeps, and notes that cannot be converted.
-- **F7.** See the amendment in the text. It needs "Preserve folder structure".
-- **F8.** `labelsToPreserve` in `src/publishState.ts` takes the place of `planLabelChanges`. The labels to keep are read before the library's publish and passed to it, so that it never removes them.
-- **F9.** See the text for the wait. An attachment is only sent again after a 429.
+- **F6.** The path of the report is fixed. The report also lists notes that a pattern matches but `connie-publish: true` keeps, and notes that cannot be converted.
+- **F7.** See the amendment in the text.
+- **F8.** One list of properties takes the place of `labelSources` and `labelPrefixes`. The vocabulary only limits tags, and there is no maximum. `labelsToPreserve` in `src/publishState.ts` takes the place of `planLabelChanges`. The labels to keep are read before the library's publish and passed to it, so that it never removes them.
+- **F9.** The three numbers are fixed at their defaults. An attachment is only sent again after a 429.
 - **F10.** Maths is handled in `src/maths.ts`. `LatexPreprocessor.ts` is gone.
+- **F11.** Removed. A folder without a landing note has a page tree.
+- **F12.** Which properties the panel shows is a setting, and every value can be a link.
 - **F13.** There is no log of applied, ignored and failed moves. A page that could not be moved is reported in the results. An update of a note's page does not name a parent; that of a folder page without a landing note does.
-- **"Preserve folder structure" off.** Every note is published directly below the parent page. In September the library still made folder pages from each batch.
+- **"Preserve folder structure"** is no longer a setting. Every folder is a page.

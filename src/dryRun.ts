@@ -46,7 +46,7 @@ export interface DryRunInput {
 	labels: {
 		/** Number of distinct labels over all pages. */
 		distinct: number;
-		/** Labels that are not in the vocabulary. */
+		/** Labels of tags that are not in the vocabulary. */
 		dropped: LabelCount[];
 		/** The most frequent labels. */
 		top: LabelCount[];
@@ -260,11 +260,11 @@ function renderLabels(input: DryRunInput): string[] {
 	const lines: string[] = ["## Label preview", ""];
 	lines.push(`Distinct labels: **${input.labels.distinct}**`, "");
 	if (input.labels.dropped.length > 0) {
-		lines.push(`Not in the label vocabulary, so not used (${input.labels.dropped.length}):`, "");
+		lines.push(`Tags that are not in the vocabulary, so not used (${input.labels.dropped.length}):`, "");
 		for (const d of input.labels.dropped) lines.push(`- \`${cell(d.label)}\` × ${d.count}`);
 		lines.push("");
 	} else {
-		lines.push("The label vocabulary left out no labels.", "");
+		lines.push("The vocabulary left out no tags.", "");
 	}
 	if (input.labels.top.length > 0) {
 		lines.push("| Label | Pages |", "| --- | ---: |");

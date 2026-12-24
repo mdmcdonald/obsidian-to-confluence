@@ -121,7 +121,7 @@ test("a check that breaks off is not shown as a failed publish", async () => {
 
 test("only the terms in the label vocabulary become labels", async () => {
 	const h = await startPlugin(
-		{ "Docs/a.md": { frontmatter: { tags: ["radar", "ad hoc"] } }, "vocabulary.yaml": 'domain: ["Radar", "ew"]' },
+		{ "Docs/a.md": { frontmatter: { tags: ["radar", "ad hoc"] } }, "vocabulary.yaml": 'allowed: ["Radar", "lidar"]' },
 		{ labelAllowlistFile: "vocabulary.yaml" },
 	);
 	await h.publish();

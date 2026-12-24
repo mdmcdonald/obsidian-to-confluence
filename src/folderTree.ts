@@ -175,7 +175,7 @@ export interface FolderTitleResult {
  * A folder keeps its preferred title (that of its landing note, or its own name)
  * only if no other folder and no file page uses it.
  * Otherwise every folder that shares the title is qualified with its parent's
- * title ("Radar Architecture / Operational functions (L1A)"), going further up
+ * title ("Radar Architecture / Getting started (part 1)"), going further up
  * as needed, with "Name (hash)" as the last resort.
  *
  * All of them are qualified, not all but the first, so which folder gets which
@@ -256,7 +256,7 @@ export function computeFolderTitles(
  * title must not count as "taken by a file" when its folder asks for that very
  * title. Without this, every folder titled from its landing collides with
  * itself and is qualified or hashed ("Radar / Radar Architecture",
- * "Domain Knowledge (e79397)"). The promoted root landing is excluded for the
+ * "All Topics (e79397)"). The promoted root landing is excluded for the
  * same reason: it becomes the parent page, not a sibling.
  */
 export function titlesExcludingLandings(

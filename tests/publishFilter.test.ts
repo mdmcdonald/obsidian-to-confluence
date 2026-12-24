@@ -90,12 +90,12 @@ test("regex metacharacters in a pattern are literal", () => {
 });
 
 test("patterns are relative to the publish folder, not the vault root", () => {
-	// The caller passes "domain/radar/index.md" for the vault path
-	// "Knowledge/domain/radar/index.md", so a pattern naming the publish folder
+	// The caller passes "topics/radar/index.md" for the vault path
+	// "Docs/topics/radar/index.md", so a pattern naming the publish folder
 	// itself must NOT match.
-	const p = compileExcludes(["domain/**"]).excludes;
-	assert.equal(p("domain/radar/index.md"), true);
-	assert.equal(p("Knowledge/domain/radar/index.md"), false);
+	const p = compileExcludes(["topics/**"]).excludes;
+	assert.equal(p("topics/radar/index.md"), true);
+	assert.equal(p("Docs/topics/radar/index.md"), false);
 });
 
 test("a trailing slash names a directory at any depth", () => {
@@ -163,7 +163,7 @@ test("a note Obsidian has not indexed is not decided either way", () => {
 
 test("a YAML list file reads the top-level exclude: block", () => {
 	const yaml = [
-		"# corpus governance",
+		"# not published",
 		"version: 1",
 		"exclude:",
 		"  - '_templates/**'",

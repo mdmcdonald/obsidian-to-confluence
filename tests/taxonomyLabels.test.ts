@@ -42,9 +42,9 @@ test("slugifyLabel: empty / nullish / pure-punctuation → ''", () => {
 	assert.equal(slugifyLabel("&&&"), "");
 });
 
-test("slugifyLabel normalises the terms the knowledge corpus actually uses", () => {
-	assert.equal(slugifyLabel("DO-178C"), "do-178c");
-	assert.equal(slugifyLabel("L3"), "l3");
+test("slugifyLabel: codes, namespaces and accents", () => {
+	assert.equal(slugifyLabel("ISO-9001"), "iso-9001");
+	assert.equal(slugifyLabel("V2"), "v2");
 	assert.equal(slugifyLabel("Risk & Compliance"), "risk-compliance");
 	// A namespace prefix is a taxonomy convention, not part of the label.
 	assert.equal(slugifyLabel("topic:Radar Systems"), "radar-systems");
@@ -73,10 +73,10 @@ test("labels come from the listed properties, each value on its own", () => {
 		type: ["Concept", "Hub"],
 		area: "Radar",
 		"main topic": ["Machine Learning", "R&D"],
-		tags: ["DO-178C"],
+		tags: ["ISO-9001"],
 	};
 	assert.deepEqual(labelsOf(note, ["tags", "main topic", "type"]), [
-		"do-178c",
+		"iso-9001",
 		"machine-learning",
 		"r-d",
 		"concept",
@@ -134,13 +134,13 @@ test("every value in a list of the vocabulary file is a term, and nothing else i
 	const yaml = {
 		description: "Which tags are allowed",
 		rules: { layers: "uppercase" },
-		subjects: ["Radar Systems", "DO-178C", 2026, null, ""],
+		subjects: ["Radar Systems", "ISO-9001", 2026, null, ""],
 		types: [{ name: "reference", description: "Something to look up", aliases: ["lookup"] }],
 		groups: { inner: ["alpha", ["beta"]] },
 	};
 	assert.deepEqual(
 		[...vocabularyOf(yaml)],
-		["radar-systems", "do-178c", "2026", "reference", "lookup", "alpha", "beta"],
+		["radar-systems", "iso-9001", "2026", "reference", "lookup", "alpha", "beta"],
 	);
 	assert.deepEqual([...vocabularyOf(["Radar"])], ["radar"]);
 	for (const empty of [null, undefined, "radar", {}]) assert.equal(vocabularyOf(empty).size, 0);
