@@ -6,7 +6,13 @@
  */
 
 /** Everything the plugin showed the user, for assertions. */
-export const shown = { notices: [] as string[], status: [] as string[], modals: [] as unknown[] };
+export const shown = {
+	notices: [] as string[],
+	status: [] as string[],
+	modals: [] as unknown[],
+	/** What the settings tab shows. */
+	settings: [] as Setting[],
+};
 
 export class TAbstractFile {
 	path = "";
@@ -45,13 +51,62 @@ export class Modal {
 }
 
 export class PluginSettingTab {
+	containerEl = { empty: () => void (shown.settings.length = 0) };
 	constructor(
 		public app: unknown,
 		public plugin: unknown,
 	) {}
 }
 
-export class Setting {}
+/** One control of a setting. `change` is what the user does to it. */
+class Control {
+	value: unknown;
+	change: (value: unknown) => unknown = () => {};
+	inputEl = { style: {} };
+	options: Record<string, string> | undefined;
+	setPlaceholder = () => this;
+	setButtonText = () => this;
+	onClick = () => this;
+	addOptions(options: Record<string, string>): this {
+		this.options = options;
+		return this;
+	}
+	setValue(value: unknown): this {
+		this.value = value;
+		return this;
+	}
+	onChange(change: (value: unknown) => unknown): this {
+		this.change = change;
+		return this;
+	}
+}
+
+export class Setting {
+	name = "";
+	control = new Control();
+	/** The text on the line below the description. */
+	problem = "";
+	settingEl = { style: {} };
+	descEl = { createDiv: () => ({ style: {}, setText: (text: string) => void (this.problem = text) }) };
+	constructor() {
+		shown.settings.push(this);
+	}
+	setName(name: string): this {
+		this.name = name;
+		return this;
+	}
+	setDesc = () => this;
+	setHeading = () => this;
+	private add = (configure: (control: Control) => unknown): this => {
+		configure(this.control);
+		return this;
+	};
+	addText = this.add;
+	addTextArea = this.add;
+	addToggle = this.add;
+	addDropdown = this.add;
+	addButton = this.add;
+}
 
 export interface StubCommand {
 	id: string;
@@ -64,6 +119,7 @@ export class Plugin {
 	manifest = { dir: "plugin" };
 	commands = new Map<string, StubCommand>();
 	ribbonAction: (() => unknown) | undefined;
+	settingTab: { display(): void } | undefined;
 	/** What `saveData` last wrote, i.e. the plugin's data.json. */
 	disk: unknown = null;
 
@@ -87,7 +143,9 @@ export class Plugin {
 	registerInterval(id: number): void {
 		clearInterval(id);
 	}
-	addSettingTab(): void {}
+	addSettingTab(tab: { display(): void }): void {
+		this.settingTab = tab;
+	}
 	addRibbonIcon(_icon: string, _title: string, action: () => unknown): void {
 		this.ribbonAction = action;
 	}

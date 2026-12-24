@@ -2,15 +2,12 @@ import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
 import { ConfluencePageConfig } from "@markdown-confluence/lib";
 import ObsidianAdaptor from "./adaptors/obsidian";
 import { CompletedModal } from "./CompletedModal";
-import {
-	ConfluencePerPageForm,
-	ConfluencePerPageUIValues,
-	mapFrontmatterToConfluencePerPageUIValues,
-} from "./ConfluencePerPageForm";
+import { ConfluencePerPageForm } from "./ConfluencePerPageForm";
 import { ConfluenceSettingTab } from "./ConfluenceSettingTab";
 import { DataCenterClient } from "./DataCenterClient";
-import { formatDryRunReport, type DryRunInput, type DryRunResult } from "./dryRun";
+import { checkNotes, formatDryRunReport, type DryRunResult } from "./dryRun";
 import { MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
+import { pageFields, type valuesToWrite } from "./pageSettings";
 import type { UploadResults } from "./publishResults";
 import { PublishRun } from "./publishRun";
 import { runSettings, settingsFrom, type ObsidianPluginSettings } from "./settings";
@@ -46,69 +43,13 @@ export default class ConfluencePlugin extends Plugin {
 		void this.adaptor.loadExclusionRules();
 	}
 
-	/**
-	 * F6 — "Check Confluence links and titles".
-	 *
-	 * Runs the whole publish pipeline up to but not including the network:
-	 * resolves the publish set, every page and folder title, and every link,
-	 * then writes what it found into one markdown note in the vault. Nothing is
-	 * uploaded, no frontmatter is written, and no Confluence credentials are
-	 * needed — this is the pass an author works through before a bulk publish.
-	 *
-	 * Exposed as a plugin method (not just a command) so a harness can drive it.
-	 */
+	/** Check every note without publishing any, and write a report into the vault. See dryRun.ts. */
 	async runDryRun(): Promise<DryRunResult> {
-		// Whether the root landing note may be written into the parent page takes the
-		// network to decide, and the dry run is deliberately offline.
 		const settings = runSettings(this.settings);
-		const adaptor = this.createAdaptor(settings);
-		const paths = await adaptor.computePublishContext();
-
-		// Rendering each page is what produces the link diagnostics, the derived
-		// label set and the attachment list; a page that fails to render is a
-		// finding in its own right rather than a reason to abandon the report.
-		for (const path of paths) {
-			try {
-				await adaptor.checkNote(path);
-			} catch (e) {
-				console.warn(`[Confluence] Dry run could not render ${path}:`, e);
-			}
-		}
-
-		const folderTitles = adaptor.getFolderTitles();
-		const exclusions = adaptor.getExclusions();
-		const derived = adaptor.getAllDerivedLabels();
-		const dropped = adaptor.getDroppedLabelCounts();
-
-		const input: DryRunInput = {
-			folderToPublish: settings.folderToPublish || "(vault root)",
-			generatedAt: new Date().toISOString(),
-			counts: {
-				publishablePages: paths.length,
-				folderPages: folderTitles.length,
-				excludedByGlob: exclusions.excluded,
-				excludedByFrontmatter: exclusions.optedOut,
-			},
-			overruledExclusions: exclusions.overruled,
-			renames: adaptor.getTitleRenames(),
-			landingConflicts: adaptor.getLandingConflicts(),
-			folderTitles,
-			diagnostics: adaptor.getDiagnostics(),
-			labels: {
-				distinct: derived.size,
-				dropped: [...dropped.entries()]
-					.map(([label, count]) => ({ label, count }))
-					.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
-				top: [...derived.entries()]
-					.map(([label, count]) => ({ label, count }))
-					.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
-					.slice(0, 30),
-			},
-		};
-
-		const report = formatDryRunReport(input);
+		const findings = await checkNotes(this.createAdaptor(settings), settings);
+		const report = formatDryRunReport(findings);
 		const reportPath = await this.writeDryRunReport(settings.dryRunReportPath, report);
-		return { ...input, report, reportPath };
+		return { ...findings, report, reportPath };
 	}
 
 	/**
@@ -217,8 +158,8 @@ export default class ConfluencePlugin extends Plugin {
 		}
 	}
 
-	private showResults(uploadResults: UploadResults): void {
-		if (!this.isUnloaded) new CompletedModal(this.app, { uploadResults }).open();
+	private showResults(results: UploadResults): void {
+		if (!this.isUnloaded) new CompletedModal(this.app, results).open();
 	}
 
 	private publishAndReport(onlyPath?: string, force = false): Promise<void> {
@@ -277,11 +218,16 @@ export default class ConfluencePlugin extends Plugin {
 		this.statusBarEl.setText(`Confluence: ${summary} · ${ago} ago`);
 	}
 
-	private setPublishChoice(file: TFile, publish: boolean | undefined): void {
-		this.adaptor.writePageSettings(file.path, { publish }).catch((error) => {
-			console.error(`[Confluence] Could not update ${file.path}:`, error);
-			new Notice(`Could not update ${file.path}: ${errorText(error)}`);
-		});
+	/** Write settings into a note, and say whether that worked. */
+	private async writePageSettings(path: string, values: ReturnType<typeof valuesToWrite>): Promise<boolean> {
+		try {
+			await this.adaptor.writePageSettings(path, values);
+			return true;
+		} catch (error) {
+			console.error(`[Confluence] Could not update ${path}:`, error);
+			new Notice(`Could not update ${path}: ${errorText(error)}`);
+			return false;
+		}
 	}
 
 	/** Used by the settings tab "Clear cache" button. */
@@ -337,7 +283,10 @@ export default class ConfluencePlugin extends Plugin {
 			name: "Enable publishing to Confluence",
 			editorCheckCallback: (checking, _editor, { file }) => {
 				if (!file || ["published", "not-a-note"].includes(this.adaptor.publishStatus(file.path))) return false;
-				if (!checking) this.setPublishChoice(file, this.adaptor.needsOptIn(file.path) ? true : undefined);
+				if (!checking) {
+					const publish = this.adaptor.needsOptIn(file.path) ? true : undefined;
+					void this.writePageSettings(file.path, { publish });
+				}
 				return true;
 			},
 		});
@@ -347,7 +296,7 @@ export default class ConfluencePlugin extends Plugin {
 			name: "Disable publishing to Confluence",
 			editorCheckCallback: (checking, _editor, { file }) => {
 				if (!file || this.adaptor.publishStatus(file.path) !== "published") return false;
-				if (!checking) this.setPublishChoice(file, false);
+				if (!checking) void this.writePageSettings(file.path, { publish: false });
 				return true;
 			},
 		});
@@ -355,33 +304,10 @@ export default class ConfluencePlugin extends Plugin {
 		this.addCommand({
 			id: "page-settings",
 			name: "Update Confluence Page Settings",
-			editorCallback: (_editor, view) => {
-				if (!view.file) {
-					return false;
-				}
-
-				const frontMatter = this.app.metadataCache.getCache(view.file.path)?.frontmatter;
-
-				const file = view.file;
-
-				new ConfluencePerPageForm(this.app, {
-					config: ConfluencePageConfig.conniePerPageConfig,
-					initialValues: mapFrontmatterToConfluencePerPageUIValues(frontMatter),
-					onSubmit: (values, close) => {
-						const valuesToSet: Partial<ConfluencePageConfig.ConfluencePerPageAllValues> = {};
-						for (const propertyKey in values) {
-							if (Object.prototype.hasOwnProperty.call(values, propertyKey)) {
-								const element = values[propertyKey as keyof ConfluencePerPageUIValues];
-								if (element.isSet) {
-									valuesToSet[propertyKey as keyof ConfluencePerPageUIValues] = element.value as never;
-								}
-							}
-						}
-						this.adaptor.writePageSettings(file.path, valuesToSet);
-						close();
-					},
-				}).open();
-				return true;
+			editorCallback: (_editor, { file }) => {
+				if (!file) return;
+				const fields = pageFields(this.app.metadataCache.getCache(file.path)?.frontmatter);
+				new ConfluencePerPageForm(this.app, fields, (values) => this.writePageSettings(file.path, values)).open();
 			},
 		});
 

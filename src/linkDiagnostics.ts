@@ -35,6 +35,7 @@ export const DIAGNOSTICS = {
 	"heading-not-found": { severity: "warning", label: "Linked heading does not exist, so the link leads to the page" },
 	"embed-not-supported": { severity: "warning", label: "Embedded note or file shown as a link" },
 	"image-not-found": { severity: "error", label: "Image not found in the vault" },
+	"not-converted": { severity: "error", label: "Note cannot be published, because converting it failed" },
 	"diagram-not-drawn": { severity: "error", label: "Diagram shown as its source, because it could not be drawn" },
 	"content-dropped": {
 		severity: "error",

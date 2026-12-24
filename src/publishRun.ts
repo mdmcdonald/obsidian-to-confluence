@@ -252,7 +252,7 @@ export class PublishRun {
 			if (error instanceof NoteNotConverted && this.due.has(error.path) && !adaptor.notConverted.has(error.path)) {
 				// Nothing of the batch has been sent yet, so start it again without this note.
 				adaptor.notConverted.add(error.path);
-				this.fail(error.path, { reason: error.message });
+				this.fail(error.path, { reason: `Could not be converted. ${error.reason}` });
 				return this.publishBatch(paths, publisher);
 			}
 			console.error("[Confluence] A batch failed:", error);

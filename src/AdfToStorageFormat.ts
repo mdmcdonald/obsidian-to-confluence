@@ -32,7 +32,6 @@ const HIGHLIGHT_CLOSE = `</span>`;
 
 /** Characters that XML has no way to write. One of them makes Confluence refuse the whole page. */
 const NOT_IN_XML =
-	// eslint-disable-next-line no-control-regex
 	/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 function escapeHtml(text: string): string {

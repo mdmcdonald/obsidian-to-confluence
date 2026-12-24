@@ -14,17 +14,17 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 
 ## Structure
 
-- `src/main.ts`: the plugin entry point, with the commands and the dry run.
+- `src/main.ts`: the plugin entry point, with the commands. `src/dryRun.ts` is the check of links and titles: what it looks at and its report.
 - `src/publishRun.ts`: one publish, from the choice of notes to the clean-up after deleted ones. `src/publishState.ts` holds the rules for its records: which note owns a page, which pages have lost their note, and which labels are the plugin's.
 - `src/settings.ts`: `ObsidianPluginSettings`, its defaults and the migration of stored settings.
 - `src/adaptors/obsidian.ts`: `ObsidianAdaptor`, which reads notes and frontmatter from the vault, hands rendered Markdown to the library, and records diagnostics.
 - `src/publishIndex.ts`: the title of every note and folder page, worked out from the whole publish set. `src/linkResolver.ts` decides where each link goes, `src/metadataPanel.ts` renders frontmatter, and `src/publishHash.ts` decides whether a note has changed.
-- `src/StructuredPublisher.ts`: publishes one batch and keeps the folder hierarchy, which `src/folderTree.ts` builds. `src/pagePreflight.ts` looks every page up first, so that one bad page cannot fail its batch.
+- `src/StructuredPublisher.ts`: publishes one batch and keeps the page tree, which `src/folderTree.ts` builds with or without folder pages. `src/pagePreflight.ts` looks every page up first, so that one bad page cannot fail its batch.
 - `src/DataCenterClient.ts`: the Data Center HTTP client, with retries from `src/retry.ts` and errors from `src/httpError.ts`. `src/dataCenterRequest.ts` and `src/dataCenterResponse.ts` translate between Data Center and the Cloud shapes the library uses, and `src/connection.ts` checks the address and the credentials. `src/AdfToStorageFormat.ts` converts the library's ADF into storage format.
 - `src/obsidianPreprocess.ts`: the order of the passes that turn Obsidian syntax into Markdown the library reads correctly. The passes are in `src/quoteBlocks.ts` (quotes and callouts), `src/maths.ts`, `src/linkSyntax.ts` (links and embeds) and `src/nestedBlocks.ts` (tables, and headings and rules in lists).
 - `src/sentinels.ts`: how those passes tell `src/AdfToStorageFormat.ts` about links, images, maths and quotes, as marks in the text that the library lets through. `src/parsedPage.ts` completes the page after the library has parsed it, and `src/missingText.ts` finds text that the library lost.
 - `src/markdownBlocks.ts`: the block structure of a note, read with the same parser as the library.
-- `src/ConfluenceSettingTab.ts`, `src/CompletedModal.tsx` and `src/ConfluencePerPageForm.tsx`: the user interface.
+- `src/ConfluenceSettingTab.ts`, `src/CompletedModal.tsx` and `src/ConfluencePerPageForm.tsx`: the user interface. `src/pageSettings.ts` reads and checks the fields of the last one.
 - Modules without an `obsidian` import, such as `titleResolution.ts`, `publishFilter.ts` and `dryRun.ts`, hold the logic that `tests/` covers.
 
 ## Conventions

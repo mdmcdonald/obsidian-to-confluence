@@ -104,3 +104,16 @@ test("what a page loses is reported by a dry run and by a publish", async () => 
 	assert.deepEqual(problems(await h.dryRun()), expected);
 	assert.deepEqual(problems(await h.publish()), expected);
 });
+
+test("a dry run names the note that would replace the parent page, and the notes that cannot be converted", async () => {
+	const h = await startPlugin(
+		{ "Docs/README.md": "Start", "Docs/a.md": { frontmatter: { "connie-content-type": "wiki" } } },
+		{ publishRootLanding: true },
+	);
+	const { report, diagnostics } = await h.dryRun();
+	assert.match(report, /`Docs\/README\.md` replaces the text of the parent page/);
+	assert.deepEqual(
+		diagnostics.map(({ kind, sourcePath, target }) => [kind, sourcePath, target]),
+		[["not-converted", "Docs/a.md", 'Provided "connie-content-type" isn\'t "page" or "blogpost".']],
+	);
+});

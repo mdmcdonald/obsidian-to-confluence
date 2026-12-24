@@ -165,3 +165,16 @@ export function runSettings(settings: ObsidianPluginSettings): ObsidianPluginSet
 	if (!run.preserveFolderStructure) run.publishRootLanding = false;
 	return run;
 }
+
+/** Read a setting that is typed as JSON and maps texts to texts. Throws when it is anything else. */
+export function parseTextMap(json: string): Record<string, string> {
+	if (json.trim() === "") return {};
+	const map: unknown = JSON.parse(json);
+	if (typeof map !== "object" || map === null || Array.isArray(map)) {
+		throw new Error('It must be a JSON object, such as {"name": "text"}.');
+	}
+	for (const [key, value] of Object.entries(map)) {
+		if (typeof value !== "string") throw new Error(`The value of "${key}" must be a text in quotation marks.`);
+	}
+	return map as Record<string, string>;
+}

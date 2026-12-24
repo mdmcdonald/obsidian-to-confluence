@@ -64,7 +64,7 @@ export function assertWellFormed(xml: string): void {
 	const token = /<!\[CDATA\[[\s\S]*?\]\]>|<(\/?)([\w:-]+)((?:\s+[\w:-]+="[^"<]*")*)\s*(\/?)>|[^<]+|</g;
 	for (const [whole, slash, name, , selfClosing] of xml.matchAll(token)) {
 		assert.ok(whole !== "<", `stray "<" in ${xml}`);
-		// eslint-disable-next-line no-control-regex
+
 		assert.doesNotMatch(whole, /[\x00-\x08\x0B\x0C\x0E-\x1F]/, "a control character");
 		if (name === undefined) {
 			if (!whole.startsWith("<![CDATA[")) assert.doesNotMatch(whole, /&(?!(?:amp|lt|gt|quot|#\d+);)/, "a stray &");

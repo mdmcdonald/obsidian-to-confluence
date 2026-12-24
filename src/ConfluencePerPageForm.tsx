@@ -1,415 +1,169 @@
-import { Modal, App, FrontMatterCache } from "obsidian";
-import { createRoot, Root } from "react-dom/client";
-import React, { useState, ChangeEvent } from "react";
+import { Modal, type App } from "obsidian";
+import { createRoot, type Root } from "react-dom/client";
+import React, { useState } from "react";
 import { ConfluencePageConfig } from "@markdown-confluence/lib";
-import { Property } from "csstype";
+import {
+	fieldErrors,
+	PAGE_SETTING_NAMES,
+	valuesToWrite,
+	type FieldValue,
+	type PageField,
+	type PageFields,
+	type PageSettingName,
+} from "./pageSettings";
 
-export type ConfluencePerPageUIValues = {
-	[K in keyof ConfluencePageConfig.ConfluencePerPageConfig]: {
-		value: ConfluencePageConfig.ConfluencePerPageConfig[K]["default"] | undefined;
-		isSet: boolean;
-	};
-};
+type PageValues = ReturnType<typeof valuesToWrite>;
 
-export function mapFrontmatterToConfluencePerPageUIValues(
-	frontmatter: FrontMatterCache | undefined,
-): ConfluencePerPageUIValues {
-	const config = ConfluencePageConfig.conniePerPageConfig;
-	const result: Partial<ConfluencePerPageUIValues> = {};
+export interface PageSettingsFormProps {
+	initialFields: PageFields;
+	/** Closes the form when it is successful. */
+	onSubmit(values: PageValues): void;
+}
 
-	if (!frontmatter) {
-		throw new Error("Missing frontmatter");
+interface InputProps {
+	name: PageSettingName;
+	value: FieldValue;
+	onChange(value: FieldValue): void;
+}
+
+const FieldInput: React.FC<InputProps> = ({ name, value, onChange }) => {
+	const config = ConfluencePageConfig.conniePerPageConfig[name];
+	if (typeof value === "boolean") {
+		return <input type="checkbox" id={name} checked={value} onChange={(e) => onChange(e.target.checked)} />;
 	}
-
-	for (const propertyKey in config) {
-		if (config.hasOwnProperty(propertyKey)) {
-			const {
-				key,
-				inputType,
-				default: defaultValue,
-			} = config[propertyKey as keyof ConfluencePageConfig.ConfluencePerPageConfig];
-			const frontmatterValue = frontmatter[key];
-
-			if (frontmatterValue !== undefined) {
-				result[propertyKey as keyof ConfluencePerPageUIValues] = {
-					value: frontmatterValue,
-					isSet: true,
-				};
-			} else {
-				switch (inputType) {
-					case "options":
-					case "array-text":
-						result[propertyKey as keyof ConfluencePerPageUIValues] = { value: defaultValue as never, isSet: false };
-						break;
-					case "boolean":
-					case "text":
-						result[propertyKey as keyof ConfluencePerPageUIValues] = { value: undefined, isSet: false };
-						break;
-					default:
-						throw new Error("Missing case for inputType");
-				}
-			}
-		}
-	}
-	return result as ConfluencePerPageUIValues;
-}
-
-interface FormProps {
-	config: ConfluencePageConfig.ConfluencePerPageConfig;
-	initialValues: ConfluencePerPageUIValues;
-	onSubmit: (values: ConfluencePerPageUIValues) => void;
-}
-
-interface ModalProps {
-	config: ConfluencePageConfig.ConfluencePerPageConfig;
-	initialValues: ConfluencePerPageUIValues;
-	onSubmit: (values: ConfluencePerPageUIValues, close: () => void) => void;
-}
-
-const handleChange = (
-	key: string,
-	value: unknown,
-	inputValidator: ConfluencePageConfig.InputValidator<unknown>,
-	setValues: React.Dispatch<React.SetStateAction<ConfluencePerPageUIValues>>,
-	setErrors: React.Dispatch<React.SetStateAction<Record<string, Error[]>>>,
-	isSetValue: boolean,
-) => {
-	const validationResult = inputValidator(value);
-
-	setValues((prevValues) => ({
-		...prevValues,
-		[key]: {
-			...prevValues[key as keyof ConfluencePerPageUIValues],
-			...(isSetValue ? { isSet: value } : { value }),
-		},
-	}));
-	setErrors((prevErrors) => ({
-		...prevErrors,
-		[key]: validationResult.valid ? [] : validationResult.errors,
-	}));
-};
-
-const styles = {
-	errorTd: {
-		columnSpan: "all" as Property.ColumnSpan,
-		color: "red",
-	},
-};
-
-const renderTextInput = (
-	key: string,
-	config: ConfluencePageConfig.FrontmatterConfig<string, "text">,
-	values: ConfluencePerPageUIValues,
-	errors: Record<string, Error[]>,
-	setValues: React.Dispatch<React.SetStateAction<ConfluencePerPageUIValues>>,
-	setErrors: React.Dispatch<React.SetStateAction<Record<string, Error[]>>>,
-) => (
-	<>
-		<tr key={key}>
-			<td>
-				<label htmlFor={key}>{config.key}</label>
-			</td>
-			<td>
-				<input
-					type="text"
-					id={key}
-					value={(values[key as keyof ConfluencePerPageUIValues].value as string) ?? ""}
-					onChange={(e: ChangeEvent<HTMLInputElement>) =>
-						handleChange(key, e.target.value, config.inputValidator, setValues, setErrors, false)
-					}
-				/>
-			</td>
-			<td>
-				<input
-					type="checkbox"
-					id={`${key}-isSet`}
-					checked={values[key as keyof ConfluencePerPageUIValues].isSet as boolean}
-					onChange={(e: ChangeEvent<HTMLInputElement>) =>
-						handleChange(key, e.target.checked, config.inputValidator, setValues, setErrors, true)
-					}
-				/>
-			</td>
-		</tr>
-		<tr key={`${key}-errors`}>
-			{(errors[key]?.length ?? 0) > 0 && (
-				<td colSpan={3}>
-					<div className="error" style={styles.errorTd}>
-						{(errors[key] ?? []).map((error) => (
-							<p key={error.message}>{error.message}</p>
-						))}
-					</div>
-				</td>
-			)}
-		</tr>
-	</>
-);
-
-const renderArrayText = (
-	key: string,
-	config: ConfluencePageConfig.FrontmatterConfig<string[], "array-text">,
-	values: ConfluencePerPageUIValues,
-	errors: Record<string, Error[]>,
-	setValues: React.Dispatch<React.SetStateAction<ConfluencePerPageUIValues>>,
-	setErrors: React.Dispatch<React.SetStateAction<Record<string, Error[]>>>,
-) => (
-	<>
-		<tr key={key}>
-			<td>
-				<label htmlFor={key}>{config.key}</label>
-			</td>
-			<td>
-				{(values[key as keyof ConfluencePerPageUIValues].value as unknown as string[]).map((value, index) => (
+	if (Array.isArray(value)) {
+		return (
+			<>
+				{value.map((item, index) => (
 					<input
-						key={`${key}-${index}`}
+						key={index}
 						type="text"
-						value={value}
-						onChange={(e: ChangeEvent<HTMLInputElement>) => {
-							const newArray = [...(values[key as keyof ConfluencePerPageUIValues].value as unknown as string[])];
-							newArray[index] = e.target.value;
-							handleChange(key, newArray, config.inputValidator, setValues, setErrors, false);
-						}}
+						id={index === 0 ? name : undefined}
+						value={item}
+						onChange={(e) => onChange(value.map((other, at) => (at === index ? e.target.value : other)))}
 					/>
 				))}
-				<button
-					type="button"
-					onClick={() => {
-						const newArray = [...(values[key as keyof ConfluencePerPageUIValues].value as string[]), ""];
-						handleChange(key, newArray, config.inputValidator, setValues, setErrors, false);
-					}}
-				>
+				<button type="button" aria-label={`Add to ${config.key}`} onClick={() => onChange([...value, ""])}>
 					+
 				</button>
-			</td>
-			<td>
-				<input
-					type="checkbox"
-					id={`${key}-isSet`}
-					checked={values[key as keyof ConfluencePerPageUIValues].isSet as boolean}
-					onChange={(e: ChangeEvent<HTMLInputElement>) =>
-						handleChange(key, e.target.checked, config.inputValidator, setValues, setErrors, true)
-					}
-				/>
-			</td>
-		</tr>
-		<tr key={`${key}-errors`}>
-			{(errors[key]?.length ?? 0) > 0 && (
-				<td colSpan={3}>
-					<div className="error" style={styles.errorTd}>
-						{(errors[key] ?? []).map((error) => (
-							<p key={error.message}>{error.message}</p>
-						))}
-					</div>
-				</td>
-			)}
-		</tr>
-	</>
-);
+			</>
+		);
+	}
+	if ("selectOptions" in config) {
+		return (
+			<select id={name} value={value} onChange={(e) => onChange(e.target.value)}>
+				{config.selectOptions.map((option) => (
+					<option key={option}>{option}</option>
+				))}
+			</select>
+		);
+	}
+	return <input type="text" id={name} value={value} onChange={(e) => onChange(e.target.value)} />;
+};
 
-const renderBoolean = (
-	key: string,
-	config: ConfluencePageConfig.FrontmatterConfig<boolean, "boolean">,
-	values: ConfluencePerPageUIValues,
-	errors: Record<string, Error[]>,
-	setValues: React.Dispatch<React.SetStateAction<ConfluencePerPageUIValues>>,
-	setErrors: React.Dispatch<React.SetStateAction<Record<string, Error[]>>>,
-) => (
-	<>
-		<tr key={key}>
-			<td>
-				<label htmlFor={key}>{config.key}</label>
-			</td>
-			<td>
-				<input
-					type="checkbox"
-					id={key}
-					checked={values[key as keyof ConfluencePerPageUIValues].value as boolean}
-					onChange={(e: ChangeEvent<HTMLInputElement>) =>
-						handleChange(key, e.target.checked, config.inputValidator, setValues, setErrors, false)
-					}
-				/>
-			</td>
-			<td>
-				<input
-					type="checkbox"
-					id={`${key}-isSet`}
-					checked={values[key as keyof ConfluencePerPageUIValues].isSet as boolean}
-					onChange={(e: ChangeEvent<HTMLInputElement>) =>
-						handleChange(key, e.target.checked, config.inputValidator, setValues, setErrors, true)
-					}
-				/>
-			</td>
-		</tr>
-		<tr key={`${key}-errors`}>
-			{(errors[key]?.length ?? 0) > 0 && (
-				<td colSpan={3}>
-					<div className="error" style={styles.errorTd}>
-						{(errors[key] ?? []).map((error) => (
-							<p key={error.message}>{error.message}</p>
-						))}
-					</div>
-				</td>
-			)}
-		</tr>
-	</>
-);
-const renderOptions = (
-	key: string,
-	config: ConfluencePageConfig.FrontmatterConfig<ConfluencePageConfig.PageContentType, "options">,
-	values: ConfluencePerPageUIValues,
-	errors: Record<string, Error[]>,
-	setValues: React.Dispatch<React.SetStateAction<ConfluencePerPageUIValues>>,
-	setErrors: React.Dispatch<React.SetStateAction<Record<string, Error[]>>>,
-) => (
-	<>
-		<tr key={key}>
-			<td>
-				<label htmlFor={key}>{config.key}</label>
-			</td>
-			<td>
-				<select
-					id={key}
-					value={values[key as keyof ConfluencePerPageUIValues].value as ConfluencePageConfig.PageContentType}
-					onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-						handleChange(
-							key,
-							e.target.value as ConfluencePageConfig.PageContentType,
-							config.inputValidator,
-							setValues,
-							setErrors,
-							false,
-						)
-					}
-				>
-					{config.selectOptions.map((option) => (
-						<option key={option} value={option}>
-							{option}
-						</option>
-					))}
-				</select>
-			</td>
-			<td>
-				<input
-					type="checkbox"
-					id={`${key}-isSet`}
-					checked={values[key as keyof ConfluencePerPageUIValues].isSet as boolean}
-					onChange={(e: ChangeEvent<HTMLInputElement>) =>
-						handleChange(key, e.target.checked, config.inputValidator, setValues, setErrors, true)
-					}
-				/>
-			</td>
-		</tr>
-		<tr key={`${key}-errors`}>
-			{(errors[key]?.length ?? 0) > 0 && (
-				<td colSpan={3}>
-					<div className="error" style={styles.errorTd}>
-						{(errors[key] ?? []).map((error) => (
-							<p key={error.message}>{error.message}</p>
-						))}
-					</div>
-				</td>
-			)}
-		</tr>
-	</>
-);
+interface RowProps {
+	name: PageSettingName;
+	field: PageField;
+	onChange(field: PageField): void;
+}
 
-const ConfluenceForm: React.FC<FormProps> = ({ config, initialValues, onSubmit }) => {
-	const [values, setValues] = useState<ConfluencePerPageUIValues>(initialValues);
-	const [errors, setErrors] = useState<Record<string, Error[]>>({});
-
-	const handleSubmit = (e: React.FormEvent) => {
-		e.preventDefault();
-		onSubmit(values as ConfluencePerPageUIValues);
-	};
-
+const FieldRow: React.FC<RowProps> = ({ name, field, onChange }) => {
+	const { key } = ConfluencePageConfig.conniePerPageConfig[name];
+	const errors = fieldErrors(name, field);
 	return (
-		<form onSubmit={handleSubmit}>
+		<>
+			<tr>
+				<td>
+					<label htmlFor={name}>{key}</label>
+				</td>
+				<td>
+					<FieldInput name={name} value={field.value} onChange={(value) => onChange({ value, isSet: true })} />
+				</td>
+				<td>
+					<input
+						type="checkbox"
+						id={`${name}-isSet`}
+						aria-label={`Update ${key}`}
+						checked={field.isSet}
+						onChange={(e) => onChange({ ...field, isSet: e.target.checked })}
+					/>
+				</td>
+			</tr>
+			{errors.length > 0 && (
+				<tr>
+					<td colSpan={3} style={{ color: "var(--text-error)" }}>
+						{errors.join(" ")}
+					</td>
+				</tr>
+			)}
+		</>
+	);
+};
+
+export const PageSettingsForm: React.FC<PageSettingsFormProps> = ({ initialFields, onSubmit }) => {
+	const [fields, setFields] = useState(initialFields);
+	const isValid = PAGE_SETTING_NAMES.every((name) => fieldErrors(name, fields[name]).length === 0);
+	return (
+		<form
+			onSubmit={(e) => {
+				e.preventDefault();
+				if (isValid) onSubmit(valuesToWrite(fields));
+			}}
+		>
 			<h1>Update Confluence Page Settings</h1>
+			<p>The ticked properties are written into the note. An empty text removes the property.</p>
 			<table>
 				<thead>
 					<tr>
-						<td>YAML Key</td>
-						<td>Value</td>
-						<td>Update</td>
+						<th>Property</th>
+						<th>Value</th>
+						<th>Update</th>
 					</tr>
 				</thead>
 				<tbody>
-					{Object.entries(config).map(([key, config]) => {
-						switch (config.inputType) {
-							case "text":
-								return renderTextInput(
-									key,
-									config as ConfluencePageConfig.FrontmatterConfig<string, "text">,
-									values,
-									errors,
-									setValues,
-									setErrors,
-								);
-							case "array-text":
-								return renderArrayText(
-									key,
-									config as ConfluencePageConfig.FrontmatterConfig<string[], "array-text">,
-									values,
-									errors,
-									setValues,
-									setErrors,
-								);
-							case "boolean":
-								return renderBoolean(
-									key,
-									config as ConfluencePageConfig.FrontmatterConfig<boolean, "boolean">,
-									values,
-									errors,
-									setValues,
-									setErrors,
-								);
-							case "options":
-								return renderOptions(
-									key,
-									config as ConfluencePageConfig.FrontmatterConfig<ConfluencePageConfig.PageContentType, "options">,
-									values,
-									errors,
-									setValues,
-									setErrors,
-								);
-							default:
-								return null;
-						}
-					})}
+					{PAGE_SETTING_NAMES.map((name) => (
+						<FieldRow
+							key={name}
+							name={name}
+							field={fields[name]}
+							onChange={(field) => setFields((previous) => ({ ...previous, [name]: field }))}
+						/>
+					))}
 				</tbody>
 			</table>
-			<button type="submit">Submit</button>
+			<button type="submit" disabled={!isValid}>
+				Submit
+			</button>
 		</form>
 	);
 };
 
 export class ConfluencePerPageForm extends Modal {
-	modalProps: ModalProps;
-	root: Root | null = null;
+	private root: Root | undefined;
 
-	constructor(app: App, modalProps: ModalProps) {
+	/** @param save writes the values into the note, and says whether that worked. */
+	constructor(
+		app: App,
+		private readonly initialFields: PageFields,
+		readonly save: (values: PageValues) => Promise<boolean>,
+	) {
 		super(app);
-		this.modalProps = modalProps;
 	}
 
 	override onOpen() {
-		const { contentEl } = this;
-		const test: FormProps = {
-			...this.modalProps,
-			onSubmit: (values) => {
-				const boundClose = this.close.bind(this);
-				this.modalProps.onSubmit(values, boundClose);
-			},
-		};
-		this.root = createRoot(contentEl);
-		this.root.render(React.createElement(ConfluenceForm, test));
+		this.root = createRoot(this.contentEl);
+		this.root.render(
+			<PageSettingsForm
+				initialFields={this.initialFields}
+				onSubmit={async (values) => {
+					if (await this.save(values)) this.close();
+				}}
+			/>,
+		);
 	}
 
 	override onClose() {
-		if (this.root) {
-			this.root.unmount();
-			this.root = null;
-		}
-		const { contentEl } = this;
-		contentEl.empty();
+		this.root?.unmount();
+		this.contentEl.empty();
 	}
 }

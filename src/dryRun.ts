@@ -1,64 +1,55 @@
 /**
- * Dry-run report formatter (F6).
- *
- * "Check Confluence links and titles" runs the whole publish pipeline up to —
- * but not including — the network: it resolves every title, folder title and
- * link, collects the diagnostics, and writes them into one markdown note the
- * author can work through before a bulk publish. Nothing is uploaded and no
- * frontmatter is touched.
- *
- * Pure (string in, string out) so the report layout is testable from a fixture.
+ * "Check Confluence links and titles" (F6): everything a publish does up to the
+ * network. It works out every title, folder and link, converts every note, and lists
+ * what it found in one Markdown note. Nothing is uploaded and no note is changed.
  */
-
+import type ObsidianAdaptor from "./adaptors/obsidian";
+import type { FolderTitleOrigin, LandingConflict } from "./folderTree";
 import {
 	DIAGNOSTIC_KINDS,
 	DIAGNOSTICS,
-	LinkDiagnostic,
-	LinkDiagnosticKind,
+	makeDiagnostic,
 	summariseDiagnostics,
+	type LinkDiagnostic,
+	type LinkDiagnosticKind,
 } from "./linkDiagnostics";
-import type { FolderTitleOrigin, LandingConflict } from "./folderTree";
+import { NoteNotConverted } from "./parsedPage";
+import type { FolderTitle, TitleRename } from "./publishIndex";
+import type { ObsidianPluginSettings } from "./settings";
+import { errorText } from "./text";
 
-export interface DryRunCounts {
-	publishablePages: number;
-	folderPages: number;
-	excludedByGlob: number;
-	excludedByFrontmatter: number;
-}
-
-export interface DryRunRename {
-	filePath: string;
-	originalTitle: string;
-	renamedTitle: string;
-}
-
-export interface DryRunFolderTitle {
-	relPath: string;
-	title: string;
-	origin: FolderTitleOrigin;
-}
-
-export interface DryRunLabelPreview {
-	/** Number of distinct labels the publish would apply across all pages. */
-	distinct: number;
-	/** Labels the vocabulary allowlist rejected, with how often they appeared. */
-	dropped: { label: string; count: number }[];
-	/** The most frequent labels, already sorted and truncated by the caller. */
-	top: { label: string; count: number }[];
+interface LabelCount {
+	label: string;
+	count: number;
 }
 
 export interface DryRunInput {
+	/** Empty for the whole vault. */
 	folderToPublish: string;
-	/** ISO timestamp; injectable so the fixture test is deterministic. */
+	/** ISO timestamp. */
 	generatedAt: string;
-	counts: DryRunCounts;
+	counts: {
+		publishablePages: number;
+		folderPages: number;
+		excludedByGlob: number;
+		excludedByFrontmatter: number;
+	};
 	/** Notes a pattern matches that `connie-publish: true` publishes anyway. */
 	overruledExclusions: string[];
-	renames: DryRunRename[];
+	/** The note whose text would replace that of the parent page. */
+	rootLanding?: string;
+	renames: TitleRename[];
 	landingConflicts: LandingConflict[];
-	folderTitles: DryRunFolderTitle[];
+	folderTitles: Pick<FolderTitle, "relPath" | "title" | "origin">[];
 	diagnostics: LinkDiagnostic[];
-	labels: DryRunLabelPreview;
+	labels: {
+		/** Number of distinct labels over all pages. */
+		distinct: number;
+		/** Labels that are not in the vocabulary. */
+		dropped: LabelCount[];
+		/** The most frequent labels. */
+		top: LabelCount[];
+	};
 }
 
 /** Everything `plugin.runDryRun()` hands back, for a test harness or the modal. */
@@ -69,23 +60,61 @@ export interface DryRunResult extends DryRunInput {
 	report: string;
 }
 
+function byCount(labels: ReadonlyMap<string, number>): LabelCount[] {
+	return [...labels]
+		.map(([label, count]) => ({ label, count }))
+		.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+
+const TOP_LABELS = 30;
+
+/**
+ * Prepare every note as a publish would, and collect what there is to say about it.
+ *
+ * @param settings as returned by `runSettings`.
+ */
+export async function checkNotes(adaptor: ObsidianAdaptor, settings: ObsidianPluginSettings): Promise<DryRunInput> {
+	const paths = await adaptor.computePublishContext();
+	for (const path of paths) {
+		try {
+			await adaptor.checkNote(path);
+		} catch (error) {
+			adaptor.recordDiagnostic(
+				makeDiagnostic("not-converted", path, error instanceof NoteNotConverted ? error.reason : errorText(error)),
+			);
+		}
+	}
+	const { excluded, optedOut, overruled } = adaptor.getExclusions();
+	const folderTitles = adaptor.getFolderTitles();
+	const labels = byCount(adaptor.getAllDerivedLabels());
+	return {
+		folderToPublish: settings.folderToPublish,
+		generatedAt: new Date().toISOString(),
+		counts: {
+			publishablePages: paths.length,
+			folderPages: folderTitles.length,
+			excludedByGlob: excluded,
+			excludedByFrontmatter: optedOut,
+		},
+		overruledExclusions: overruled,
+		// Whether it may be written there takes the network to find out.
+		rootLanding: settings.publishRootLanding ? adaptor.rootLandingCandidate : undefined,
+		renames: adaptor.getTitleRenames(),
+		landingConflicts: adaptor.getLandingConflicts(),
+		folderTitles,
+		diagnostics: adaptor.getDiagnostics(),
+		labels: {
+			distinct: labels.length,
+			dropped: byCount(adaptor.getDroppedLabelCounts()),
+			top: labels.slice(0, TOP_LABELS),
+		},
+	};
+}
+
 /** Escape the pipe characters that would break a markdown table cell. */
 function cell(value: string): string {
 	return value.replace(/\|/g, "\\|").replace(/\n+/g, " ");
 }
-
-const SECTION_TITLES = [
-	"Summary",
-	"Exclusions overruled by a note",
-	"Title renames",
-	"Landing conflicts",
-	"Folder titles",
-	"Diagnostics",
-	"Label preview",
-] as const;
-
-/** The report's section headings, in order — used by the tests and the TOC. */
-export const DRY_RUN_SECTIONS: readonly string[] = SECTION_TITLES;
 
 function renderSummary(input: DryRunInput, summary: Record<LinkDiagnosticKind, number>): string[] {
 	const lines: string[] = ["## Summary", "", "| Measure | Count |", "| --- | ---: |"];
@@ -173,6 +202,13 @@ const ORIGIN_LABEL: Record<FolderTitleOrigin, string> = {
 
 function renderFolderTitles(input: DryRunInput): string[] {
 	const lines: string[] = ["## Folder titles", ""];
+	if (input.rootLanding) {
+		lines.push(
+			`\`${input.rootLanding}\` replaces the text of the parent page, if that page is empty or your`,
+			"account was the last to edit it.",
+			"",
+		);
+	}
 	if (input.folderTitles.length === 0) {
 		lines.push("No folder pages — the publish set is flat.", "");
 		return lines;
