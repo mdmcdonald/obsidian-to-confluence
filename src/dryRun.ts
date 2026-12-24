@@ -74,7 +74,9 @@ const TOP_LABELS = 30;
  * @param settings as returned by `runSettings`.
  */
 export async function checkNotes(adaptor: ObsidianAdaptor, settings: ObsidianPluginSettings): Promise<DryRunInput> {
-	const paths = await adaptor.computePublishContext();
+	// Whether the root landing note may be written into the parent page takes the network to
+	// find out, and so does the title of that page.
+	const paths = await adaptor.computePublishContext(settings.publishRootLanding ? "the parent page" : undefined);
 	for (const path of paths) {
 		try {
 			await adaptor.checkNote(path);
@@ -96,8 +98,7 @@ export async function checkNotes(adaptor: ObsidianAdaptor, settings: ObsidianPlu
 			optedOut,
 		},
 		overruledExclusions: overruled,
-		// Whether it may be written there takes the network to find out.
-		rootLanding: settings.publishRootLanding ? index.structure.rootLandingFile : undefined,
+		rootLanding: index.rootLanding,
 		renames: index.renames,
 		landingConflicts: index.landingConflicts(),
 		folderTitles,
