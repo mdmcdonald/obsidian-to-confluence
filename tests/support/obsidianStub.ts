@@ -127,7 +127,8 @@ export async function loadMermaid(): Promise<unknown> {
 	return {};
 }
 
-type Transport = (request: { url: string; method: string; body?: unknown }) => Promise<unknown>;
+type HttpRequest = { url: string; method: string; headers?: Record<string, string>; body?: unknown };
+type Transport = (request: HttpRequest) => Promise<unknown>;
 let transport: Transport | undefined;
 
 /** Route the plugin's HTTP calls to a mock server. */
@@ -135,7 +136,7 @@ export function setTransport(next: Transport): void {
 	transport = next;
 }
 
-export async function requestUrl(request: { url: string; method: string; body?: unknown }): Promise<unknown> {
+export async function requestUrl(request: HttpRequest): Promise<unknown> {
 	if (!transport) throw new Error("No mock transport installed");
 	return transport(request);
 }

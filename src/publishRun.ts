@@ -5,10 +5,11 @@
  * after every batch, so a run that is interrupted does not start again from the
  * first note.
  */
-import { Publisher, type LoaderAdaptor, type SettingsLoader } from "@markdown-confluence/lib";
+import { Publisher, SettingsLoader, type LoaderAdaptor } from "@markdown-confluence/lib";
 import type ObsidianAdaptor from "./adaptors/obsidian";
+import { publishProblem } from "./connection";
+import type { DataCenterClient } from "./DataCenterClient";
 import { makeDiagnostic } from "./linkDiagnostics";
-import type { ObsidianConfluenceClient } from "./MyBaseClient";
 import { handleOrphanPages } from "./orphanPages";
 import { NOT_PUBLISHED_REASON } from "./publishFilter";
 import type { OrphanSummary, UploadResults } from "./publishResults";
@@ -27,9 +28,8 @@ export interface PublishStore {
 export interface PublishRunParts {
 	/** As returned by `runSettings`. */
 	settings: ObsidianPluginSettings;
-	settingsLoader: SettingsLoader;
 	adaptor: ObsidianAdaptor & LoaderAdaptor;
-	client: ObsidianConfluenceClient;
+	client: DataCenterClient;
 	/** The library's processing plugins, such as the Mermaid renderer. */
 	plugins: ConstructorParameters<typeof Publisher>[3];
 	store: PublishStore;
@@ -56,6 +56,21 @@ function pageUrl(baseUrl: string, pageId: string): string {
 	return `${baseUrl}/pages/viewpage.action?pageId=${encodeURIComponent(pageId)}`;
 }
 
+/** Hands the run's settings to the library, whose own loader checks for Cloud credentials. */
+class LibrarySettings extends SettingsLoader {
+	constructor(private readonly settings: ObsidianPluginSettings) {
+		super();
+	}
+
+	override loadPartial(): ObsidianPluginSettings {
+		return this.settings;
+	}
+
+	override load(): ObsidianPluginSettings {
+		return this.settings;
+	}
+}
+
 export class PublishRun {
 	private readonly results: UploadResults = {
 		errorMessage: null,
@@ -80,7 +95,8 @@ export class PublishRun {
 	 */
 	async publish(onlyPath?: string, force = false): Promise<UploadResults> {
 		const { adaptor, settings, store } = this.parts;
-		this.parts.settingsLoader.load(); // throws when a connection setting is missing or malformed
+		const problem = publishProblem(settings);
+		if (problem) throw new Error(problem);
 		const { parentPage, accountId } = await this.connect();
 		this.ignoreForeignPageIds();
 
@@ -130,7 +146,7 @@ export class PublishRun {
 	/** Read the parent page and the account. Without them no note can be published. */
 	private async connect(): Promise<{ parentPage: ParentPage; accountId: string }> {
 		const { client, settings } = this.parts;
-		const { accountId } = await client.users.getCurrentUser();
+		const { id: accountId } = await client.currentAccount();
 		const id = settings.confluenceParentId;
 		try {
 			const page = await client.content.getContentById({ id, expand: ["space", "version", "body.storage"] });
@@ -167,11 +183,12 @@ export class PublishRun {
 		parentPage: ParentPage,
 		accountId: string,
 	): BatchPublisher {
-		const { adaptor, client, plugins, settings, settingsLoader, store } = this.parts;
-		if (!settings.preserveFolderStructure) return new Publisher(adaptor, settingsLoader, client, plugins);
+		const { adaptor, client, plugins, settings, store } = this.parts;
+		const loader = new LibrarySettings(settings);
+		if (!settings.preserveFolderStructure) return new Publisher(adaptor, loader, client, plugins);
 		// A note that cannot be read just now still has its page.
 		const holders = [...allPaths, ...adaptor.notesWithStatus("not-indexed", "unreadable")];
-		return new StructuredPublisher(adaptor, settingsLoader, client, plugins, {
+		return new StructuredPublisher(adaptor, loader, client, plugins, {
 			parentPage,
 			accountId,
 			owners: pageOwners(holders, (path) => adaptor.pageIdOf(path), store.records, settings.confluenceBaseUrl),

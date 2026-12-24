@@ -99,6 +99,20 @@ themselves change. After that, unchanged notes really are skipped.
 Known limitation: the page of a folder without a README or index note is not tracked. When
 such a folder is renamed or emptied, its old page stays in Confluence.
 
+### Connection and errors
+
+* Say what Confluence answered, such as "HTTP 403: You may not edit this page", instead of
+  raw JSON or a whole HTML page. Say so when a login page or a proxy answered instead.
+* Wait as long as Confluence asks for after a rate limit, up to one minute. Before, the
+  wait was never longer than the plugin's own, so the retries were used up too early.
+* When an image that is already on the page has changed, apply the timeout and the retries
+  to its upload, find it on pages with more than 200 attachments, and report the real reason
+  when that fails.
+* When a retry fails after an attempt that got no answer, say that the first one may have
+  been carried out.
+* "Test connection" checks the settings as a publish does, and no longer reports success
+  when Confluence treats the connection as anonymous.
+
 ### Python publisher relocation
 
 * Move the Data Center-native Python application, specification and test suite to the

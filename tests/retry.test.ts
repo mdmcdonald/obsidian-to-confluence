@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
 	JITTER_MAX_MS,
 	RETRYABLE_STATUSES,
+	RETRY_AFTER_MAX_MS,
 	isAttachmentUpload,
 	isRetryableStatus,
 	parseRetryAfter,
@@ -44,12 +45,16 @@ test("retryDelay doubles the base each attempt and adds bounded jitter", () => {
 	assert.ok(retryDelay(0, 1000, undefined, 0.999) < 1000 + JITTER_MAX_MS);
 });
 
-test("a Retry-After caps the backoff rather than replacing it", () => {
-	// The server asked for less than our backoff — honour the shorter wait.
-	assert.equal(retryDelay(3, 1000, 500, 0), 500);
-	// A hostile Retry-After: 3600 must not stall the publish beyond our backoff.
-	assert.equal(retryDelay(0, 1000, 3_600_000, 0), 1000);
-	assert.equal(retryDelay(0, 1000, 0, 0), 0);
+test("waits as long as Retry-After asks for, up to a limit", () => {
+	assert.equal(retryDelay(0, 1000, 30_000, 0), 30_000);
+	assert.equal(retryDelay(0, 1000, 3_600_000, 0), RETRY_AFTER_MAX_MS);
+	// Jitter still applies, so that parallel requests do not all return at once.
+	assert.ok(retryDelay(0, 1000, 30_000, 0.5) > 30_000);
+});
+
+test("a Retry-After shorter than the backoff does not shorten it", () => {
+	assert.equal(retryDelay(3, 1000, 500, 0), 8000);
+	assert.equal(retryDelay(0, 1000, 0, 0), 1000);
 });
 
 test("parseRetryAfter reads delta-seconds and HTTP dates", () => {
@@ -138,7 +143,8 @@ function transport(outcomes: AttemptOutcome<string>[]) {
 }
 
 test("a transport that fails twice then succeeds is called three times", async () => {
-	const t = transport([{ status: 503 }, { status: 503 }, { status: 200, response: "ok" }]);
+	const down = { status: 503, response: "down" };
+	const t = transport([down, down, { status: 200, response: "ok" }]);
 	assert.equal(await t.run(), "ok");
 	assert.equal(t.calls, 3);
 	assert.deepEqual(t.waits, [1000, 2000]);
@@ -174,11 +180,11 @@ test("a network error that later succeeds resolves to the response", async () =>
 
 test("the loop honours a Retry-After the server sent", async () => {
 	const t = transport([
-		{ status: 429, retryAfterMs: 250 },
+		{ status: 429, response: "slow down", retryAfterMs: 5000 },
 		{ status: 200, response: "ok" },
 	]);
 	assert.equal(await t.run(), "ok");
-	assert.deepEqual(t.waits, [250]);
+	assert.deepEqual(t.waits, [5000]);
 });
 
 test("a successful first attempt never waits", async () => {

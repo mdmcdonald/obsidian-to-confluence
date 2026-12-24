@@ -26,7 +26,7 @@ import type ObsidianAdaptor from "./adaptors/obsidian";
 import type { AttachmentRequest } from "./attachments";
 import { isFolderPagePath, type FolderTreeNode } from "./folderTree";
 import { makeDiagnostic } from "./linkDiagnostics";
-import type { ObsidianConfluenceClient } from "./MyBaseClient";
+import type { DataCenterClient } from "./DataCenterClient";
 import { isPageNotFound } from "./orphanPages";
 import { checkPages, type RefusedNote, type RemotePage } from "./pagePreflight";
 import { labelsToPreserve } from "./publishState";
@@ -92,7 +92,7 @@ export class StructuredPublisher {
 	constructor(
 		private readonly notes: ObsidianAdaptor & LoaderAdaptor,
 		private readonly loader: SettingsLoader,
-		private readonly client: ObsidianConfluenceClient,
+		private readonly client: DataCenterClient,
 		plugins: ConstructorParameters<typeof Publisher>[3],
 		private readonly target: PublishTarget,
 	) {
@@ -183,7 +183,7 @@ export class StructuredPublisher {
 	}
 
 	/** The client for the library's own lookups, which answers with what the check just fetched. */
-	private clientWith(fetched: ReadonlyMap<string, unknown>): ObsidianConfluenceClient {
+	private clientWith(fetched: ReadonlyMap<string, unknown>): DataCenterClient {
 		const { content } = this.client;
 		return {
 			content: {
@@ -192,7 +192,7 @@ export class StructuredPublisher {
 				getContent: (parameters: Any) => content.getContent(parameters),
 				createContent: (parameters: Any) => content.createContent(parameters),
 			},
-		} as unknown as ObsidianConfluenceClient;
+		} as unknown as DataCenterClient;
 	}
 
 	/**
