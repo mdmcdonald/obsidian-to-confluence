@@ -160,17 +160,6 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 			"Publish the root landing note into the parent page",
 			'Write the landing note of the folder where the page tree starts into the parent page, instead of a page below it. That is usually the README or index note of the publish folder. This replaces the text of the parent page, and happens only if that page is empty or this account was the last to edit it. Needs "Preserve folder structure".',
 		);
-		this.addChoice(
-			"childrenMacro",
-			"List of child pages on folder pages",
-			"Add Confluence's Children Display macro to folder pages, so that each one links to the pages below it. The page of a folder without a landing note has a page tree already, which this replaces. A generated landing note has generated: true in its properties.",
-			{
-				off: "None (default)",
-				"container-only": "Folders without a landing note",
-				"generated-landings": "Generated landing notes",
-				all: "All folder pages",
-			},
-		);
 	}
 
 	private showPageContent(): void {

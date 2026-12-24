@@ -1,7 +1,6 @@
 /** The plugin's settings: what they are, their defaults, and how old ones are carried over. */
 import type { LatexRendering } from "./AdfToStorageFormat";
 import { DEFAULT_ASSET_EXTENSIONS, type AssetLinkMode } from "./attachments";
-import type { ChildrenMacroMode } from "./folderTree";
 import type { PNGQuality } from "./MermaidElectronPNGRenderer";
 import { vaultPath } from "./paths";
 import type { DeletedNoteAction } from "./publishResults";
@@ -72,8 +71,6 @@ export interface ObsidianPluginSettings {
 	labelMaxPerPage: number;
 	/** Publish the root folder's landing file into the configured parent page. */
 	publishRootLanding: boolean;
-	/** Children Display macro policy for folder pages. */
-	childrenMacro: ChildrenMacroMode;
 	/** Vault path the "Check Confluence links and titles" report is written to. */
 	dryRunReportPath: string;
 	/** LaTeX rendering strategy (Appfire macros, or a readable code fallback). */
@@ -122,7 +119,6 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	labelPrefixes: {},
 	labelMaxPerPage: 0,
 	publishRootLanding: false,
-	childrenMacro: "off",
 	dryRunReportPath: "_confluence-check.md",
 	latexRendering: "appfire",
 	retryMax: 3,

@@ -20,7 +20,6 @@ const RENDER_SETTINGS = [
 	"confluenceBaseUrl",
 	"confluenceParentId",
 	"preserveFolderStructure",
-	"childrenMacro",
 	"latexRendering",
 	"mermaidQuality",
 ] as const satisfies readonly (keyof ObsidianPluginSettings)[];

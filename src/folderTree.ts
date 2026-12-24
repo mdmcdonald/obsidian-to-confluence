@@ -277,51 +277,6 @@ export function titlesExcludingLandings(
 	return out;
 }
 
-// --- Children Display macro (F11) ------------------------------------------
-
-export type ChildrenMacroMode = "off" | "container-only" | "generated-landings" | "all";
-
-/**
- * A Children Display macro as an ADF inlineExtension, which
- * AdfToStorageFormat.convertExtension renders as `<ac:structured-macro
- * ac:name="children">`. Depth 1 + title sort gives a folder page a clickable
- * index of its immediate children.
- */
-export function childrenMacroNode(): PageText["content"][number] {
-	return {
-		type: "paragraph",
-		content: [
-			{
-				type: "inlineExtension",
-				attrs: {
-					extensionType: "com.atlassian.confluence.macro.core",
-					extensionKey: "children",
-					parameters: {
-						macroParams: {
-							depth: { value: "1" },
-							sort: { value: "title" },
-						},
-					},
-				},
-			},
-		],
-	};
-}
-
-/** Whether a folder page in this mode gets a Children Display macro appended. */
-export function wantsChildrenMacro(mode: ChildrenMacroMode, hasLanding: boolean, generatedLanding: boolean): boolean {
-	switch (mode) {
-		case "off":
-			return false;
-		case "all":
-			return true;
-		case "container-only":
-			return !hasLanding;
-		case "generated-landings":
-			return hasLanding && generatedLanding;
-	}
-}
-
 // --- Tree assembly ----------------------------------------------------------
 
 interface Conversion {
@@ -337,12 +292,6 @@ export interface BuildTreeContext extends Conversion {
 	folderTitle: ReadonlyMap<string, string>;
 	/** The landing note that is written into the configured parent page (F7), if any. */
 	rootLanding?: string;
-	childrenMacro: ChildrenMacroMode;
-}
-
-function withChildrenMacro(file: LocalAdfFile): LocalAdfFile {
-	const { content = [] } = file.contents;
-	return { ...file, contents: { ...file.contents, content: [...content, childrenMacroNode()] } };
 }
 
 /**
@@ -350,17 +299,17 @@ function withChildrenMacro(file: LocalAdfFile): LocalAdfFile {
  * Every other folder is a page, whose text is that of its landing note.
  */
 export function buildTree(notes: readonly MarkdownFile[], context: BuildTreeContext): FolderTreeNode {
-	const { childrenMacro, convertFile, folderTitle, rootLanding, structure } = context;
+	const { convertFile, folderTitle, rootLanding, structure } = context;
 	const folders = new Map<string, FolderTreeNode>();
 	const folder = (relPath: string): FolderTreeNode => {
 		const known = folders.get(relPath);
 		if (known) return known;
 		const name = baseName(relPath);
-		const file = makeFolderFile(folderTitle.get(relPath) ?? name, context);
-		if (relPath !== "" && wantsChildrenMacro(childrenMacro, false, false)) {
-			file.contents = { type: "doc", version: 1, content: [childrenMacroNode()] };
-		}
-		const node: FolderTreeNode = { name, file, children: [] };
+		const node: FolderTreeNode = {
+			name,
+			file: makeFolderFile(folderTitle.get(relPath) ?? name, context),
+			children: [],
+		};
 		folders.set(relPath, node);
 		if (relPath !== "") folder(parentOf(relPath)).children.push(node);
 		return node;
@@ -374,12 +323,7 @@ export function buildTree(notes: readonly MarkdownFile[], context: BuildTreeCont
 		const { absoluteFilePath: path } = note;
 		folder(folderOf(path)).children.push({ name: baseName(path), file: convertFile(note), children: [] });
 	}
-	for (const note of notes.filter(isLanding)) {
-		const node = folder(folderOf(note.absoluteFilePath));
-		const isGenerated = note.frontmatter["generated"] === true;
-		node.file = convertFile(note);
-		if (node !== root && wantsChildrenMacro(childrenMacro, true, isGenerated)) node.file = withChildrenMacro(node.file);
-	}
+	for (const note of notes.filter(isLanding)) folder(folderOf(note.absoluteFilePath)).file = convertFile(note);
 	return root;
 }
 

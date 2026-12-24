@@ -32,7 +32,6 @@ test("everything that decides the page or its place changes the hash", () => {
 		{ confluenceBaseUrl: "https://other.example.com" },
 		{ confluenceParentId: "2" },
 		{ preserveFolderStructure: false },
-		{ childrenMacro: "all" },
 		{ latexRendering: "fallback" },
 		{ mermaidQuality: "low" },
 	];

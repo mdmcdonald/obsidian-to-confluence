@@ -396,7 +396,6 @@ export default class ObsidianAdaptor implements NoteLoader {
 			structure,
 			rootLanding,
 			folderTitle: this.index.folderTitleMap(),
-			childrenMacro: this.settings.childrenMacro,
 		});
 	}
 

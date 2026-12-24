@@ -12,6 +12,8 @@
 * Publish pages only. A note with `connie-content-type: blogpost` is reported and not published. To
   publish it as a page, remove `connie-content-type` and `connie-page-id` from it. Its blog post
   stays in Confluence, also in "trash" mode. `connie-blog-post-date` has no effect any more.
+* Remove the setting for a list of child pages on folder pages. A folder without a landing note
+  has a page tree, as before. A landing note can say itself what its folder holds.
 * Show an `adf` code block, which put Confluence Cloud's page format into a page, as code.
 * Leave Atlassian's client for feature flags out of the plugin. It was never set up and never
   connected to anything, but the file held the addresses of Atlassian's services.
@@ -20,7 +22,7 @@
 
 * Folder pages: publish the folder hierarchy as nested pages, with the README or index note as
   the text of its folder's page. Optionally write the top one into the parent page, take
-  folder titles from these notes or from a list, and add a list of child pages.
+  folder titles from these notes.
 * Titles from the file name, the first heading or the `title` property, a short code for notes
   that share a title, and the option to leave out a first heading that repeats the title.
 * Exclusion patterns, typed into the settings or kept in a file in the vault.
