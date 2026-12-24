@@ -6,7 +6,6 @@ import {
 	removeRepeatedHeading,
 	resolveTitle,
 	stripLeadingSymbols,
-	truncateTitle,
 	withTitleSuffix,
 } from "../src/titleResolution";
 
@@ -125,19 +124,12 @@ test("stripLeadingSymbols removes leading emoji and symbol runs only", () => {
 });
 
 test("a title longer than 255 characters is truncated at 252 with an ellipsis", () => {
-	const long = "x".repeat(300);
-	const t = truncateTitle(long);
-	assert.equal(t.truncated, true);
-	assert.equal(t.title.length, MAX_TITLE_LENGTH);
-	assert.equal(t.title.endsWith("..."), true);
-	assert.equal(t.title.slice(0, MAX_TITLE_LENGTH - 3), "x".repeat(MAX_TITLE_LENGTH - 3));
-
-	const resolved = resolveTitle("base", { "connie-title": long }, "", "frontmatter");
-	assert.equal(resolved.truncated, true);
-	assert.equal(resolved.title.length, MAX_TITLE_LENGTH);
-
-	// A title exactly at the limit is left alone.
-	assert.equal(truncateTitle("y".repeat(MAX_TITLE_LENGTH)).truncated, false);
+	const titled = (title: string) => {
+		const resolved = resolveTitle("base", { "connie-title": title }, "", "frontmatter");
+		return [resolved.title, resolved.truncated];
+	};
+	assert.deepEqual(titled("x".repeat(300)), [`${"x".repeat(MAX_TITLE_LENGTH - 3)}...`, true]);
+	assert.deepEqual(titled("y".repeat(MAX_TITLE_LENGTH)), ["y".repeat(MAX_TITLE_LENGTH), false]);
 });
 
 // ---------------------------------------------------------------------------

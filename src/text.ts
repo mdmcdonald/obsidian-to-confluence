@@ -48,9 +48,9 @@ export function errorText(error: unknown): string {
 }
 
 /** The start of a text, on one line, for a message about it. */
-export function excerpt(text: string): string {
+export function excerpt(text: string, maxLength = 80): string {
 	const line = text.replace(/\s+/g, " ").trim();
-	return line.length > 80 ? `${line.slice(0, 80)}…` : line;
+	return line.length > maxLength ? `${line.slice(0, maxLength)}…` : line;
 }
 
 /** A term without the namespace of a graph id, such as `kb:Radar`. "Radar: an overview" has none. */
