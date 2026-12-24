@@ -5,7 +5,7 @@ Each fact gives the date it was confirmed and where it shows. "The library" is `
 ## The library
 
 - **2026-12-24** (`8a5b13f`) `mergeTextNodes` loses the node that follows two text nodes with equal marks. An image or a line break is lost that way, without an error. Nothing may split a text node before the library publishes it.
-- **2026-12-24** (`8a5b13f`) `Publisher.publish` converts notes itself. Whatever `ObsidianAdaptor` does after the conversion is skipped on that route, so `StructuredPublisher` takes its place.
+- **2026-12-24** (`8a5b13f`) `Publisher.publish` converts notes itself. Whatever the plugin does after the conversion is skipped on that route, so `StructuredPublisher` takes its place.
 - **2026-12-24** (`src/publishState.ts`) It removes every label that it is not given. Labels to keep must be read first and passed in. It reads the labels itself after it has written the page, so it is given the ones that were read before. Otherwise it would remove one that a person adds in between.
 - **2026-12-24** `Publisher.publishFile` refuses a page that another account was the last to edit, and does not send a page whose converted form is the same as the one on the server.
 - **2026-12-24** (`8a5b13f`) For an invalid property such as `connie-content-type`, `convertMDtoADF` returns an `Error` as the value of a property. It does not throw. The plugin takes the two properties that can do this out of the note first.
@@ -18,7 +18,7 @@ Each fact gives the date it was confirmed and where it shows. "The library" is `
 - **2026-12-24** It reads the start of a numbered list from `order`, but `markdown-it` calls it `start`. Every list therefore starts at 1. In a larger set of 3,904 notes that affects 624 of 2,885 lists, in 41 notes.
 - **2026-12-24** (`b6a8551`) It looks for addresses after it has read the formatting, so the one in `~~https://example.com/a~~` counts. An address goes on across `|`, `*`, private-use characters and most other signs, and ends at a control character. `ADDRESS_END` in `src/sentinels.ts` is one.
 - **2026-12-24** (`package-lock.json`) Its parser is `markdown-it` 12.3.2. It does not declare that dependency and gets it through `@atlaskit/editor-common`. The dependency tree also holds versions 13.0.2, 14.1.0 and 14.4.0, so an `npm install` can move the library to another one unless `package.json` pins it.
-
+- **2026-12-24** (`3ce1af0`) It sets no `alt` and no `__fileName` on an image, and no link whose address starts with `wikilinks:` reaches the converter. The converter does not look for them.
 - **2026-12-24** (`89dbb25`) It brings in Atlassian's client for feature flags, which holds the addresses of Atlassian's services and is never set up. `esbuild.shared.mjs` puts an empty stand-in in its place.
 
 ## The main corpus
@@ -38,6 +38,9 @@ Read from the code of the desktop app, version 1.12.7. None of it is documented 
 - **2026-12-24** (`src/comments.ts`) The reading view and the editor find comments by different rules. In the reading view, a `%%` in the middle of a line needs its partner on the same line. A line that starts with `%%` and has no other `%` starts a block, which ends at the next `%%`, even in code, or else with the list item, the quote or the note. In the editor, every `%%` switches the comment on or off, also across blank lines.
 - **2026-12-24** (`src/maths.ts`) A `$$` at the start of a line opens a block that can hold blank lines and ends at a line that ends in `$$`. In the middle of a line, `$$...$$` stays within its paragraph.
 - **2026-12-24** `vault.read` removes a byte order mark itself.
+- **2026-12-24** (`2a67bd9`) `vault.cachedRead` answers from memory when it can. Awaiting such an answer does not let Obsidian draw or react, so a loop over all notes needs the pauses of `src/breather.ts`.
+- **2026-12-24** (`1f51721`) The error of `parseYaml` has several lines: the message, the line of the note, and a pointer to the place in it.
+- **2026-12-24** (`ac63996`) Its Mermaid returns SVG that was written as HTML, so it can hold `&nbsp;`, which an image read as XML does not know. `src/mermaidSvg.ts` replaces it.
 
 ## Data Center
 

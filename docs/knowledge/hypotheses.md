@@ -4,9 +4,9 @@ Every entry is UNVERIFIED. Each gives the test that would settle it. All of them
 
 ## The server honours the start number of a list
 
-**24 December 2026. No confirmations.** `src/AdfToStorageFormat.ts` already writes `<ol start="N">` when it is given the number, but the library loses the number first. Against it: the person who asked Atlassian for this in [CONFSERVER-46419](https://jira.atlassian.com/browse/CONFSERVER-46419) wrote that the tag honours no attributes, and the request was closed as Won't Do in 2018.
+**24 December 2026. No confirmations.** The library loses the number (see the [facts](knowledge.md#the-library)), and since `f0c9ad8` `src/AdfToStorageFormat.ts` writes a plain `<ol>`. Before that it wrote `<ol start="N">` when it was given the number, which never happened. Against it: the person who asked Atlassian for this in [CONFSERVER-46419](https://jira.atlassian.com/browse/CONFSERVER-46419) wrote that the tag honours no attributes, and the request was closed as Won't Do in 2018.
 
-**Test.** Save a page with `<ol start="4"><li>x</li></ol>` in storage format, through the source editor or REST. If the page shows 4, pass the number on in `completePage` (`src/parsedPage.ts`). If it shows 1, or the attribute is gone when the page is read back, keep the gap that the README describes.
+**Test.** Save a page with `<ol start="4"><li>x</li></ol>` in storage format, through the source editor or REST. If the page shows 4, two changes are needed: pass the number on in `completePage` (`src/parsedPage.ts`), and write it in the `orderedList` case of `src/AdfToStorageFormat.ts`. If it shows 1, or the attribute is gone when the page is read back, keep the gap that the README describes.
 
 ## The server keeps tables and headings inside a list item
 
