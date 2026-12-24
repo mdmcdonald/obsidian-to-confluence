@@ -28,6 +28,15 @@ test('the old "First header page name" switch becomes the title source, and stil
 	assert.equal(settingsFrom({ firstHeadingPageTitle: false }).titleSource, "filename");
 });
 
+test("files that were attached still are, and files that are kept elsewhere are not", () => {
+	const attaches = (stored: object) => settingsFrom({ ...stored }).attachLinkedFiles;
+	assert.deepEqual(
+		["attach", "text", "base-url"].map((assetLinkMode) => attaches({ assetLinkMode })),
+		[true, false, false],
+	);
+	assert.equal(attaches({ assetLinkMode: "attach", attachLinkedFiles: false }), false, "the present setting wins");
+});
+
 test("the unsupported archive action becomes a report", () => {
 	assert.equal(settingsFrom({ onDeletedNote: "archive" }).onDeletedNote, "report");
 	assert.equal(settingsFrom({ onDeletedNote: "trash" }).onDeletedNote, "trash");
@@ -59,13 +68,11 @@ test("a publish uses the typed settings without stray spaces and slashes", () =>
 		confluenceBaseUrl: " https://confluence.example.test/wiki/ ",
 		confluenceParentId: " 123\n",
 		accessToken: " pat\n",
-		assetLinkBaseUrl: " https://git.example.test/files ",
 	};
 	assert.partialDeepStrictEqual(runSettings(typed), {
 		confluenceBaseUrl: "https://confluence.example.test/wiki",
 		confluenceParentId: "123",
 		accessToken: "pat",
-		assetLinkBaseUrl: "https://git.example.test/files",
 	});
 	assert.equal(typed.accessToken, " pat\n", "what the author typed stays as it is");
 });

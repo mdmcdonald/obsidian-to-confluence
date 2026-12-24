@@ -144,7 +144,8 @@ The plugin never overwrites these pages. It reports the note instead:
   where the tree starts into the parent page itself.
 - **Taxonomy terms as labels** makes labels of `subject`, `type` and other properties. A
   vocabulary file can limit them. Labels that people add in Confluence are kept.
-- **Links to other files** decides what happens to a link to a script, a PDF or a data file.
+- **Attach linked files** attaches a script, PDF or other file to the page of the note that links
+  to it. Without it, only the text of the link is shown.
 
 ## What is published, and how
 

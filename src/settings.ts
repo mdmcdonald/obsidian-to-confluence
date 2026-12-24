@@ -1,6 +1,5 @@
 /** The plugin's settings: what they are, their defaults, and how old ones are carried over. */
 import type { LatexRendering } from "./AdfToStorageFormat";
-import { DEFAULT_ASSET_EXTENSIONS, type AssetLinkMode } from "./attachments";
 import type { PNGQuality } from "./MermaidElectronPNGRenderer";
 import { vaultPath } from "./paths";
 import type { DeletedNoteAction } from "./publishResults";
@@ -53,12 +52,8 @@ export interface ObsidianPluginSettings {
 	excludeGlobs: string[];
 	/** Vault-relative YAML/text file holding more exclusion patterns. */
 	excludeListFile: string;
-	/** How a link to a non-markdown file is published. */
-	assetLinkMode: AssetLinkMode;
-	/** Base URL used by assetLinkMode "base-url". */
-	assetLinkBaseUrl: string;
-	/** File extensions treated as linkable assets. */
-	assetLinkExtensions: string[];
+	/** Attach the files that a note links to. Without this, only the text of such a link is shown. */
+	attachLinkedFiles: boolean;
 	/** Which frontmatter fields feed the Confluence label set. */
 	labelSources: LabelSources;
 	/** Vault-relative YAML vocabulary; labels outside it are dropped. */
@@ -108,9 +103,7 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	folderTitleSource: "segment",
 	excludeGlobs: [],
 	excludeListFile: "",
-	assetLinkMode: "text",
-	assetLinkBaseUrl: "",
-	assetLinkExtensions: [...DEFAULT_ASSET_EXTENSIONS],
+	attachLinkedFiles: false,
 	labelSources: { tags: true, subject: true, type: true, domain: false, status: false, lifecycle_phase: false },
 	labelAllowlistFile: "",
 	labelPrefixes: {},
@@ -126,6 +119,14 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 /** What is stored next to the settings, and has no value until the first publish. */
 const LAST_PUBLISH = ["lastPublishedAt", "lastPublishSucceeded", "lastPublishFailed"];
 
+/** What the settings of earlier versions come to now. */
+function carriedOver(stored: Readonly<Record<string, unknown>>): Partial<ObsidianPluginSettings> {
+	return {
+		// "base-url" linked to the files somewhere else, so they were not meant to be uploaded.
+		attachLinkedFiles: stored.assetLinkMode === "attach",
+	};
+}
+
 /**
  * Complete the settings Obsidian has stored, and carry over retired ones. Anything
  * else is left out, such as the password that the plugin once signed in with, so it
@@ -135,7 +136,11 @@ export function settingsFrom(stored: Readonly<Record<string, unknown>> | null | 
 	const known = new Set([...Object.keys(DEFAULT_SETTINGS), ...LAST_PUBLISH]);
 	// A null left by an earlier version means "not set", so it takes the default.
 	const saved = Object.entries(stored ?? {}).filter(([key, value]) => known.has(key) && value != null);
-	const settings: ObsidianPluginSettings = { ...structuredClone(DEFAULT_SETTINGS), ...Object.fromEntries(saved) };
+	const settings: ObsidianPluginSettings = {
+		...structuredClone(DEFAULT_SETTINGS),
+		...carriedOver(stored ?? {}),
+		...Object.fromEntries(saved),
+	};
 	settings.labelSources = { ...DEFAULT_SETTINGS.labelSources, ...settings.labelSources };
 	settings.publishedPages = migrateRecords(settings.publishedPages, settings.confluenceParentId.trim());
 
@@ -160,7 +165,6 @@ export function runSettings(settings: ObsidianPluginSettings): ObsidianPluginSet
 	run.confluenceBaseUrl = run.confluenceBaseUrl.trim().replace(/\/+$/, "");
 	run.confluenceParentId = run.confluenceParentId.trim();
 	run.accessToken = run.accessToken.trim();
-	run.assetLinkBaseUrl = run.assetLinkBaseUrl.trim();
 	run.folderToPublish = vaultPath(run.folderToPublish);
 	run.excludeListFile = vaultPath(run.excludeListFile);
 	run.labelAllowlistFile = vaultPath(run.labelAllowlistFile);

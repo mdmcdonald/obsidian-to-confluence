@@ -1,12 +1,12 @@
 /**
  * Decides where the links on one page go: the Confluence page of another note,
- * a file attached to this page, an address outside Confluence, or nowhere.
+ * a file attached to this page, or nowhere.
  *
  * It says what is wrong with a link but reports nothing itself, because only the
  * caller knows how the link reads on the page. Pure: the vault is passed in, so
  * the rules can be tested without Obsidian.
  */
-import { attachmentNameFor, isAssetExtension, joinBaseUrl, type AttachmentRequest } from "./attachments";
+import { attachmentNameFor, type AttachmentRequest } from "./attachments";
 import { isLandingFileName } from "./folderTree";
 import type { DiagnosticKind } from "./diagnostics";
 import type { LinkDestination, LinkProblem, PageLinks } from "./linkSyntax";
@@ -25,19 +25,9 @@ export interface VaultLinks {
 	headingsOf(path: string): readonly string[] | undefined;
 }
 
-type LinkSettings = Pick<
-	ObsidianPluginSettings,
-	"folderToPublish" | "assetLinkMode" | "assetLinkBaseUrl" | "assetLinkExtensions"
->;
+type LinkSettings = Pick<ObsidianPluginSettings, "folderToPublish" | "attachLinkedFiles">;
 
 const NOTE_EXTENSION = /\.md$/i;
-
-/** The extension of a path, lowercased and without the dot ("" if none). */
-function extensionOf(path: string): string {
-	const name = path.split("/").pop() ?? "";
-	const dot = name.lastIndexOf(".");
-	return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
-}
 
 function text(kind: DiagnosticKind, detail?: string): LinkDestination {
 	return { kind: "text", problem: { kind, detail } };
@@ -74,9 +64,7 @@ export class LinkResolver implements PageLinks {
 
 	wikilink(target: string): LinkDestination {
 		const opened = this.vault.targetOf(target, this.sourcePath);
-		if (opened !== undefined && !NOTE_EXTENSION.test(opened)) {
-			return this.isAsset(opened) ? this.asset(opened) : text("target-not-published");
-		}
+		if (opened !== undefined && !NOTE_EXTENSION.test(opened)) return this.file(opened);
 		return this.note(target);
 	}
 
@@ -87,7 +75,7 @@ export class LinkResolver implements PageLinks {
 		if (!namesNote) {
 			const kind = this.vault.kindOf(path);
 			if (kind === "folder") return this.folder(path);
-			if (kind === "file") return this.asset(path);
+			if (kind === "file") return this.file(path);
 		}
 		// Written as a path from this page, the way every Markdown tool reads it.
 		const notePath = namesNote ? path : `${path}.md`;
@@ -143,22 +131,10 @@ export class LinkResolver implements PageLinks {
 		return title === undefined ? text("folder-not-published") : { kind: "page", title };
 	}
 
-	private isAsset(path: string): boolean {
-		return isAssetExtension(extensionOf(path), this.settings.assetLinkExtensions);
-	}
-
-	/** A file the reader is meant to open: a script, a notebook, a schema (F4c). */
-	private asset(path: string): LinkDestination {
-		if (this.isAsset(path)) {
-			if (this.settings.assetLinkMode === "attach") {
-				return { kind: "attachment", filename: attachmentNameFor(path, this.attachmentNames) };
-			}
-			const { assetLinkMode, assetLinkBaseUrl } = this.settings;
-			if (assetLinkMode === "base-url" && assetLinkBaseUrl) {
-				return { kind: "url", href: joinBaseUrl(assetLinkBaseUrl, path) };
-			}
-		}
-		return text("asset-link-dropped");
+	/** A file that is not a note (F4c). A link to it leads nowhere unless it is attached to the page. */
+	private file(path: string): LinkDestination {
+		if (!this.settings.attachLinkedFiles) return text("asset-link-dropped");
+		return { kind: "attachment", filename: attachmentNameFor(path, this.attachmentNames) };
 	}
 
 	/** "/domain/radar/index.md": from the publish folder, else from the vault root (F4d). */

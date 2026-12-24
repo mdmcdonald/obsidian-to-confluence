@@ -20,17 +20,15 @@ const NOT_SHOWN = ["publishedPages", "labelSources"];
 
 test("every setting can be changed in the settings tab", async () => {
 	const changed = new Set<string>();
-	for (const variant of [{}, { assetLinkMode: "base-url" as const }]) {
-		const { plugin } = await openSettings(variant);
-		plugin.saveSettings = async () => {};
-		plugin.settings = new Proxy(plugin.settings, {
-			set: (target, key, value) => {
-				changed.add(String(key));
-				return Reflect.set(target, key, value);
-			},
-		});
-		for (const { control } of [...shown.settings]) await control.change(control.value);
-	}
+	const { plugin } = await openSettings();
+	plugin.saveSettings = async () => {};
+	plugin.settings = new Proxy(plugin.settings, {
+		set: (target, key, value) => {
+			changed.add(String(key));
+			return Reflect.set(target, key, value);
+		},
+	});
+	for (const { control } of [...shown.settings]) await control.change(control.value);
 	const expected = Object.keys(DEFAULT_SETTINGS).filter((key) => !NOT_SHOWN.includes(key));
 	assert.deepEqual(
 		expected.filter((key) => !changed.has(key)),
