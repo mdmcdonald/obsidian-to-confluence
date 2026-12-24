@@ -61,13 +61,12 @@ function pageUrl(baseUrl: string, pageId: string): string {
 export class PublishRun {
 	/** The notes that were not published, by path. A later success removes one. */
 	private readonly failures = new Map<string, RefusedNote>();
-	private readonly hashes = new Map<string, string>();
 	/** The notes whose page this run has written, by path. */
 	private readonly published = new Map<string, PublishedNote>();
-	/** The number of notes that were left out because they have not changed. */
-	private skipped = 0;
+	/** The notes that were left out because they have not changed. */
+	private readonly unchanged = new Set<string>();
 	/** The notes this run has to publish. */
-	private due: ReadonlySet<string> = new Set();
+	private readonly due = new Set<string>();
 
 	constructor(private readonly parts: PublishRunParts) {}
 
@@ -98,10 +97,13 @@ export class PublishRun {
 
 		const owners = this.settleOwnership(allPaths);
 		const canSkip = !onlyPath && !force;
-		const due = await this.notesToPublish(onlyPath ? [onlyPath] : allPaths, canSkip ? owners : undefined);
-		this.due = new Set(due);
+		for (const path of onlyPath ? [onlyPath] : allPaths) {
+			if (this.parts.isStopped()) break;
+			if (canSkip && (await this.isUnchanged(path, owners))) this.unchanged.add(path);
+			else this.due.add(path);
+		}
 		const publisher = this.publisherFor(owners, parentPage, accountId);
-		await this.publishInBatches(due, publisher);
+		await this.publishInBatches([...this.due], publisher);
 		await this.publishWaiting(publisher);
 		await this.followFolders(allPaths, publisher, onlyPath === undefined);
 
@@ -121,7 +123,7 @@ export class PublishRun {
 			published: [...this.published.values()],
 			failedFiles: [...this.failures.values()].map(({ path, reason }) => ({ fileName: readablePath(path), reason })),
 			renamedFiles: adaptor.index.renames,
-			skipped: this.skipped,
+			skipped: this.unchanged.size,
 			diagnostics: adaptor.getDiagnostics(),
 			...cleanUp,
 		};
@@ -188,37 +190,19 @@ export class PublishRun {
 		});
 	}
 
-	/**
-	 * Hash every note, and leave out the ones whose page is up to date.
-	 *
-	 * @param owners given when notes may be left out.
-	 */
-	private async notesToPublish(paths: string[], owners?: ReadonlyMap<string, string>): Promise<string[]> {
-		const due: string[] = [];
-		for (const path of paths) {
-			if (this.parts.isStopped()) return [];
-			try {
-				const hash = await this.parts.adaptor.computePublishHash(path);
-				this.hashes.set(path, hash);
-				if (owners && this.isUnchanged(path, hash, owners)) {
-					this.skipped++;
-					continue;
-				}
-			} catch {
-				// Publishing the note runs into the same problem, and reports it.
-			}
-			due.push(path);
-		}
-		return due;
-	}
-
 	/** Whether the page this note was last published to still shows what it would show now. */
-	private isUnchanged(path: string, hash: string, owners: ReadonlyMap<string, string>): boolean {
+	private async isUnchanged(path: string, owners: ReadonlyMap<string, string>): Promise<boolean> {
 		const record = this.parts.store.records[path];
-		if (!record?.pageId || record.hash !== hash) return false;
+		if (!record?.pageId || !record.hash) return false;
 		// The page can belong to another note by now, or the author has pointed this one
-		// at another page. The parent page has no owner, as its id is not in any note.
-		return record.isParentPage === true || owners.get(record.pageId) === path;
+		// at another page. The root landing note can still carry the id of a page of its own
+		// from before, and then `owners` does not give it the parent page.
+		if (!record.isParentPage && owners.get(record.pageId) !== path) return false;
+		try {
+			return record.hash === (await this.parts.adaptor.computePublishHash(path));
+		} catch {
+			return false; // Publishing the note runs into the same problem, and reports it.
+		}
 	}
 
 	/**
@@ -255,20 +239,18 @@ export class PublishRun {
 		});
 		for (const path of left) this.publishAgain(path);
 		if (!now) return;
-		const skipped = left.filter((path) => !this.due.has(path));
-		this.due = new Set([...this.due, ...skipped]);
-		this.skipped -= skipped.length;
-		await this.publishInBatches(skipped, publisher);
+		const following = left.filter((path) => this.unchanged.has(path));
+		for (const path of following) this.due.add(path);
+		await this.publishInBatches(following, publisher);
 	}
 
 	private async publishInBatches(paths: string[], publisher: StructuredPublisher): Promise<void> {
 		const size = Math.max(1, this.parts.settings.batchSize || 20);
 		for (let start = 0; start < paths.length; start += size) {
 			if (this.parts.isStopped()) return;
-			const { failures, published, skipped } = this;
-			this.parts.onProgress(
-				`${start} of ${paths.length} (✓${published.size} ✗${failures.size}${skipped ? ` ⏭${skipped}` : ""})`,
-			);
+			const { failures, published, unchanged } = this;
+			const skipped = unchanged.size > 0 ? ` ⏭${unchanged.size}` : "";
+			this.parts.onProgress(`${start} of ${paths.length} (✓${published.size} ✗${failures.size}${skipped})`);
 			await this.publishBatch(paths.slice(start, start + size), publisher);
 		}
 	}
@@ -314,6 +296,7 @@ export class PublishRun {
 	private record({ path, upload, ownLabels }: WrittenPage, publisher: StructuredPublisher): void {
 		const { adaptor, settings, store } = this.parts;
 		this.failures.delete(path);
+		this.unchanged.delete(path);
 		// Nothing in the vault backs a folder page without a landing note, so a record
 		// would look like that of a deleted note.
 		if (isFolderPagePath(path)) return;
@@ -331,7 +314,7 @@ export class PublishRun {
 			pageId,
 			server: settings.confluenceBaseUrl,
 			// An empty hash never matches, so the note is published again next time.
-			hash: isComplete ? (this.hashes.get(path) ?? "") : "",
+			hash: isComplete ? adaptor.getHashFor(path) : "",
 			labels: ownLabels,
 			parentId: publisher.parentIdOf(path),
 			...(pageId === settings.confluenceParentId ? { isParentPage: true as const } : {}),
@@ -359,6 +342,7 @@ export class PublishRun {
 		const { path, reason } = failure;
 		console.error(`[Confluence] FAILED ${path}: ${reason}`);
 		this.failures.set(path, failure);
+		this.unchanged.delete(path);
 		this.publishAgain(path);
 	}
 

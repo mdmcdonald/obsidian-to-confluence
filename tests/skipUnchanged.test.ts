@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { ObsidianPluginSettings } from "../src/settings";
-import { failure, publishedPaths, startPlugin } from "./support/pluginHarness";
+import { failedPaths, failure, publishedPaths, startPlugin, type Harness } from "./support/pluginHarness";
 
 const VAULT = {
 	"Docs/radar/index.md": { frontmatter: { id: "kb:Radar" }, body: "Radar text" },
@@ -121,7 +121,7 @@ test("a folder page deleted in Confluence comes back with its text and its notes
 	assert.deepEqual(publishedPaths(one).sort(), ["Docs/Sub/README.md", "Docs/Sub/a.md"]);
 	assert.match(h.dc.page("Sub").body, /S/);
 	const all = await h.publish();
-	assert.deepEqual([publishedPaths(all), all.skipped], [["Docs/Sub/README.md", "Docs/Sub/b.md"], 2]);
+	assert.deepEqual([publishedPaths(all), all.skipped], [["Docs/Sub/b.md"], 3]);
 	assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "b"]);
 	assert.equal((await h.publish()).skipped, 4);
 });
@@ -173,4 +173,47 @@ test("a note that failed is tried again, though it has not changed", async () =>
 	h.dc.intercept = undefined;
 	const results = await h.publish();
 	assert.ok(publishedPaths(results).includes("Docs/b.md"));
+});
+
+test("a published note that cannot be read any more is reported, and not taken for unchanged", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, { titleSource: "filename" });
+	await h.publish();
+	h.unreadable.add("Docs/b.md");
+	const results = await h.publish();
+	assert.deepEqual([failedPaths(results), results.skipped], [["Docs/b.md"], 1]);
+});
+
+test("a note that is published or fails after all is not counted as unchanged", async () => {
+	const notes = { "Docs/Sub/README.md": "S", "Docs/Sub/a.md": "A", "Docs/Sub/b.md": "B", "Docs/z.md": "Z" };
+	const counts = async (h: Harness) => {
+		const { published, failedFiles, skipped } = await h.publish();
+		return { published: published.length, failed: failedFiles.length, skipped };
+	};
+	const deleted = await startPlugin(notes);
+	await deleted.publish();
+	deleted.dc.trash(deleted.dc.page("Sub"));
+	deleted.edit("Docs/Sub/a.md", "A again");
+	assert.deepEqual(await counts(deleted), { published: 3, failed: 0, skipped: 1 });
+
+	const refused = await startPlugin(notes);
+	await refused.publish();
+	const { id } = refused.dc.page("Sub");
+	refused.dc.intercept = ({ method, path }) =>
+		method === "GET" && path === `/api/content/${id}` ? failure(403, "No") : undefined;
+	refused.edit("Docs/Sub/a.md", "A again");
+	assert.deepEqual(await counts(refused), { published: 0, failed: 2, skipped: 2 });
+});
+
+test("a note that is edited during a publish and changed back later is published again", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, { batchSize: 1 });
+	h.dc.intercept = ({ method, body }) => {
+		if (method === "PUT" && body?.title === "a") h.edit("Docs/b.md", "Withdrawn");
+		return undefined;
+	};
+	await h.publish();
+	assert.match(h.dc.page("b").body, /Withdrawn/);
+	h.dc.intercept = undefined;
+	h.edit("Docs/b.md", "B");
+	assert.deepEqual(publishedPaths(await h.publish()), ["Docs/b.md"]);
+	assert.match(h.dc.page("b").body, /<p>B<\/p>/);
 });
