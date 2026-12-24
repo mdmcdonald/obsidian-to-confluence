@@ -55,6 +55,14 @@ test("a Confluence that ignores moves is reported once, and unchanged notes are 
 	assert.equal((await h.publish()).skipped, 4);
 });
 
+test("whether moves are carried out is looked at once in a batch", async () => {
+	const h = await startPlugin(FOLDER);
+	await h.publish();
+	const requests = h.dc.requests.map(({ method, path, query }) => `${method} ${path}?${query}`);
+	assert.equal(requests.filter((request) => /^PUT .*\/move\/append\//.test(request)).length, 3);
+	assert.equal(requests.filter((request) => /^GET .*expand=ancestors$/.test(request)).length, 1);
+});
+
 test("a folder page that cannot be written is reported by the name of its folder", async () => {
 	const h = await startPlugin(FOLDER);
 	h.dc.intercept = (r) => (r.method === "PUT" && r.body?.title === "x" ? failure(500, "No") : undefined);

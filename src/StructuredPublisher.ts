@@ -39,7 +39,7 @@ import { isPageNotFound } from "./httpError";
 import { librarySettings } from "./librarySettings";
 import { checkPages, createMissingPages, type CheckedPages, type RefusedNote, type RemotePage } from "./pagePreflight";
 import { labelsToOwn, labelsToPreserve, type OwnedLabels } from "./publishState";
-import { planReparents } from "./reparent";
+import { planReparents, type ReparentMove } from "./reparent";
 import type { ParentPage } from "./rootLanding";
 import { errorText } from "./text";
 
@@ -428,25 +428,28 @@ export class StructuredPublisher {
 
 	/**
 	 * Move every page that is not under its intended parent (see reparent.ts), and
-	 * check that it arrived: Data Center has been seen to accept a parent and
-	 * ignore it.
+	 * check that one of them arrived: Data Center has been seen to accept a parent
+	 * and ignore it.
 	 *
 	 * @returns the ids of the pages that could not be moved.
 	 */
 	private async moveMisplacedPages(pages: ConfluenceNode[]): Promise<string[]> {
 		const misplaced: string[] = [];
-		for (const { pageId, targetId, title, path } of planReparents(pages, (id) => this.made.has(id))) {
+		let accepted: ReparentMove | undefined;
+		for (const move of planReparents(pages, (id) => this.made.has(id))) {
+			const { pageId, targetId, title, path } = move;
 			try {
 				await this.client.sendRequest({ url: `/api/content/${pageId}/move/append/${targetId}`, method: "PUT" });
+				accepted = move;
 			} catch (error) {
 				misplaced.push(pageId);
 				this.incomplete.add(path);
 				this.notes.recordDiagnostic(makeDiagnostic("page-not-moved", readablePath(path), title, errorText(error)));
-				continue;
 			}
-			if (await this.isUnder(pageId, targetId)) continue;
-			// It would be the same for every page and every publish, so it is reported
-			// once and the notes do not count as incomplete.
+		}
+		// It would be the same for every page and every publish, so one page is looked at,
+		// it is reported once, and the notes do not count as incomplete.
+		if (accepted && !(await this.isUnder(accepted))) {
 			this.notes.recordDiagnostic(
 				makeDiagnostic("page-not-moved", "(folder structure)", "Confluence accepts page moves but ignores them"),
 			);
@@ -473,10 +476,10 @@ export class StructuredPublisher {
 		}
 	}
 
-	private async isUnder(pageId: string, parentId: string): Promise<boolean> {
+	private async isUnder({ pageId, targetId }: ReparentMove): Promise<boolean> {
 		try {
 			const { ancestors } = await this.client.content.getContentById({ id: pageId, expand: ["ancestors"] });
-			return String(ancestors?.at(-1)?.id) === parentId;
+			return String(ancestors?.at(-1)?.id) === targetId;
 		} catch {
 			return true; // The move was accepted, and nothing says otherwise.
 		}
