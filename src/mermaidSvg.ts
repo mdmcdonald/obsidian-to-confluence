@@ -104,5 +104,7 @@ export function sizeSvg(svg: string, scale: number): SizedSvg {
 		const others = tag.replace(/\s(?:width|height|style)="[^"]*"/g, "");
 		return `${others} width="${width}" height="${height}"`;
 	});
-	return { svg: `<?xml version="1.0" encoding="UTF-8"?>\n${sized}`, width, height };
+	// Mermaid gives its SVG as HTML, and this is the one entity in it that XML does not know.
+	const xml = sized.replaceAll("&nbsp;", "&#160;");
+	return { svg: `<?xml version="1.0" encoding="UTF-8"?>\n${xml}`, width, height };
 }
