@@ -147,6 +147,8 @@
 * Say why, when a note published on its own is held back.
 * Report the notes that Obsidian has not indexed yet. "Publish All" left them out without a word, and
   so did "Check Confluence links and titles".
+* Report a note that cannot be read when it would have been published, wherever it is. Do not
+  report one that an exclusion pattern matches, such as a template.
 * "Enable publishing" now works on a note that an exclusion pattern matches.
 * Keep comments typed into the exclusion pattern box.
 
