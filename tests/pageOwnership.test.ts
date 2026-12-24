@@ -470,3 +470,16 @@ test("a linked file that has not changed is not sent again", async () => {
 	await h.publish(undefined, true);
 	assert.ok(uploads() > 0);
 });
+
+test("a label that someone adds while the page is written stays", async () => {
+	const h = await startPlugin({ "Docs/a.md": { frontmatter: { tags: ["radar"] }, body: "A" } });
+	const labelReads = () =>
+		h.dc.requests.filter(({ method, path }) => method === "GET" && path.endsWith("/label")).length;
+	h.dc.intercept = ({ method, body }) => {
+		if (method === "PUT" && body?.title === "a") h.dc.page("a").labels.add("by-hand");
+		return undefined;
+	};
+	await h.publish();
+	assert.deepEqual([...h.dc.page("a").labels].sort(), ["by-hand", "radar"]);
+	assert.equal(labelReads(), 1);
+});

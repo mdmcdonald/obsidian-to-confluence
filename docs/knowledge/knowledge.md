@@ -6,7 +6,7 @@ Each fact gives the date it was confirmed and where it shows. "The library" is `
 
 - **2026-12-24** (`8a5b13f`) `mergeTextNodes` loses the node that follows two text nodes with equal marks. An image or a line break is lost that way, without an error. Nothing may split a text node before the library publishes it.
 - **2026-12-24** (`8a5b13f`) `Publisher.publish` converts notes itself. Whatever `ObsidianAdaptor` does after the conversion is skipped on that route, so `StructuredPublisher` takes its place.
-- **2026-12-24** (`src/publishState.ts`) It removes every label that it is not given. Labels to keep must be read first and passed in.
+- **2026-12-24** (`src/publishState.ts`) It removes every label that it is not given. Labels to keep must be read first and passed in. It reads the labels itself after it has written the page, so it is given the ones that were read before. Otherwise it would remove one that a person adds in between.
 - **2026-12-24** `Publisher.publishFile` refuses a page that another account was the last to edit, and does not send a page whose converted form is the same as the one on the server.
 - **2026-12-24** (`8a5b13f`) For an invalid property such as `connie-content-type`, `convertMDtoADF` returns an `Error` as the value of a property. It does not throw. The plugin takes the two properties that can do this out of the note first.
 - **2026-12-24** `ensureAllFilesExistInConfluence` looks up or makes all pages of a batch at once, and one failure ends the batch. It also takes over any page below the parent page that has the right title, whoever it belongs to. A page with that title elsewhere in the space is an error. `src/StructuredPublisher.ts` therefore finds and makes the pages itself, and does not call this function.
