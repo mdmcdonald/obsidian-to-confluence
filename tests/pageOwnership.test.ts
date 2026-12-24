@@ -90,6 +90,7 @@ test("a note with unreadable properties is reported, and neither published nor a
 	assert.deepEqual(publishedPaths(results), ["Docs/a.md"]);
 	assert.deepEqual(results.failedFiles, []);
 	assert.deepEqual(problemsOf(results), ["note-unreadable: Docs/b.md"]);
+	assert.match(results.diagnostics[0].subject, /^Nested mappings .* at line 1, column 8$/);
 	assert.doesNotMatch(h.dc.page("b").body, /Private/, "its page is left as it was");
 });
 

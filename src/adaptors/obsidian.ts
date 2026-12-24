@@ -59,6 +59,15 @@ function countBy(values: Iterable<string>): Map<string, number> {
 	return counts;
 }
 
+/** As `parseYaml`, but with an error of one line. Obsidian's goes on with the text around the mistake. */
+function readYaml(text: string): unknown {
+	try {
+		return parseYaml(text);
+	} catch (error) {
+		throw new Error(errorText(error).split("\n")[0].replace(/:$/, ""));
+	}
+}
+
 /** The notes of a batch as a page tree (see folderTree.ts). */
 export interface BatchTree {
 	tree: FolderTreeNode;
@@ -225,7 +234,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 		const path = this.settings.labelAllowlistFile;
 		if (!path) return;
 		try {
-			this.vocabulary = vocabularyOf(parseYaml(await this.readSettingsFile(path)));
+			this.vocabulary = vocabularyOf(readYaml(await this.readSettingsFile(path)));
 			if (this.vocabulary.size === 0) throw new Error("it lists no terms. Write them as a YAML list");
 		} catch (e) {
 			this.recordDiagnostic(makeDiagnostic("setting-unusable", "(settings)", `Tag vocabulary ${path}`, errorText(e)));
@@ -257,7 +266,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 			if (pageId !== undefined) this.unparsedPageIds.set(file.path, pageId);
 			if (!cache) continue;
 			try {
-				parseYaml(frontmatter);
+				readYaml(frontmatter);
 			} catch (error) {
 				this.holdBack(file.path, error);
 			}
