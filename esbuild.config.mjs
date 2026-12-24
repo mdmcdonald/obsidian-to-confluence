@@ -40,6 +40,8 @@ const context = await esbuild.context({
 	treeShaking: true,
 	outfile: "main.js",
 	minify: prod,
+	// Without this, the bundle has React's development build in it.
+	define: { "process.env.NODE_ENV": JSON.stringify(prod ? "production" : "development") },
 });
 
 if (prod) {

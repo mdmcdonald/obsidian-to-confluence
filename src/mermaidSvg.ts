@@ -52,9 +52,9 @@ function getAttr(attrs: string, name: string): string | undefined {
 
 /**
  * Replace every <foreignObject> in the SVG with a native SVG <text> at the
- * same centre. Electron's createImageBitmap and <img> data-URL paths both
- * refuse SVGs containing foreignObject — mermaid uses it for HTML labels in
- * most non-flowchart diagram types (sequence, class, state, ER, gantt, ...).
+ * same centre. An `<img>` refuses an SVG with a foreignObject in it, and mermaid
+ * uses it for HTML labels in most non-flowchart diagram types (sequence, class,
+ * state, ER, gantt, ...).
  *
  * Uses string replacement rather than DOMParser+XMLSerializer because a prior
  * commit (b1f8021 → reverted in 50775b6) found that round-tripping the
@@ -62,13 +62,10 @@ function getAttr(attrs: string, name: string): string | undefined {
  * HTML styling inside labels is lost; textual content (incl. <br> line breaks
  * and HTML entities like &amp;) survives.
  */
-export function replaceForeignObjects(svg: string, onReplaced?: (count: number) => void): string {
-	if (!svg.includes("<foreignObject")) return svg;
-	let replaced = 0;
-	const out = svg.replace(
+export function replaceForeignObjects(svg: string): string {
+	return svg.replace(
 		/<foreignObject\b([^>]*)>([\s\S]*?)<\/foreignObject>/gi,
 		(_match, attrs: string, inner: string) => {
-			replaced++;
 			const x = parseFloat(getAttr(attrs, "x") || "0");
 			const y = parseFloat(getAttr(attrs, "y") || "0");
 			const width = parseFloat(getAttr(attrs, "width") || "0");
@@ -92,8 +89,6 @@ export function replaceForeignObjects(svg: string, onReplaced?: (count: number) 
 			return `<text ${baseAttrs}>${tspans}</text>`;
 		},
 	);
-	if (replaced > 0) onReplaced?.(replaced);
-	return out;
 }
 
 /**
@@ -110,4 +105,27 @@ export function stripBackgroundStyles(svg: string): string {
 			.join("; ");
 		return `style="${cleaned}"`;
 	});
+}
+
+/** An SVG that says how large it is, in pixels. */
+export interface SizedSvg {
+	svg: string;
+	width: number;
+	height: number;
+}
+
+/**
+ * Give an SVG its size in pixels, `scale` times that of its view box. Mermaid gives it
+ * in per cent, which means nothing to an image outside a page.
+ */
+export function sizeSvg(svg: string, scale: number): SizedSvg {
+	const [, , boxWidth = 0, boxHeight = 0] = (/viewBox="([^"]+)"/.exec(svg)?.[1] ?? "").split(/[\s,]+/).map(Number);
+	const isKnown = boxWidth > 0 && boxHeight > 0;
+	const width = Math.ceil((isKnown ? boxWidth : 800) * scale);
+	const height = Math.ceil((isKnown ? boxHeight : 600) * scale);
+	const sized = svg.replace(/^<svg\b[^>]*/, (tag) => {
+		const others = tag.replace(/\s(?:width|height|style)="[^"]*"/g, "");
+		return `${others} width="${width}" height="${height}"`;
+	});
+	return { svg: `<?xml version="1.0" encoding="UTF-8"?>\n${sized}`, width, height };
 }

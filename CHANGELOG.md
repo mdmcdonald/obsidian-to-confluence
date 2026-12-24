@@ -132,6 +132,15 @@ such a folder is renamed or emptied, its old page stays in Confluence.
   a partner is shown as text, because Confluence refuses a page with one.
 * Leave out control characters, which made Confluence refuse the whole page.
 
+### Diagrams
+
+* Show the source of a Mermaid diagram that cannot be drawn, and report it. Before, the page
+  had an invisible image and the publish counted as a success.
+* Leave Obsidian's own Mermaid previews as they were. After a publish, they had another font
+  and layout until Obsidian was restarted.
+* Draw every diagram again once, because the cache could still hold images from an older
+  version of the plugin.
+
 ### Connection and errors
 
 * Say what Confluence answered, such as "HTTP 403: You may not edit this page", instead of

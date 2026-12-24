@@ -364,7 +364,9 @@ function convertCodeBlock(node: AdfNode): string {
 }
 
 function renderCode(code: string, language?: string): string {
-	const langParam = language ? `<ac:parameter ac:name="language">${escapeHtml(language)}</ac:parameter>` : "";
+	// The macro has no such language as Mermaid. This is a diagram that could not be drawn.
+	const isKnown = language && language !== "mermaid";
+	const langParam = isKnown ? `<ac:parameter ac:name="language">${escapeHtml(language)}</ac:parameter>` : "";
 	return (
 		`<ac:structured-macro ac:name="code">` +
 		langParam +
