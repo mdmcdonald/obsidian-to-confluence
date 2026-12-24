@@ -404,6 +404,7 @@ test("a link whose address does not work in Confluence becomes text, and is repo
 test("a link to a heading uses the heading's text, however the link writes it", () => {
 	assert.equal(pageOf("[[Page#Intro]]"), `<p>${link("Page", "Page > Intro", "Intro")}</p>`);
 	assert.equal(pageOf("[[Page#Chapter#Intro|i]]"), `<p>${link("Page", "i", "Intro")}</p>`);
+	assert.equal(pageOf("[i](Page.md#Chapter#Intro)"), `<p>${link("Page", "i", "Intro")}</p>`);
 	assert.equal(pageOf("[r](Page.md#degraded-mode-rules)"), `<p>${link("Page", "r", "Degraded-moderules")}</p>`);
 	assert.equal(pageOf("[u](Page.md#Use%20of%20code)"), `<p>${link("Page", "u", "Useofcode")}</p>`);
 	assert.equal(pageOf("`x` [[Page#Use of `code`|u]]"), `<p><code>x</code> ${link("Page", "u", "Useofcode")}</p>`);
@@ -413,6 +414,9 @@ test("a link to a heading uses the heading's text, however the link writes it", 
 		pageOf("[[Other#C++|c]] [c](Other.md#c)"),
 		`<p>${link("Other", "c", "C++")} ${link("Other", "c", "C")}</p>`,
 	);
+	for (const target of ["[[Other#C#|c]]", "[c](Other.md#C#)", "[c](Other.md#C%23)"]) {
+		assert.equal(pageOf(target), `<p>${link("Other", "c", "C#")}</p>`);
+	}
 	assert.equal(
 		pageOf("[[#Local Heading]] [l](#local-heading)"),
 		`<p>${localLink("LocalHeading", "Local Heading")} ${localLink("LocalHeading", "l")}</p>`,
@@ -426,6 +430,10 @@ test("a link that cannot be kept is reported, and its text is published", () => 
 		["[[Page#Gone]]", `<p>${link("Page", "Page > Gone")}</p>`, "heading-not-found: Gone"],
 		["[f](#nope)", "<p>f</p>", "heading-not-found: nope"],
 		["[[Page#^b1]]", `<p>${link("Page")}</p>`, "block-ref-dropped: Page#^b1"],
+		["[x](Page.md#^b1)", `<p>${link("Page", "x")}</p>`, "block-ref-dropped: Page.md#^b1"],
+		["[x](Page.md#%5Eb1)", `<p>${link("Page", "x")}</p>`, "block-ref-dropped: Page.md#%5Eb1"],
+		["[x](#^b1)", "<p>x</p>", "block-ref-dropped: #^b1"],
+		["[x](Ghost.md#^b1)", "<p>x</p>", "target-not-in-vault: Ghost.md#^b1"],
 	];
 	for (const [markdown, page, problem] of cases) {
 		assert.deepEqual(render(markdown), { page, problems: [problem], lost: [] });
@@ -505,6 +513,18 @@ test("an image has the width that its author gave it", () => {
 		pageOf("![[img.png|300]] ![[img.png|alt|200x100]] ![alt|50](img.png)"),
 		`<p>${wide(300)} ${wide(200)} ${wide(50)}</p>`,
 	);
+});
+
+test("an image, a page or a heading can be embedded in either form, with something after a #", () => {
+	assert.equal(pageOf("![a](img.png#center) ![[img.png#center]]"), `<p>${image("img.png")} ${image("img.png")}</p>`);
+	assert.equal(render("![a|300](img.png#center)").page, render("![[img.png#center|300]]").page);
+	for (const [embed, target] of [
+		["![x](Page.md#Intro)", "Page.md#Intro"],
+		["![x](#Local%20Heading)", "#Local%20Heading"],
+	]) {
+		assert.deepEqual(render(embed).problems, [`embed-not-supported: ${target}`]);
+		assert.equal(render(embed).page, pageOf(embed.slice(1)));
+	}
 });
 
 test("an image in a link is published without the link", () => {

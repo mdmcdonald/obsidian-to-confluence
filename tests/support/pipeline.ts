@@ -12,7 +12,7 @@ const SERVER = "https://confluence.example.test";
 /** Notes that links can lead to, by path without ".md", with their headings. */
 const PAGES: Record<string, string[]> = {
 	Page: ["Intro", "Degraded-mode rules", "Use of `code`"],
-	Other: ["My Heading", "C", "C++"],
+	Other: ["My Heading", "C", "C++", "C#"],
 	"my file (v2)": [],
 };
 const IMAGES = ["img.png", "my image (1).png"];
