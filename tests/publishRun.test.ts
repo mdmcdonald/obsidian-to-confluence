@@ -342,15 +342,18 @@ test("a pinned landing page stays where it is when its note cannot be converted"
 	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "z", "Sub", "a"]);
 });
 
-test("a refused move of a landing note that has not changed is tried again", async () => {
-	const h = await startPlugin({ "Docs/Sub/index.md": "S", "Docs/Sub/a.md": "A", "Docs/z.md": "Z" });
+test("a refused move of a landing note that has not changed is reported once, and tried again", async () => {
+	const h = await startPlugin(
+		{ "Docs/Sub/index.md": "S", "Docs/Sub/a.md": "A", "Docs/Sub/b.md": "B", "Docs/z.md": "Z" },
+		{ batchSize: 1 },
+	);
 	await h.publish();
 	h.dc.page("Sub").parent = h.dc.page("z").id;
-	h.edit("Docs/Sub/a.md", "A again");
+	for (const path of ["Docs/Sub/a.md", "Docs/Sub/b.md"]) h.edit(path, "Again");
 	h.dc.intercept = ({ path }) => (path.includes("/move/") ? failure(403, "No") : undefined);
 	assert.deepEqual(problemsOf(await h.publish()), ["page-not-moved: Docs/Sub/index.md"]);
 	h.dc.intercept = undefined;
 	await h.publish();
 	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"]);
-	assert.equal((await h.publish()).skipped, 3);
+	assert.equal((await h.publish()).skipped, 4);
 });
