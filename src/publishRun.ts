@@ -5,12 +5,13 @@
  * after every batch, so a run that is interrupted does not start again from the
  * first note.
  */
-import { MermaidRendererPlugin, SettingsLoader } from "@markdown-confluence/lib";
+import { MermaidRendererPlugin } from "@markdown-confluence/lib";
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import { publishProblem } from "./connection";
 import type { DataCenterClient } from "./DataCenterClient";
 import { folderPagePath, isFolderPagePath, readablePath } from "./folderTree";
 import { makeDiagnostic } from "./diagnostics";
+import { LibrarySettingsLoader } from "./librarySettings";
 import type { MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
 import { handleOrphanPages } from "./orphanPages";
 import { codeBlocks, NoteNotConverted, type AdfNode } from "./parsedPage";
@@ -58,21 +59,6 @@ interface Failure {
 
 function pageUrl(baseUrl: string, pageId: string): string {
 	return `${baseUrl}/pages/viewpage.action?pageId=${encodeURIComponent(pageId)}`;
-}
-
-/** Hands the run's settings to the library, whose own loader checks for Cloud credentials. */
-class LibrarySettings extends SettingsLoader {
-	constructor(private readonly settings: ObsidianPluginSettings) {
-		super();
-	}
-
-	override loadPartial(): ObsidianPluginSettings {
-		return this.settings;
-	}
-
-	override load(): ObsidianPluginSettings {
-		return this.settings;
-	}
 }
 
 export class PublishRun {
@@ -197,7 +183,7 @@ export class PublishRun {
 
 	private publisherFor(owners: Map<string, string>, parentPage: ParentPage, accountId: string): StructuredPublisher {
 		const { adaptor, client, diagrams, settings, store } = this.parts;
-		const loader = new LibrarySettings(settings);
+		const loader = new LibrarySettingsLoader(settings);
 		const plugins = [new MermaidRendererPlugin(diagrams)];
 		return new StructuredPublisher(adaptor, loader, client, plugins, {
 			parentPage,

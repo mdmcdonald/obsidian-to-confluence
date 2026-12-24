@@ -4,6 +4,9 @@
 
 ### Fewer settings, any properties
 
+* Sign in with a Personal Access Token only. If you used a username and password, make a token in
+  your Confluence profile and enter it in the settings. The plugin removes the stored password
+  the next time it saves its settings.
 * Show an `adf` code block, which put Confluence Cloud's page format into a page, as code.
 * Leave Atlassian's client for feature flags out of the plugin. It was never set up and never
   connected to anything, but the file held the addresses of Atlassian's services.
