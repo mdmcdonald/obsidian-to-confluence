@@ -2,6 +2,7 @@
  * What happens in Confluence to pages whose source note is gone. Which pages
  * those are is decided by `detectOrphans` in publishState.ts.
  */
+import { isPageNotFound } from "./httpError";
 import { exceedsRemovalCap } from "./publishState";
 import type { OrphanSummary } from "./publishResults";
 
@@ -18,22 +19,6 @@ export interface OrphanPageClient {
  * publish" can orphan thousands, and none of those lookups would help.
  */
 const LOOKUP_LIMIT = 100;
-
-/**
- * Confluence's own answer that a page does not exist, or is hidden from this
- * account. A 404 from anything else (a proxy, a wrong context path) says nothing
- * about the page, so it must not count.
- */
-export function isPageNotFound(error: unknown): boolean {
-	const response = (error as { response?: { status?: unknown; data?: unknown } } | undefined)?.response;
-	if (response?.status !== 404) return false;
-	try {
-		const data = typeof response.data === "string" ? JSON.parse(response.data) : response.data;
-		return data?.statusCode === 404;
-	} catch {
-		return false;
-	}
-}
 
 async function findMissing(ids: string[], client: OrphanPageClient): Promise<string[]> {
 	const missing: string[] = [];

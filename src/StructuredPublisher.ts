@@ -22,20 +22,19 @@ import {
 	type UploadAdfFileResult,
 } from "@markdown-confluence/lib";
 import { ensureAllFilesExistInConfluence } from "@markdown-confluence/lib/dist/TreeConfluence.js";
+import type { Models, Parameters as Requests } from "confluence.js";
 import SparkMD5 from "spark-md5";
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import type { AttachmentRequest } from "./attachments";
 import { isFolderPagePath, readablePath, type FolderTreeNode } from "./folderTree";
 import { makeDiagnostic } from "./linkDiagnostics";
 import type { DataCenterClient } from "./DataCenterClient";
-import { isPageNotFound } from "./orphanPages";
+import { isPageNotFound } from "./httpError";
 import { checkPages, type RefusedNote, type RemotePage } from "./pagePreflight";
 import { labelsToPreserve } from "./publishState";
 import { planReparents } from "./reparent";
-import { hasContent, type ParentPage } from "./rootLanding";
+import type { ParentPage } from "./rootLanding";
 import { errorText } from "./text";
-
-type Any = any;
 
 /** What the library returns for each page it was asked to write. */
 export interface PageResult {
@@ -68,11 +67,11 @@ interface PageWriter {
 /** What the library asks for when it looks a page up. */
 const PAGE_FIELDS = ["version", "body.atlas_doc_format", "ancestors", "space"];
 
-function remotePage(content: Any): RemotePage {
+function remotePage(content: Models.Content): RemotePage {
 	return {
 		id: String(content.id),
 		title: String(content.title),
-		ancestorIds: (content.ancestors ?? []).map((ancestor: Any) => String(ancestor.id)),
+		ancestorIds: (content.ancestors ?? []).map((ancestor) => String(ancestor.id)),
 	};
 }
 
@@ -89,29 +88,36 @@ export class StructuredPublisher {
 	private readonly written = new Set<string>();
 	/** The library's publisher, which writes one page at a time. */
 	private readonly writer: PageWriter;
+	/** The notes, as the library wants them. It asks for the whole publish set only in the method that this class replaces. */
+	private readonly loadable: LoaderAdaptor;
 
 	constructor(
-		private readonly notes: ObsidianAdaptor & LoaderAdaptor,
+		private readonly notes: ObsidianAdaptor,
 		private readonly loader: SettingsLoader,
 		private readonly client: DataCenterClient,
 		plugins: ConstructorParameters<typeof Publisher>[3],
 		private readonly target: PublishTarget,
 	) {
-		this.writer = new Publisher(notes, loader, client, plugins) as unknown as PageWriter;
+		this.loadable = notes as unknown as LoaderAdaptor;
+		this.writer = new Publisher(this.loadable, loader, client, plugins) as unknown as PageWriter;
 		this.writer.myAccountId = target.accountId;
 	}
 
-	/** Publish the notes in the adaptor's `batchFilter`. */
-	async publish(): Promise<PageResult[]> {
+	/**
+	 * Publish one batch.
+	 *
+	 * @param notConverted see ObsidianAdaptor.buildPageTree.
+	 */
+	async publish(paths: readonly string[], notConverted: ReadonlySet<string>): Promise<PageResult[]> {
 		const { parentPage, owners } = this.target;
 		const settings = this.loader.load();
-		const files = await this.notes.getMarkdownFilesToUpload();
-		const inBatch = new Set(files.map((file) => file.absoluteFilePath));
+		const batch = await this.notes.loadPublished(paths);
+		const inBatch = new Set(batch.map((note) => note.absoluteFilePath));
 
-		const { tree, refused, fetched } = await this.checkPages(await this.notes.buildLocalAdfTree(files));
+		const { tree, refused, fetched } = await this.checkPages(await this.notes.buildPageTree(batch, notConverted));
 		const pages = await ensureAllFilesExistInConfluence(
 			this.clientWith(fetched),
-			this.notes,
+			this.loadable,
 			tree,
 			parentPage.spaceKey,
 			parentPage.id,
@@ -144,14 +150,14 @@ export class StructuredPublisher {
 		tree: FolderTreeNode,
 	): Promise<{ tree: FolderTreeNode; refused: RefusedNote[]; fetched: Map<string, unknown> }> {
 		const fetched = new Map<string, unknown>();
-		const keep = (content: Any): RemotePage => {
+		const keep = (content: Models.Content): RemotePage => {
 			fetched.set(String(content.id), content);
 			return remotePage(content);
 		};
 		const result = await checkPages(this.withKnownFolderPages(tree), {
 			parentPageId: this.target.parentPage.id,
 			ownerOf: (pageId) => this.target.owners.get(pageId),
-			titleOf: (path) => this.notes.titleOf(path),
+			titleOf: (path) => this.notes.index.titleOf(path),
 			pageById: async (id) => {
 				try {
 					return keep(await this.client.content.getContentById({ id, expand: PAGE_FIELDS }));
@@ -190,8 +196,8 @@ export class StructuredPublisher {
 			content: {
 				getContentById: async (parameters: { id: string }) =>
 					fetched.get(String(parameters.id)) ?? content.getContentById(parameters),
-				getContent: (parameters: Any) => content.getContent(parameters),
-				createContent: (parameters: Any) => content.createContent(parameters),
+				getContent: (parameters: Requests.GetContent) => content.getContent(parameters),
+				createContent: (parameters: Requests.CreateContent) => content.createContent(parameters),
 			},
 		} as unknown as DataCenterClient;
 	}
@@ -202,7 +208,7 @@ export class StructuredPublisher {
 	 * `dontChangeParentPageId` keeps it from sending a parent for this page.
 	 */
 	private rootPage(tree: FolderTreeNode): ConfluenceNode | undefined {
-		if (!this.notes.rootLanding || tree.file.absoluteFilePath !== this.notes.rootLanding) return undefined;
+		if (tree.file.absoluteFilePath !== this.notes.index.rootLanding) return undefined;
 		const { parentPage, accountId } = this.target;
 		return {
 			file: {
@@ -214,9 +220,9 @@ export class StructuredPublisher {
 				dontChangeParentPageId: true,
 			},
 			version: parentPage.version,
-			// The library refuses a page that someone else edited last. An empty one,
-			// such as a parent page just made for this purpose, has nothing to lose.
-			lastUpdatedBy: hasContent(parentPage.body) ? (parentPage.lastEditor ?? "") : accountId,
+			// The library refuses a page that someone else edited last. rootLandingRefusal
+			// has decided that already, and lets an empty page through.
+			lastUpdatedBy: accountId,
 			existingPageData: {
 				adfContent: {} as ConfluenceNode["existingPageData"]["adfContent"],
 				pageTitle: parentPage.title,
@@ -257,7 +263,7 @@ export class StructuredPublisher {
 		let attached = new Map<string, string | undefined>();
 		try {
 			const { results } = await this.client.contentAttachments.getAttachments({ id: pageId });
-			attached = new Map(results.map(({ title, metadata }: Any) => [title, metadata?.comment]));
+			attached = new Map(results.map(({ title, metadata }) => [title, metadata?.comment]));
 		} catch (error) {
 			console.warn(`[Confluence] Could not list the attachments of page ${pageId}, so all are sent again:`, error);
 		}

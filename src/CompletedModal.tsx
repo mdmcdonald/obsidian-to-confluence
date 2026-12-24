@@ -159,7 +159,7 @@ const Diagnostics: React.FC<{ diagnostics: LinkDiagnostic[] }> = ({ diagnostics 
 	);
 };
 
-const Renames: React.FC<{ renames: TitleRename[] }> = ({ renames }) => (
+const Renames: React.FC<{ renames: readonly TitleRename[] }> = ({ renames }) => (
 	<Box colour={BLUE} title={`${renames.length} page(s) renamed, because titles must be unique`}>
 		<p style={SMALL}>Several notes have the same title. Each got a short code that is made from its path.</p>
 		<Expandable label="Renamed pages">

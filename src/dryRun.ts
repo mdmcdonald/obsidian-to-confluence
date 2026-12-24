@@ -39,7 +39,7 @@ export interface DryRunInput {
 	overruledExclusions: string[];
 	/** The note whose text would replace that of the parent page. */
 	rootLanding?: string;
-	renames: TitleRename[];
+	renames: readonly TitleRename[];
 	landingConflicts: LandingConflict[];
 	folderTitles: Pick<FolderTitle, "relPath" | "title" | "origin">[];
 	diagnostics: LinkDiagnostic[];
@@ -86,7 +86,8 @@ export async function checkNotes(adaptor: ObsidianAdaptor, settings: ObsidianPlu
 		}
 	}
 	const { excluded, optedOut, overruled } = adaptor.getExclusions();
-	const folderTitles = adaptor.getFolderTitles();
+	const { index } = adaptor;
+	const folderTitles = index.folderTitles();
 	const labels = byCount(adaptor.getAllDerivedLabels());
 	return {
 		folderToPublish: settings.folderToPublish,
@@ -99,9 +100,9 @@ export async function checkNotes(adaptor: ObsidianAdaptor, settings: ObsidianPlu
 		},
 		overruledExclusions: overruled,
 		// Whether it may be written there takes the network to find out.
-		rootLanding: settings.publishRootLanding ? adaptor.rootLandingCandidate : undefined,
-		renames: adaptor.getTitleRenames(),
-		landingConflicts: adaptor.getLandingConflicts(),
+		rootLanding: settings.publishRootLanding ? index.structure?.rootLandingFile : undefined,
+		renames: index.renames,
+		landingConflicts: index.landingConflicts(),
 		folderTitles,
 		diagnostics: adaptor.getDiagnostics(),
 		labels: {

@@ -12,15 +12,13 @@ import {
 	computeFolderTitles,
 	deriveStructure,
 	isLandingFileName,
-	isPathInFolder,
-	relativeTo,
-	splitPath,
 	titlesExcludingLandings,
 	type DerivedStructure,
 	type FolderTitleOrigin,
 	type LandingConflict,
 } from "./folderTree";
 import { makeDiagnostic, type LinkDiagnostic } from "./linkDiagnostics";
+import { baseName, isPathInFolder, relativeTo, splitPath } from "./paths";
 import type { ObsidianPluginSettings } from "./settings";
 import { stripQuotes } from "./text";
 import { resolveTitle, withTitleSuffix, type ResolvedTitle } from "./titleResolution";
@@ -177,7 +175,7 @@ export class PublishIndex {
 			this.folders.set(relPath, { relPath, title, origin: origins.get(relPath) ?? "segment" });
 			// The landing note IS the folder page, so links to it use the folder's title.
 			const landing = structure.indexFileByFolder.get(relPath);
-			if (landing) this.setTitle(landing, title, preferred(relPath)?.title ?? splitPath(relPath).pop() ?? title);
+			if (landing) this.setTitle(landing, title, preferred(relPath)?.title ?? baseName(relPath));
 		}
 
 		for (const { folderRelPath, candidates } of this.landingConflicts()) {
@@ -203,7 +201,7 @@ export class PublishIndex {
 		// A landing note is called index, README or like its folder, so a title that
 		// only comes from its file name says nothing about the folder.
 		if (landing && landing.source !== "filename") return { title: landing.title, origin: "landing" };
-		for (const key of [folderPath, splitPath(folderPath).pop() ?? ""]) {
+		for (const key of [folderPath, baseName(folderPath)]) {
 			const name = folderDisplayNames[key];
 			if (typeof name === "string" && name.trim()) return { title: name.trim(), origin: "display-map" };
 		}
@@ -286,18 +284,30 @@ export class PublishIndex {
 	}
 
 	/**
+	 * The folders around a note, outermost first and relative to the common root.
+	 */
+	private foldersAround(path: string): string[] {
+		if (!this.structure) return [];
+		const segments = splitPath(relativeTo(this.structure.commonPath, path)).slice(0, -1);
+		return segments.map((_, depth) => segments.slice(0, depth + 1).join("/"));
+	}
+
+	/** The landing notes of the folders around a note, without the note itself. */
+	landingNotesAbove(path: string): string[] {
+		const landings = this.foldersAround(path).map((folder) => this.structure?.indexFileByFolder.get(folder));
+		return landings.filter((landing) => landing !== undefined && landing !== path) as string[];
+	}
+
+	/**
 	 * What identifies each page above this one, outermost first. When this changes
 	 * the page has to be published again, because its parent is a different page.
 	 * A folder page with a landing note keeps its page when its title changes, so
 	 * the note identifies it; one without is found by title.
 	 */
 	parentChainOf(path: string): string[] {
-		if (!this.structure) return [];
-		const segments = splitPath(relativeTo(this.structure.commonPath, path)).slice(0, -1);
 		const chain: string[] = [];
-		for (let depth = 1; depth <= segments.length; depth++) {
-			const folder = segments.slice(0, depth).join("/");
-			const landing = this.structure.indexFileByFolder.get(folder);
+		for (const folder of this.foldersAround(path)) {
+			const landing = this.structure?.indexFileByFolder.get(folder);
 			if (landing !== path) chain.push(landing ?? `folder:${this.folders.get(folder)?.title ?? folder}`);
 		}
 		return chain;

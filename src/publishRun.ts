@@ -5,7 +5,7 @@
  * after every batch, so a run that is interrupted does not start again from the
  * first note.
  */
-import { MermaidRendererPlugin, SettingsLoader, type LoaderAdaptor } from "@markdown-confluence/lib";
+import { MermaidRendererPlugin, SettingsLoader } from "@markdown-confluence/lib";
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import { publishProblem } from "./connection";
 import type { DataCenterClient } from "./DataCenterClient";
@@ -31,7 +31,7 @@ export interface PublishStore {
 export interface PublishRunParts {
 	/** As returned by `runSettings`. */
 	settings: ObsidianPluginSettings;
-	adaptor: ObsidianAdaptor & LoaderAdaptor;
+	adaptor: ObsidianAdaptor;
 	client: DataCenterClient;
 	diagrams: Pick<MermaidElectronPNGRenderer, "captureMermaidCharts" | "failures">;
 	store: PublishStore;
@@ -78,6 +78,8 @@ export class PublishRun {
 	/** Note path → why it was not published. A later success removes it. */
 	private readonly failures = new Map<string, Failure>();
 	private readonly hashes = new Map<string, string>();
+	/** Notes whose text the library cannot convert. */
+	private readonly notConverted = new Set<string>();
 	/** The notes this run has to publish. */
 	private due: ReadonlySet<string> = new Set();
 	/** Title → id of every page this run wrote, folder pages included. */
@@ -109,7 +111,7 @@ export class PublishRun {
 				`${setting}: ${reason}. Nothing was published, because notes that should be left out would have been published too.`,
 			);
 		}
-		this.results.renamedFiles = adaptor.getTitleRenames();
+		this.results.renamedFiles = adaptor.index.renames;
 
 		const canSkip = !onlyPath && settings.skipUnchanged && !force;
 		const due = await this.notesToPublish(onlyPath ? [onlyPath] : allPaths, canSkip);
@@ -241,12 +243,11 @@ export class PublishRun {
 	}
 
 	private async publishBatch(batch: string[], publisher: StructuredPublisher): Promise<void> {
-		const { adaptor, store } = this.parts;
-		const paths = batch.filter((path) => !adaptor.notConverted.has(path));
-		adaptor.batchFilter = new Set(paths);
+		const { notConverted } = this;
+		const paths = batch.filter((path) => !notConverted.has(path));
 		const reported = new Set<string>();
 		try {
-			for (const result of paths.length > 0 ? await publisher.publish() : []) {
+			for (const result of paths.length > 0 ? await publisher.publish(paths, notConverted) : []) {
 				reported.add(result.node.file.absoluteFilePath);
 				this.record(result, publisher);
 			}
@@ -254,19 +255,17 @@ export class PublishRun {
 				if (!reported.has(path)) this.fail(path, { reason: this.whyMissing(path) });
 			}
 		} catch (error) {
-			if (error instanceof NoteNotConverted && this.due.has(error.path) && !adaptor.notConverted.has(error.path)) {
+			if (error instanceof NoteNotConverted && this.due.has(error.path) && !notConverted.has(error.path)) {
 				// Nothing of the batch has been sent yet, so start it again without this note.
-				adaptor.notConverted.add(error.path);
+				notConverted.add(error.path);
 				this.fail(error.path, { reason: `Could not be converted. ${error.reason}` });
 				return this.publishBatch(paths, publisher);
 			}
 			console.error("[Confluence] A batch failed:", error);
 			for (const path of paths) this.fail(path, { reason: errorText(error) });
-		} finally {
-			adaptor.batchFilter = undefined;
 		}
 		try {
-			await store.save();
+			await this.parts.store.save();
 		} catch (error) {
 			console.warn("[Confluence] Could not save the publish records after a batch:", error);
 		}
@@ -358,7 +357,7 @@ export class PublishRun {
 			parentPageId: settings.confluenceParentId,
 			server: settings.confluenceBaseUrl,
 			folderPageId: (path) => {
-				const title = adaptor.titleOfFolderWithoutLanding(path);
+				const title = adaptor.index.titleOfFolderWithoutLanding(path);
 				return title === undefined ? undefined : (this.pageIdByTitle.get(title) ?? null);
 			},
 		});

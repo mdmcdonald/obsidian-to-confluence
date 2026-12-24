@@ -1,7 +1,6 @@
 import { Vault, MetadataCache, App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
 import {
 	BinaryFile,
-	FilesToUpload,
 	LoaderAdaptor,
 	MarkdownFile,
 	ConfluencePageConfig,
@@ -13,22 +12,14 @@ import { lookup } from "mime-types";
 import SparkMD5 from "spark-md5";
 import { convertAdfToStorageFormat } from "../AdfToStorageFormat";
 import type { AttachmentRequest } from "../attachments";
-import {
-	buildFlatTree,
-	buildTree,
-	commonFolderOf,
-	isPathInFolder,
-	relativeTo,
-	splitPath,
-	type FolderTreeNode,
-	type LandingConflict,
-} from "../folderTree";
+import { buildFlatTree, buildTree, type FolderTreeNode } from "../folderTree";
 import { makeDiagnostic, type LinkDiagnostic } from "../linkDiagnostics";
 import { LinkResolver, type VaultLinks } from "../linkResolver";
 import { isImage, type ReportLink } from "../linkSyntax";
 import { Relationships } from "../metadataPanel";
 import { preprocessMarkdown } from "../obsidianPreprocess";
 import { completePage, NoteNotConverted } from "../parsedPage";
+import { commonFolderOf, isPathInFolder } from "../paths";
 import {
 	compileExcludes,
 	excludeFileFormat,
@@ -40,7 +31,7 @@ import {
 	type PublishStatus,
 } from "../publishFilter";
 import { publishHash } from "../publishHash";
-import { PublishIndex, type FolderTitle, type NoteSource, type TitleRename } from "../publishIndex";
+import { PublishIndex, type NoteSource } from "../publishIndex";
 import { encodeBlock, METADATA_LANGUAGE } from "../sentinels";
 import { DEFAULT_SETTINGS, type ObsidianPluginSettings } from "../settings";
 import { derivePageLabels, parseLabelAllowlist } from "../taxonomyLabels";
@@ -75,9 +66,10 @@ function countBy(values: Iterable<string>): Map<string, number> {
 	return counts;
 }
 
-export default class ObsidianAdaptor implements LoaderAdaptor {
-	/** If set, getMarkdownFilesToUpload restricts to paths in this set. */
-	batchFilter: Set<string> | undefined;
+/** The part of the library's interface that its page writer uses. */
+type NoteLoader = Omit<LoaderAdaptor, "getMarkdownFilesToUpload">;
+
+export default class ObsidianAdaptor implements NoteLoader {
 	/** Which exclusion setting could not be used in full, if there is one, and why. */
 	exclusionProblem: { setting: string; reason: string } | undefined;
 	/** Compiled exclusion predicate, rebuilt by loadExclusionRules(). */
@@ -89,15 +81,10 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	 * ignored until this publish has found or made the page on this one.
 	 */
 	readonly foreignPageIds: Set<string> = new Set();
-	/**
-	 * Notes that `convert` failed on in this publish. One that is the page of a
-	 * folder still gives the notes below it their place.
-	 */
-	readonly notConverted: Set<string> = new Set();
 	/** Vocabulary allowlist for labels; empty means "no vocabulary configured". */
 	private labelAllowlist: Set<string> = new Set();
-	/** Titles, folders and link targets of the whole publish set (see computePublishContext). */
-	private index = new PublishIndex([], DEFAULT_SETTINGS);
+	/** Titles, folders and link targets of the whole publish set, once computePublishContext has run. */
+	index = new PublishIndex([], DEFAULT_SETTINGS);
 	private relationships = new Relationships(this.index);
 	/** Problems with the run as a whole, or that the publisher found. */
 	private runDiagnostics: LinkDiagnostic[] = [];
@@ -176,16 +163,6 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		if (this.foreignPageIds.has(path)) return undefined;
 		const id = this.frontmatterOf(path)?.["connie-page-id"];
 		return id == null || id === "" ? undefined : String(id);
-	}
-
-	/** The title a note is published under, or undefined when it is not published. */
-	titleOf(path: string): string | undefined {
-		return this.index.titleOf(path);
-	}
-
-	/** See PublishIndex.titleOfFolderWithoutLanding. */
-	titleOfFolderWithoutLanding(path: string): string | undefined {
-		return this.index.titleOfFolderWithoutLanding(path);
 	}
 
 	/**
@@ -287,7 +264,7 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		}
 		this.index = new PublishIndex(notes, this.settings, parentPageTitle);
 		this.runDiagnostics.push(...this.index.diagnostics);
-		if (this.settings.publishRootLanding && paths.length > 0 && !this.rootLandingCandidate) {
+		if (this.settings.publishRootLanding && paths.length > 0 && !this.index.structure?.rootLandingFile) {
 			this.recordDiagnostic(makeDiagnostic("root-landing-refused", "(publish root)", this.whyNoRootLanding(paths)));
 		}
 		this.relationships = new Relationships(this.index);
@@ -301,33 +278,11 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		return new LinkResolver(path, this.index, this.vaultLinks, this.settings);
 	}
 
-	/** The note written into the configured parent page in this run, if any. */
-	get rootLanding(): string | undefined {
-		return this.index.rootLanding;
-	}
-
-	/** The note that is the landing page of the whole publish folder, if there is one. */
-	get rootLandingCandidate(): string | undefined {
-		return this.index.structure?.rootLandingFile;
-	}
-
 	private whyNoRootLanding(paths: string[]): string {
 		const root = commonFolderOf(paths);
 		const reason = `there is no README or index note in ${root ? `"${root}"` : "the vault's top folder"}`;
 		if (root === this.settings.folderToPublish) return reason;
 		return `${reason}, which is the folder that all published notes share`;
-	}
-
-	getTitleRenames(): TitleRename[] {
-		return [...this.index.renames];
-	}
-
-	getLandingConflicts(): LandingConflict[] {
-		return this.index.landingConflicts();
-	}
-
-	getFolderTitles(): FolderTitle[] {
-		return this.index.folderTitles();
 	}
 
 	/** What the exclusion rules held back or were overruled on, for the dry run. */
@@ -374,48 +329,40 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	}
 
 	/**
-	 * Build the page tree for a batch of files (see folderTree.ts). Used by
-	 * StructuredPublisher in place of the library's createFolderStructure, whose
-	 * hierarchy depends on the batch.
+	 * Build the page tree for a batch of notes (see folderTree.ts).
+	 *
+	 * @param notConverted notes whose text cannot be converted. One that is the page
+	 *   of a folder still gives the notes below it their place.
 	 */
-	async buildLocalAdfTree(markdownFiles: MarkdownFile[]): Promise<FolderTreeNode> {
+	async buildPageTree(notes: MarkdownFile[], notConverted: ReadonlySet<string>): Promise<FolderTreeNode> {
 		const { structure, rootLanding } = this.index;
 		const conversion = {
 			folderFileAdf: folderFile,
-			convertFile: (file: MarkdownFile) =>
-				this.convert(this.notConverted.has(file.absoluteFilePath) ? withoutContent(file) : file),
+			convertFile: (note: MarkdownFile) =>
+				this.convert(notConverted.has(note.absoluteFilePath) ? withoutContent(note) : note),
 		};
-		if (!structure) return buildFlatTree(markdownFiles, conversion);
+		if (!structure) return buildFlatTree(notes, conversion);
 
 		// The page of a folder is that of its landing note. Load the landing notes
 		// this batch leaves out as well, or their folders would look as if they had
 		// none. The publisher decides whether their content is written.
-		const have = new Set(markdownFiles.map((f) => f.absoluteFilePath));
-		const touched = new Set<string>();
-		for (const f of markdownFiles) {
-			const segs = splitPath(relativeTo(structure.commonPath, f.absoluteFilePath)).slice(0, -1);
-			for (let i = 1; i <= segs.length; i++) touched.add(segs.slice(0, i).join("/"));
-		}
-		const extra: MarkdownFile[] = [];
-		for (const folderRel of touched) {
-			const landing = structure.indexFileByFolder.get(folderRel);
-			if (landing && !have.has(landing)) {
-				try {
-					extra.push(await this.loadMarkdownFile(landing));
-				} catch (e) {
-					console.warn(`[Confluence] Could not load folder landing file ${landing}:`, e);
-				}
+		const inBatch = new Set(notes.map((note) => note.absoluteFilePath));
+		const landings = new Set([...inBatch].flatMap((path) => this.index.landingNotesAbove(path)));
+		const around: MarkdownFile[] = [];
+		for (const path of landings) {
+			if (inBatch.has(path)) continue;
+			try {
+				around.push(await this.loadMarkdownFile(path));
+			} catch (error) {
+				console.warn(`[Confluence] Could not load the landing note ${path}:`, error);
 			}
 		}
-		const allFiles = extra.length ? [...markdownFiles, ...extra] : markdownFiles;
-
-		return buildTree(allFiles, {
-			commonPath: structure.commonPath,
-			folderTitle: this.index.folderTitleMap(),
-			indexFileByFolder: structure.indexFileByFolder,
+		return buildTree([...notes, ...around], {
 			...conversion,
+			structure,
+			rootLanding,
+			folderTitle: this.index.folderTitleMap(),
 			childrenMacro: this.settings.childrenMacro,
-			...(rootLanding ? { rootLandingFile: rootLanding, rootPageTitle: this.index.titleOf(rootLanding) } : {}),
 		});
 	}
 
@@ -474,12 +421,13 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 		return (await Promise.all(hashes)).sort();
 	}
 
-	async getMarkdownFilesToUpload(): Promise<FilesToUpload> {
-		const filesToUpload: MarkdownFile[] = [];
-		for (const path of this.batchFilter ?? this.getAllPublishableFilePaths()) {
-			if (this.publishStatus(path) === "published") filesToUpload.push(await this.loadMarkdownFile(path));
+	/** Load the notes that are still to be published. The author may have changed some meanwhile. */
+	async loadPublished(paths: readonly string[]): Promise<MarkdownFile[]> {
+		const notes: MarkdownFile[] = [];
+		for (const path of paths) {
+			if (this.publishStatus(path) === "published") notes.push(await this.loadMarkdownFile(path));
 		}
-		return filesToUpload;
+		return notes;
 	}
 
 	async loadMarkdownFile(path: string): Promise<MarkdownFile> {

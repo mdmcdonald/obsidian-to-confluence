@@ -19,15 +19,6 @@ export function shortHash(value: string): string {
 	return (h >>> 0).toString(16).padStart(8, "0").slice(0, 6);
 }
 
-/** A path someone typed, as Obsidian writes paths: "/Docs\\Radar/" becomes "Docs/Radar". */
-export function vaultPath(typed: string): string {
-	return typed
-		.trim()
-		.split(/[\\/]+/)
-		.filter(Boolean)
-		.join("/");
-}
-
 /**
  * A frontmatter value as a list of non-empty strings: one value counts as a list
  * of one. Leaves out empty list items, which are null, and nested structures.
