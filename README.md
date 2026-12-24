@@ -4,26 +4,27 @@ Publish an Obsidian Markdown collection as navigable Confluence Data Center page
 current compatibility baseline is **Confluence Data Center 9.2 LTS**; Atlassian Cloud is
 not a supported target.
 
-The plugin preserves a note hierarchy, resolves internal links, uploads images and
-Mermaid diagrams, and renders richer Confluence content such as panels, status macros,
-task lists, code blocks, Page Properties, and labels.
+The plugin keeps the folder hierarchy of the notes, turns links between notes into links
+between pages, uploads images and Mermaid diagrams, and publishes frontmatter as Page
+Properties and labels.
 
 > [!WARNING]
-> This repository still depends on the abandoned, Cloud-first
-> `@markdown-confluence/lib`. The Data Center adapter corrects several incompatibilities,
-> but ownership validation, attachment reconciliation, retries, and the hierarchy move
-> workaround still need hardening before unattended destructive synchronization. See the
-> [codebase audit](docs/codebase-audit.md).
+> The plugin still depends on the abandoned, Cloud-first `@markdown-confluence/lib`, and its
+> tests run against a simulation of Confluence, not a real server. It trusts a `connie-page-id`
+> that you type into a note: the page with that number is overwritten if your account was
+> the last to edit it. Try it on a page tree you can afford to lose. The
+> [codebase audit](docs/codebase-audit.md) lists the remaining risks.
 
 ## Confluence support policy
 
 - Target: Confluence Data Center 9.2.x, using Atlassian's versioned 9.2 documentation.
 - Content representation: Confluence storage format for page creation and update.
 - Authentication: Data Center Personal Access Token (preferred) or Basic authentication.
-- Deletion: report only, do nothing, or the documented content `DELETE` operation, which
-  moves a current page to the space trash.
+- Deletion: do nothing (the default), report only, or the documented content `DELETE`
+  operation, which moves a current page to the space trash.
 - Page archive is not offered because it is not a documented 9.2 content operation.
-- Appfire `math`/`mathinline` macros are optional and require the relevant marketplace app.
+- Maths uses the Appfire `mathblock` and `mathinline` macros, which need the LaTeX Math app
+  from the Atlassian Marketplace. Without the app, set **LaTeX rendering** to **As code**.
 
 Official references: [9.2 release notes](https://confluence.atlassian.com/doc/confluence-9-2-release-notes-1456345480.html),
 [9.2 REST content resource](https://developer.atlassian.com/server/confluence/rest/v9214/api-group-content-resource/),
@@ -32,92 +33,118 @@ and [REST examples](https://developer.atlassian.com/server/confluence/confluence
 
 ## Installation
 
-### BRAT
+This fork has no releases, so install it from the repository. Do not use BRAT or the releases
+of `aaronsb/obsidian-to-confluence`: they install the original plugin, which behaves
+differently.
 
-1. Install [BRAT](https://github.com/TfTHacker/obsidian42-brat) from Obsidian Community
-   Plugins.
-2. Choose **Add Beta Plugin** in BRAT settings.
-3. Enter `https://github.com/aaronsb/obsidian-to-confluence`.
-4. Enable **Confluence Integration**.
+1. Copy `main.js` and `manifest.json` from this repository into
+   `.obsidian/plugins/confluence-integration/` in the vault. Both are kept up to date on
+   `main`, so there is nothing to build.
+2. In Obsidian, open **Settings → Community plugins** and enable **Confluence Integration**.
 
-### Manual
+To update, copy the two files again and restart Obsidian. Read [CHANGELOG.md](CHANGELOG.md)
+first: an update can make the next publish send every page again.
 
-1. Download `main.js` and `manifest.json` from the
-   [latest release](https://github.com/aaronsb/obsidian-to-confluence/releases/latest).
-2. Copy them into `.obsidian/plugins/confluence-integration/` in the vault.
-3. Enable **Confluence Integration** in Community Plugins.
-
-## Configuration
+## Set up the connection
 
 Open **Settings → Community plugins → Confluence Integration**.
 
-1. **Confluence base URL** — the full Data Center application URL, including a context
-   path if the instance uses one. Examples:
-   `https://confluence.example.com` or `https://intranet.example.com/confluence`.
-   Do not append `/rest/api`.
-2. **Authentication method** — use a Personal Access Token when available, or a Data
-   Center username and password. Use **Test connection** before publishing.
-3. **Confluence parent page ID** — the numeric page ID below which content is managed.
-4. **Folder to publish** — an Obsidian folder such as `Work/Documentation`. Leave it
-   empty to use the vault root.
+1. **Confluence base URL**: the full address, with the context path if there is one, such as
+   `https://intranet.example.com/confluence`. Do not add `/rest/api`.
+2. **Use a Personal Access Token**: turn this on and enter a token, or leave it off and enter
+   a username and password.
+3. Select **Test**. It shows the account that the plugin signs in with.
+4. **Confluence parent page ID**: the number of the page that all notes go below.
+5. **Folder to publish**: a folder in the vault, such as `Work/Documentation`. Leave it empty
+   to publish the whole vault.
 
-Credentials are currently persisted in Obsidian plugin data, which may live in a synced
-vault. Restrict the service account to the intended space, use HTTPS, and protect the
-vault configuration accordingly.
+Obsidian stores the token or password as plain text in the plugin's data, inside the vault. If
+the vault is synchronised, so are they. Use an account that can edit only the space it needs,
+and an HTTPS address.
 
-Useful settings include:
+## Publish
 
-- preserve the folder structure with README/index notes as folder landing pages;
-- use the first H1 as the page title and deduplicate colliding titles;
-- emit a Page Properties panel from selected frontmatter;
-- map taxonomy fields to Confluence labels;
-- skip unchanged notes, tune batch size, and add a delay between batches;
-- report or trash pages whose source note disappeared, with a removal safety cap.
+| Command | What it does |
+|---|---|
+| Check Confluence links and titles (dry run) | Checks every note and writes a report into the vault. Sends nothing. |
+| Publish All to Confluence | Publishes every note that has changed. The cloud icon in the ribbon does the same. |
+| Publish Current File to Confluence | Publishes the open note. So does a click on the plugin's text in the status bar. |
+| Force republish all to Confluence (ignore unchanged) | Publishes every note, changed or not. |
+| Enable or Disable publishing to Confluence | Includes the open note, or leaves it out. |
+| Update Confluence Page Settings | Edits the Confluence properties of the open note. |
 
-## Publishing
+A window with the results opens at the end. It lists the notes that failed, with the reason,
+and links, images and diagrams that could not be published as they are.
 
-- **Publish all to Confluence** publishes the configured scope.
-- **Publish current file to Confluence** publishes the active note.
-- **Force republish all to Confluence** ignores the local content-hash cache.
-- The ribbon cloud icon publishes all.
+### First publish of a large folder
 
-Control individual notes with YAML frontmatter:
+1. Make an empty parent page, and use an account with no more rights than it needs.
+2. Run **Check Confluence links and titles**. Correct what the report lists, and run it again.
+3. Set **Folder to publish** to one subfolder, publish it, and look at links, attachments,
+   labels, callouts and the hierarchy in Confluence.
+4. Set the whole folder and publish. If some notes fail, publish again: only those are sent.
+5. Keep **When a note is deleted** on **Do nothing** or **List the page in the results** until
+   the page tree is right. Back up Confluence before you choose the trash.
 
-```yaml
----
-connie-publish: true       # include a note outside the configured folder
-connie-title: Guide        # optional explicit Confluence title
-tags:
-  - operations
----
-```
+There is no way to undo a publish. Confluence keeps the earlier versions of each page.
 
-Set `connie-publish: false` to exclude a note. Existing `connie-page-id` values are used
-to update pages, but the current implementation does not yet prove that a supplied ID is
-owned by this plugin and inside the configured tree. Review frontmatter IDs before a
-bulk run.
+## Choose what is published
 
-## Rendering features
+A note is published when it is in **Folder to publish** and nothing below leaves it out:
 
-- headings, paragraphs, emphasis, strike-through, code, block quotes, lists, ordered-list
-  starts, task lists, tables, horizontal rules, links, and images;
-- Obsidian wikilinks and relative Markdown links, including heading anchors;
-- Obsidian comments and highlights;
-- Obsidian callouts mapped to stock Confluence info, note, warning, and tip panels;
-- Mermaid diagrams rendered to PNG attachments;
-- optional LaTeX rendering through Appfire macros;
-- Page Properties metadata and taxonomy-derived labels;
-- nested folder pages with deterministic title disambiguation.
+- **Exclusion patterns** and **Exclusion list file** leave notes out by path. The patterns work
+  like those of `.gitignore`: `_drafts/` matches at any depth, `/archive/**` only at the top of
+  the publish folder, and `!/archive/keep/**` brings notes back.
+- `connie-publish: false` in a note leaves it out.
+- `connie-publish: true` publishes a note, even one outside the folder or matched by a pattern.
 
-## Safe bulk-publish workflow
+These properties control a single note:
 
-1. Use a dedicated, least-privilege Confluence account and a non-production parent page.
-2. Test the connection and publish a representative subset.
-3. Inspect links, attachments, labels, callouts, hierarchy, and non-ASCII content.
-4. Leave deleted-note handling on **Report only** until the generated tree is accepted.
-5. Back up Confluence and the vault before enabling trash reconciliation.
-6. Review console errors after every large run; the client does not yet implement bounded
-   retries or transaction-style rollback.
+| Property | Effect |
+|---|---|
+| `connie-publish` | `true` or `false`, as above. |
+| `connie-title` | The title of the page. It overrides **Page title source**. |
+| `connie-page-id` | The number of the page. The plugin writes it after the first publish, so that a note which is moved or renamed keeps its page. Remove it from a copy of a note. |
+| `connie-dont-change-parent-page` | `true` leaves the page where someone moved it in Confluence. |
+| `connie-content-type` | `page` (the default) or `blogpost`. |
+| `connie-blog-post-date` | The date of a blog post, such as `2026-03-31`. |
+| `tags` | The labels of the page. |
+
+The plugin does not take over a page that belongs to another note, a page outside the parent
+page that has the same title, or a page that someone else was the last to edit. It reports the
+note instead.
+
+## Shape the page tree
+
+- Every folder becomes a page, and its `index` or `README` note is the text of that page. Turn
+  **Preserve folder structure** off to put every note directly below the parent page.
+- Titles come from the file name, the first heading or the `title` property (**Page title
+  source**). Folder pages can take the title of their index note (**Folder page title
+  source**) or a name you give (**Folder display names**).
+- Titles are unique in a Confluence space. Notes that share one get a short code, and folders
+  that share one get the name of their parent folder in front.
+- **Publish the root landing note into the parent page** writes the index note of the whole
+  folder into the parent page itself.
+- **Taxonomy terms as labels** makes labels of `subject`, `type` and other properties. A
+  vocabulary file can limit them. Labels that people add in Confluence are kept.
+- **Links to other files** decides what happens to a link to a script, a PDF or a data file.
+
+## What is published, and how
+
+| In Obsidian | In Confluence |
+|---|---|
+| Headings, lists, tables, quotes, code, rules, bold, italic, strike-through | The same. A numbered list always starts at 1. |
+| `[[Note]]`, `[[Note#Heading]]`, `[text](note.md)` | A link to the page or its heading. A link to a note that is not published becomes plain text, and is reported. |
+| `![[image.png\|300]]` | An attached image, 300 pixels wide. |
+| `![[Note]]` | A link to the page. The text is not embedded. |
+| Callouts | An info, note, tip or warning macro. A callout that folds becomes an Expand macro. |
+| Mermaid diagrams | An attached PNG image. A diagram that cannot be drawn is shown as code, and is reported. |
+| `$x^2$` and `$$x^2$$` | A LaTeX macro, or code. |
+| `==highlight==`, and simple tags such as `<br>`, `<sub>` and `<b>` | The same. Other HTML is shown as text. |
+| Task lists | A list with 🔲 and ✅. The boxes cannot be ticked. |
+| `%% comments %%` and `<!-- comments -->` | Not published. |
+| Footnotes | Not supported. The marks appear as text. |
+| Frontmatter | A Page Properties table, if **Metadata panel** is on. |
 
 ## Development
 
@@ -126,10 +153,12 @@ npm ci --ignore-scripts
 npm test
 npm run lint
 npm run prettier-check
+npm run typecheck
 npm run build
 ```
 
-`main.js` is the generated Obsidian plugin bundle and is intentionally committed.
+`main.js` is the generated plugin bundle. It is committed on purpose, because it is what people
+install. [AGENTS.md](AGENTS.md) describes the structure and the conventions.
 
 The Data Center-native Python successor, its specification, tests and GUI integration
 contract now live as the standalone

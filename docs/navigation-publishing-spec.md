@@ -1,6 +1,6 @@
 # Navigation publishing features — implementation specification
 
-**Status:** Ready for implementation, 2026-09-01
+**Status:** Implemented on 2026-09-02 (commit `9a0715f`), revised in December 2026. Kept as the record of what the features are for. Where it differs from the code, the code is right: see section 6.
 **Target:** `obsidian-to-confluence` v5.8.x (Obsidian plugin, Confluence Data Center 9.2, wrapping the pinned `@markdown-confluence/lib@5.5.2`)
 **Driving use case:** publishing the `Knowledge/` folder of the Engineering-knowledge-vault (about 2,700 pages after exclusions, 222 folders) as a page tree that a reader can navigate by clicking alone. The companion content specifications live in `engineering-tools/docs/specifications/knowledge-navigation-content.md` and `knowledge-navigation-tooling.md`.
 
@@ -312,9 +312,28 @@ Add `is-part-of`, `has-part`, `conforms-to`, `replaces`, `broader`, `related` af
 | `retryMax` / `retryBaseMs` | 3 / 1000 |
 | `childrenMacro` | off |
 
-## 5. Acceptance
+## 5. Acceptance (as set in September 2026)
 
 1. All existing tests pass; new tests listed per feature exist and pass; lint, prettier, typecheck and build are clean; `main.js` rebuilt.
 2. A dry run over `Knowledge/` with the baseline settings reports: zero title renames, zero landing conflicts, zero `ambiguous-stem-unresolved`, and every folder title sourced from a landing or the display map. Remaining `target-*` diagnostics must correspond to items the content specification leaves out of the publish set.
 3. Publishing the folder `Knowledge/domain/radar` alone produces a page titled "Radar" (not "radar") whose children are "Radar Architecture", "Radar knowledge articles", the reading journey, the glossary and the equation register; every L3 page shows a breadcrumb line and its parent's page shows a "Decomposed into" list (both come from the content generators, not the plugin).
 4. A second publish with no content change reports every page skipped and issues no label removals.
+
+## 6. Where the code departs from this document
+
+The file and function names above are those of September 2026. `AGENTS.md` describes the present structure. The behaviour differs as follows:
+
+- **Ground rule 3.** `firstHeadingPageTitle` is no longer a setting of its own. An existing choice is carried over to `titleSource: "first-heading"`.
+- **Ground rule 4.** The schema version is in `src/publishHash.ts` and is now `dc-storage-v4`.
+- **F1.** Notes that share a title each get a suffix, also when the title comes from `connie-title`. A changed title is not written into the first heading.
+- **F2.** A folder title that clashes is preceded by the title its parent folder would like, not by the parent's final one, so that one clash does not spread to every folder below.
+- **F3.** `drafts/` matches at any depth, and `/drafts` only at the top of the publish folder. If the list file is missing or cannot be read, nothing is published.
+- **F4a.** See the amendment in the text. A link with a path is never looked up by its name alone.
+- **F4c.** Attachments do not go through the library's image pipeline, because it measures every file as an image and fails on a script. `StructuredPublisher` uploads them. `[[file.pdf]]` is treated like a Markdown link.
+- **F5.** There is no `onWarning` and no `diagnosticSummary`: the window with the results counts the diagnostics itself. There are more kinds than the list above; `src/linkDiagnostics.ts` has all of them.
+- **F6.** The report also lists notes that a pattern matches but `connie-publish: true` keeps, and notes that cannot be converted.
+- **F7.** See the amendment in the text. It needs "Preserve folder structure".
+- **F8.** `labelsToPreserve` in `src/publishState.ts` takes the place of `planLabelChanges`. The labels to keep are read before the library's publish and passed to it, so that it never removes them.
+- **F9.** See the text for the wait. An attachment is only sent again after a 429.
+- **F10.** Maths is handled in `src/maths.ts`. `LatexPreprocessor.ts` is gone.
+- **"Preserve folder structure" off.** Every note is published directly below the parent page. In September the library still made folder pages from each batch.

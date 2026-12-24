@@ -9,6 +9,26 @@
 **Scope:** architecture, REST/API compatibility, storage rendering, bulk-publish safety,
 tests, dependencies, documentation, and redundant code.
 
+> **Status on 24 December 2026.** This is the record of an audit in July 2026. Its findings are
+> kept as they were written. The code has moved since: `MyBaseClient.ts` is now
+> `DataCenterClient.ts`, `dataCenterRequest.ts` and `dataCenterResponse.ts`, and
+> `DataCenterSettingsLoader.ts` is now `connection.ts`. `main.ts` handed the publish itself to
+> `publishRun.ts`.
+>
+> | Finding | Now |
+> | --- | --- |
+> | P0 Ownership | Partly done. A note cannot take over another note's page, a page outside the parent page with the same title, or a page of another server. Clean-up never trashes the parent page or a folder page in use. Still open: pages carry no mark that the plugin made them, so a page id that someone types into a note is trusted. |
+> | P1 Undocumented move route | **Keep it.** The owner's server ignores `ancestors` when a page is created and when it is updated, and the move route is the only thing that nests pages there (confirmed on that server on 3 June 2026, commits `7df0c40` and `9e33df7`). Step 5 of the recommended order no longer applies. |
+> | P1 Attachments | Done. An existing attachment is looked up by name, and its content hash is kept in the attachment's comment. |
+> | P1 Folder pages | Partly done. The root is that of the whole publish set, and every folder page is written once. Still open: a folder page without a README or index note is not tracked, so it stays when its folder is renamed or emptied. |
+> | P1 Network | Done, except for stopping a request that is under way: timeouts, limited retries, `Retry-After`, and a saved record after every batch. There is no rollback. |
+> | P1 ADF layer | Open. Its replacement is `md2conf`. |
+> | P1 Credentials | Open. |
+> | P2 Labels | Done. Only labels that the plugin added are removed. |
+> | P2 Mermaid | Mostly done. A diagram that cannot be drawn is shown as code and reported. Still open: the size of a diagram has no upper limit. |
+> | P2 User interface | Done. |
+> | Missing tests | `tests/support/pluginHarness.ts` runs the whole plugin against a simulated Data Center. Nothing has been tested on a real 9.2 server. |
+
 ## Executive assessment
 
 The plugin has useful migration features and a strong set of pure conversion tests, but

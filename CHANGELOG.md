@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### New since 5.8.0
+
+* Folder pages: publish the folder hierarchy as nested pages, with the README or index note as
+  the text of its folder's page. Optionally write the top one into the parent page, take
+  folder titles from these notes or from a list, and add a list of child pages.
+* Titles from the file name, the first heading or the `title` property, a short code for notes
+  that share a title, and the option to leave out a first heading that repeats the title.
+* Exclusion patterns, typed into the settings or kept in a file in the vault.
+* Links: `[[wikilinks]]`, links to headings and to folders, and links to other files, which can
+  be attached to the page or lead to another address.
+* "Check Confluence links and titles", which reports problems without publishing.
+* Skip unchanged notes, publish in batches, and send a request again after a rate limit or a
+  gateway error.
+* List, or move to the trash, the pages of deleted notes, up to a limit.
+* A metadata panel with the note's properties and relationships.
+* Labels from `subject`, `type` and other properties, with a vocabulary and prefixes. Labels
+  that people add in Confluence are kept.
+* Highlights, callouts as Confluence macros, LaTeX as Appfire macros or as code, and simple
+  inline HTML. Obsidian comments are left out.
+* A status bar item, and a button that tests the connection.
+
 ### Pages of deleted notes
 
 * In "trash" mode, no longer trash:
