@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
 	detectOrphans,
 	exceedsRemovalCap,
+	labelsToOwn,
 	labelsToPreserve,
 	migrateRecords,
 	notesWithForeignIds,
@@ -168,12 +169,19 @@ test("the plugin's labels belong to the page, whatever path the note had", () =>
 		"elsewhere.md": { ...rec("3"), labels: ["theirs"], server: "https://test.example" },
 	};
 	assert.deepEqual(
-		[...ownedLabels(records, SERVER)].map(([id, labels]) => [id, [...labels]]),
+		[...ownedLabels(records, SERVER)].map(([id, labels]) => [id, labels && [...labels]]),
 		[
 			["1", ["draft", "final"]],
-			["2", []],
+			["2", undefined],
 		],
 	);
+});
+
+test("a label that was there before belongs to a person, unless the records do not say", () => {
+	const remote = ["radar", "hub"];
+	assert.deepEqual(labelsToOwn(new Set(["radar"]), ["radar", "hub", "new"], remote), ["radar", "new"]);
+	assert.deepEqual(labelsToOwn(new Set(), ["hub"], remote), []);
+	assert.deepEqual(labelsToOwn(undefined, ["radar", "hub"], remote), ["radar", "hub"]);
 });
 
 // ---------------------------------------------------------------------------

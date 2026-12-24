@@ -83,6 +83,31 @@ test("a publish of one note from an empty folder says what is wrong", async () =
 	assert.match(failedFiles[0].reason, /connie-publish: false/);
 });
 
+test("exclusion patterns leave out notes, and not a file that a published note links to", async () => {
+	const h = await startPlugin(
+		{
+			"Docs/a.md": "Run [the script](scripts/run.py). See [[notes]] and [[mine]].",
+			"Docs/scripts/run.py": "print()",
+			"Docs/scripts/notes.md": "How the scripts work",
+			"Docs/mine.md": { frontmatter: { "connie-publish": false } },
+		},
+		{ excludeGlobs: ["scripts/"], attachLinkedFiles: true },
+	);
+	const { diagnostics } = await h.publish();
+	assert.deepEqual(
+		h.dc.page("a").attachments.map(({ title }) => title),
+		["run.py"],
+	);
+	assert.deepEqual(
+		diagnostics?.map(({ kind, subject }) => [kind, subject]),
+		[
+			["target-excluded", "notes"],
+			["target-excluded", "mine"],
+		],
+	);
+	assert.deepEqual(h.dc.titles(), ["Home", "a"]);
+});
+
 test("an image in a callout is uploaded and shown there, whatever its name", async () => {
 	const h = await startPlugin({
 		"Docs/a.md": "> [!note] Plan\n> before ![[my plan (1).svg|300]] after\n\n![](img/my%20plan%20(1).svg)",
@@ -115,16 +140,17 @@ test("what a page loses is reported by a dry run and by a publish", async () => 
 
 test("a dry run names the note that would replace the parent page, and the notes that cannot be converted", async () => {
 	const h = await startPlugin(
-		{ "Docs/README.md": "Start", "Docs/a.md": { frontmatter: { "connie-content-type": "wiki" } } },
-		{ publishRootLanding: true },
+		{ "Docs/README.md": "Start", "Docs/a.md": "A" },
+		{ publishRootLanding: true, titleSource: "filename" },
 	);
+	h.unreadable.add("Docs/a.md");
 	const { report, diagnostics } = await h.dryRun();
 	assert.match(report, /`Docs\/README\.md` replaces the text of the parent page/);
 	assert.deepEqual(
 		diagnostics.map(({ kind, sourcePath }) => [kind, sourcePath]),
 		[["not-converted", "Docs/a.md"]],
 	);
-	assert.match(diagnostics[0].subject, /^Its connie-content-type is "wiki", and the plugin only publishes pages\./);
+	assert.match(diagnostics[0].subject, /^EACCES/);
 });
 
 test("the two property lists are enough for a vault with names of its own", async () => {

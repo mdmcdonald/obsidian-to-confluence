@@ -84,6 +84,8 @@ interface Heading {
 	line: number;
 	/** What a reader sees of it. */
 	text: string;
+	/** Whether it leads somewhere or shows an image, which `text` does not say. */
+	hasLink: boolean;
 	/** What is in comments on its line. One can go on in the next line. */
 	comments: string;
 }
@@ -99,6 +101,7 @@ function readFirstHeading(body: string): Heading | undefined {
 	return {
 		line,
 		text: collapseWhitespace(stripLeadingSymbols(text)),
+		hasLink: /\[\[|\]\(/.test(heading.text),
 		comments: body.split("\n")[line].replace(/[^]/g, (char, at: number) => (visibleLine[at] === INVISIBLE ? char : "")),
 	};
 }
@@ -161,7 +164,7 @@ function sharedText(value: string): string {
 export function removeRepeatedHeading(body: string, title: string): string {
 	const heading = readFirstHeading(body);
 	const text = sharedText(heading?.text ?? "");
-	if (!heading || text === "") return body;
+	if (!heading || heading.hasLink || text === "") return body;
 	if (![title, title.replace(REMARK_RE, "")].some((candidate) => sharedText(candidate) === text)) return body;
 
 	const lines = body.split("\n");

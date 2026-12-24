@@ -213,7 +213,7 @@ export default class ConfluencePlugin extends Plugin {
 			const store = this.publishStore();
 			store.records = {};
 			await store.save();
-			return "The next publish sends every note again.";
+			return "The next publish sends every note again. Pages of notes that are gone already stay in Confluence, and so do old labels.";
 		});
 	}
 

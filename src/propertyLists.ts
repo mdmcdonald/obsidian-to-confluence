@@ -2,7 +2,7 @@
  * The two settings that name properties of a note, for the metadata panel and for the
  * labels: one property on each line, and after a colon what belongs to it.
  */
-import { withoutNamespace } from "./text";
+import { stringList, withoutNamespace } from "./text";
 
 export interface PropertyLine {
 	/** The property's name, as in the notes. */
@@ -46,6 +46,12 @@ export function parsePropertyLines(lines: readonly string[]): PropertyLine[] {
 		const [, reverse, property, text = ""] = /^\s*(<?)\s*([^]*?)\s*(?::(?:\s+([^]*))?)?$/.exec(line.trimEnd())!;
 		return property === "" ? [] : [{ property, text, isReverse: reverse !== "" }];
 	});
+}
+
+/** The values of a property that a note has itself: every object also has a "constructor". */
+export function valuesOf(frontmatter: Readonly<Record<string, unknown>> | undefined, property: string): string[] {
+	const isOwn = frontmatter !== undefined && Object.prototype.hasOwnProperty.call(frontmatter, property);
+	return isOwn ? stringList(frontmatter[property]) : [];
 }
 
 /** The name of a property as a reader would write it: "is-part-of" becomes "Is part of". */

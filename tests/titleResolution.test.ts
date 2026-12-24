@@ -176,6 +176,19 @@ test("a first heading that says more than the title, or something else, stays", 
 	assert.equal(removeRepeatedHeading("just text\n\nmore text", "T"), "just text\n\nmore text");
 });
 
+test("a first heading with a link or an image stays, because the title has neither", () => {
+	for (const heading of [
+		"[Radar](https://example.com/radar)",
+		"[[Radar basics|Radar]]",
+		"[Radar][site]",
+		"Radar ![](logo.png)",
+	]) {
+		const body = `# ${heading}\n\nbody`;
+		assert.equal(removeRepeatedHeading(body, "Radar"), body, heading);
+	}
+	assert.equal(removeRepeatedHeading("# Arrays [draft]\n\nbody", "Arrays [draft]"), "body");
+});
+
 test("one blank line goes with the heading, and the rest of the spacing stays", () => {
 	assert.equal(removeRepeatedHeading("# H\n\n\nbody", "H"), "\nbody");
 	assert.equal(removeRepeatedHeading("# H\nbody", "H"), "body");

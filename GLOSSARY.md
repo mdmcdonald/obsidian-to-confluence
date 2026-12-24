@@ -16,7 +16,7 @@ A note that its author chose not to publish, by an exclusion pattern or in its o
 _Avoid_: held-back note, filtered note
 
 **Held-back note**:
-A note that is not published now although nobody excluded it: it is outside the publish folder, or it cannot be read. It keeps the page that it has.
+A note that is not published now although nobody excluded it: it is outside the publish folder, it cannot be read, or its properties say that it is a blog post. It keeps the page that it has.
 _Avoid_: excluded note, skipped note
 
 **Unchanged note**:
@@ -82,7 +82,7 @@ The tags that may become labels.
 _Avoid_: allowlist, taxonomy
 
 **Owned label**:
-A label that the plugin put on a page. It may take these away again, and never one that a person added.
+A label that the plugin put on a page. It may take these away again, and never one that was on the page before.
 
 ## Publishing
 

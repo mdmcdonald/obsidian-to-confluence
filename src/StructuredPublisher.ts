@@ -25,12 +25,19 @@ import type { Models } from "confluence.js";
 import SparkMD5 from "spark-md5";
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import type { AttachmentRequest } from "./attachments";
-import { folderPagePath, isFolderPagePath, readablePath, type FolderTreeNode } from "./folderTree";
+import {
+	BLANK_PAGE_TEXT,
+	folderPagePath,
+	isFolderPagePath,
+	isFolderPageText,
+	readablePath,
+	type FolderTreeNode,
+} from "./folderTree";
 import { makeDiagnostic } from "./diagnostics";
 import type { DataCenterClient } from "./DataCenterClient";
 import { isPageNotFound } from "./httpError";
 import { checkPages, createMissingPages, type CheckedPages, type RemotePage } from "./pagePreflight";
-import { labelsToPreserve } from "./publishState";
+import { labelsToOwn, labelsToPreserve, type OwnedLabels } from "./publishState";
 import { planReparents } from "./reparent";
 import type { ParentPage } from "./rootLanding";
 import { errorText } from "./text";
@@ -40,6 +47,10 @@ export interface PageResult {
 	node: { file: { absoluteFilePath: string; pageId?: string } };
 	successfulUploadResult?: UploadAdfFileResult;
 	reason?: string;
+	/** Its page shows what someone else wrote, so there is nothing to try again. */
+	isLeftAlone?: boolean;
+	/** The labels of the page that are the plugin's, once it is written. */
+	ownLabels?: string[];
 	/** See RefusedNote. */
 	waitsFor?: string;
 }
@@ -52,7 +63,7 @@ export interface PublishTarget {
 	/** Page id → the note or folder it belongs to. Kept up to date as pages are created. */
 	owners: Map<string, string>;
 	/** Page id → the labels the plugin applied to it, for every page it has published before. */
-	ownedLabels: ReadonlyMap<string, ReadonlySet<string>>;
+	ownedLabels: ReadonlyMap<string, OwnedLabels>;
 	/** Whether this page of the note is up to date, or gets its turn later in this run. */
 	isTakenCareOf(path: string, pageId: string): boolean;
 }
@@ -67,11 +78,10 @@ interface PageWriter {
 const PAGE_FIELDS = ["version", "body.atlas_doc_format", "ancestors"];
 const LOOKUP_FIELDS = [...PAGE_FIELDS, "space"];
 
-/** The text of a page between its creation and its first publish, as the library writes it. */
 const BLANK_PAGE = {
 	type: "doc",
 	version: 1,
-	content: [{ type: "paragraph", content: [{ type: "text", text: "Page not published yet" }] }],
+	content: [{ type: "paragraph", content: [{ type: "text", text: BLANK_PAGE_TEXT }] }],
 };
 
 function remotePage(content: Models.Content): RemotePage {
@@ -159,13 +169,14 @@ export class StructuredPublisher {
 		});
 		const results = await Promise.all(due.map((page) => this.writePage(page)));
 		const failed = due.filter((_, index) => !results[index].successfulUploadResult);
+		const unfinished = due.filter((_, index) => results[index].reason && !results[index].isLeftAlone);
 
 		// Over every page, not only the ones just written, so that a folder's page is
 		// in its place when a single note is published. A page that someone else has edited
 		// since stays where it is.
 		const isOurs = ({ lastUpdatedBy }: ConfluenceNode) => lastUpdatedBy === this.target.accountId;
 		const misplaced = await this.moveMisplacedPages(pages.filter((page) => isOurs(page) && !failed.includes(page)));
-		this.retryFolderPages(pages, new Set([...failed.map(({ file }) => file.pageId), ...misplaced]), inBatch);
+		this.retryFolderPages(pages, new Set([...unfinished.map(({ file }) => file.pageId), ...misplaced]), inBatch);
 
 		const freed = lifted.filter((path) =>
 			results.some(({ node, successfulUploadResult }) => successfulUploadResult && node.file.absoluteFilePath === path),
@@ -309,26 +320,50 @@ export class StructuredPublisher {
 	}
 
 	private async writePage(page: ConfluenceNode): Promise<PageResult> {
-		const { file, lastUpdatedBy } = page;
-		if (lastUpdatedBy !== this.target.accountId) {
-			const reason =
-				`Its page (${file.pageId}) was last edited by "${lastUpdatedBy}", so it was left as it is. ` +
-				"To replace that text, first save the page in Confluence with the account that publishes.";
-			return { node: page, reason };
+		const { file } = page;
+		try {
+			const reason = await this.whyLeftAlone(page);
+			if (reason !== undefined) return { node: page, reason, isLeftAlone: true };
+		} catch (error) {
+			return { node: page, reason: `Could not read the text of its page. ${errorText(error)}` };
 		}
+		let ownLabels: string[];
 		// First, because a link to an attachment that is not there yet shows as broken.
 		await this.uploadAttachments(file.absoluteFilePath, file.pageId);
 		try {
 			const { results } = await this.client.contentLabels.getLabelsForContent({ id: file.pageId });
 			const remote = results.map((label) => label.label ?? label.name);
-			file.tags = [...file.tags, ...labelsToPreserve(this.target.ownedLabels.get(file.pageId), file.tags, remote)];
+			const owned = this.target.ownedLabels.get(file.pageId);
+			ownLabels = labelsToOwn(owned, this.notes.getLabelsFor(file.absoluteFilePath), remote);
+			file.tags = [...file.tags, ...labelsToPreserve(owned, file.tags, remote)];
 		} catch (error) {
 			const reason = `Could not read the labels of its page, and publishing would remove any that people added. ${errorText(error)}`;
 			return { node: page, reason };
 		}
 		const result = await this.writer.publishFile(page);
 		if (result.successfulUploadResult) this.written.add(file.pageId);
-		return result;
+		return { ...result, ownLabels };
+	}
+
+	/** Why the text of a page must stay, if someone else wrote it. */
+	private async whyLeftAlone({ file, lastUpdatedBy }: ConfluenceNode): Promise<string | undefined> {
+		const { absoluteFilePath: path, pageId } = file;
+		if (lastUpdatedBy !== this.target.accountId) {
+			return (
+				`Its page (${pageId}) was last edited by "${lastUpdatedBy}", so it was left as it is. ` +
+				"To replace that text, first save the page in Confluence with the account that publishes."
+			);
+		}
+		// The author of a note decides what is on its page. Nobody decided on that of a folder
+		// without one, and its title can be that of a page made by hand.
+		if (!isFolderPagePath(path) || this.made.has(pageId) || this.target.ownedLabels.has(pageId)) return undefined;
+		const { body } = await this.client.content.getContentById({ id: pageId, expand: ["body.storage"] });
+		if (isFolderPageText(body?.storage?.value ?? "")) return undefined;
+		return (
+			`Its page (${pageId}) has a text that the plugin did not write, so it was left as it is. ` +
+			"To replace it, put an index or README note with another text in the folder. " +
+			"To get a list of the pages below it, remove the text in Confluence."
+		);
 	}
 
 	/**
@@ -412,16 +447,15 @@ export class StructuredPublisher {
 	/**
 	 * Only notes have a record of whether their page is up to date. When a folder page
 	 * is not finished, publish one of the notes below it again next time, which brings
-	 * the folder page along. One that someone else edited stays as it is.
+	 * the folder page along.
 	 */
 	private retryFolderPages(
 		pages: readonly ConfluenceNode[],
 		unfinished: ReadonlySet<string>,
 		inBatch: ReadonlySet<string>,
 	): void {
-		for (const { file, lastUpdatedBy } of pages) {
+		for (const { file } of pages) {
 			if (!isFolderPagePath(file.absoluteFilePath) || !unfinished.has(file.pageId)) continue;
-			if (lastUpdatedBy !== this.target.accountId) continue;
 			const note = pages.find(
 				(page) => inBatch.has(page.file.absoluteFilePath) && page.ancestors.includes(file.pageId),
 			);

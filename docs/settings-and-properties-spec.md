@@ -137,7 +137,7 @@ external_interfaces
 
 The same rules hold for every property. The first that fits is used.
 
-1. **`[[Note]]`, `[[Note#Heading]]` or `[[Note|text]]`** is a link to that note's page, or to an attached file, as in the text of a note. If it cannot be followed, its text is shown and the link is reported. A label is made from its text.
+1. **`[[Note]]`, `[[Note#Heading]]` or `[[Note|text]]`** is a link to that note's page, or to an attached file, as in the text of a note. The `id` of a note can stand in for its name. If it cannot be followed, its text is shown and the link is reported. A label is made from its text.
 2. **An address that starts with `https://` or `http://`** is a link to it.
 3. **The file name or the `id` of another published note** is a link to that note's page. Nothing is reported if there is no such note, because most values are not meant as links. A value of digits only is never looked up, so `year: 2024` does not lead to a note called `2024`. If several notes have the name or the id, it is shown as text. A link by file name shows the value, and a link by `id` shows the title of the note.
 4. **Any other value** is text. Two kinds are made readable: an id with a namespace, such as `topic:machine-learning`, loses the part before the colon and its hyphens, and a term of lower-case words, such as `in-progress`, loses its hyphens. Everything else is shown as written, such as `REQ-012`, `2026-12-24` or `Read-Only Copy`.
@@ -150,7 +150,7 @@ The vocabulary file limits the labels that come from `tags`. Labels from other p
 
 ## 4. A first heading that repeats the title
 
-With the setting on, the first heading is removed when it says nothing that the title does not say. The comparison ignores case, emoji in front, colons and dashes between words, and a remark in brackets at the end of the title. Identifiers count as text.
+With the setting on, the first heading is removed when it says nothing that the title does not say. The comparison ignores case, emoji in front, colons and dashes between words, and a remark in brackets at the end of the title. Identifiers count as text. A heading with a link or an image in it always stays, because the title has neither.
 
 | Title | First heading | |
 |---|---|---|
@@ -164,8 +164,8 @@ This takes the place of a pattern that knew the identifiers of one corpus. The c
 
 | Feature | What a vault that used it sees |
 |---|---|
-| "Preserve folder structure" off | The next publish makes a page for every folder and moves the notes below them |
-| Blog posts (`connie-content-type: blogpost`) | The note is not published. The results say why, and what to do: to publish it as a page, remove `connie-content-type` and `connie-page-id`. The blog post in Confluence stays |
+| "Preserve folder structure" off | The next publish makes a page for every folder and moves the notes below them. A page with the title of such a folder that someone made by hand keeps its text |
+| Blog posts (`connie-content-type: blogpost`) | The note is not published. The results say why, and what to do: to publish it as a page, remove `connie-content-type` and `connie-page-id`. The blog post in Confluence stays, and links to the note become text |
 | `connie-blog-post-date` | No effect. A wrong date no longer stops the note |
 | The window "Update Confluence Page Settings" | Edit the properties in Obsidian |
 | `adf` code blocks, which put Confluence Cloud's page format into a note | Shown as code |
@@ -206,7 +206,8 @@ Every page is written once more, because what decides whether a note has changed
 - a heading repeats a title that has two remarks in brackets, and now goes;
 - a value was made readable that should not have been, such as a code with a hyphen in it;
 - a label from a property other than `tags` was left out because the vocabulary does not list it;
-- a file is linked whose extension was not in the list, and is now attached.
+- a file is linked whose extension was not in the list, and is now attached;
+- a value of a relationship property such as `parent` was a link without `[[ ]]`, although it names several notes or has a heading or another text behind it. The main corpus has none.
 
 `subject` can become a link by rule 3. It does where the notes on the subjects are published.
 

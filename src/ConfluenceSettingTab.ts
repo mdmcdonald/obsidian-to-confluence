@@ -149,7 +149,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.addToggle(
 			"attachLinkedFiles",
 			"Attach linked files",
-			"Attach a PDF, script or other file to the page of a note that links to it. When this is off, only the text of such a link is shown, because the link would lead nowhere in Confluence. Images are always uploaded.",
+			"Attach a PDF, script or other file to the page of a note that links to it. When this is off, only the text of such a link is shown, because the link would lead nowhere in Confluence. Images are always uploaded. Exclusion patterns only leave out notes, so a file that one matches is uploaded as well.",
 		);
 	}
 

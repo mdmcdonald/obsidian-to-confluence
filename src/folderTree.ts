@@ -18,10 +18,14 @@
 import type { MarkdownFile } from "@markdown-confluence/lib";
 import type { LocalAdfFile } from "@markdown-confluence/lib/dist/Publisher.js";
 import { baseName, commonPathOf, parentOf, relativeTo, splitPath } from "./paths";
+import { hasContent } from "./rootLanding";
 import { shortHash } from "./text";
 import { MAX_TITLE_LENGTH, titleKey, withTitleSuffix } from "./titleResolution";
 
 type PageText = LocalAdfFile["contents"];
+
+/** What a page says between its creation and its first publish, as the library writes it. */
+export const BLANK_PAGE_TEXT = "Page not published yet";
 
 /** A page to publish, with the pages below it. */
 export interface FolderTreeNode {
@@ -318,6 +322,15 @@ export function buildTree(notes: readonly MarkdownFile[], context: BuildTreeCont
 	}
 	for (const note of notes.filter(isLanding)) folder(folderOf(note.absoluteFilePath)).file = convertFile(note);
 	return root;
+}
+
+/** The macros that the plugin, now or in an earlier version, puts on the page of a folder without a landing note. */
+const PAGE_LIST =
+	/<ac:structured-macro\b[^>]*\bac:name="(?:pagetree|children)"[^>]*?(?:\/>|(?<!\/)>[^]*?<\/ac:structured-macro>)/g;
+
+/** Whether a page, in storage format, shows no more than the plugin puts on the page of a folder. */
+export function isFolderPageText(body: string): boolean {
+	return !hasContent(body.replace(PAGE_LIST, "").replace(BLANK_PAGE_TEXT, ""));
 }
 
 const FOLDER_PAGE_PREFIX = "__folder__/";

@@ -114,6 +114,31 @@ test("labels people added stay, and a label the plugin no longer derives goes, e
 	assert.ok(!h.dc.requests.some((r) => r.method === "DELETE" && r.query.get("name") === "by-hand"));
 });
 
+test("a label that a person added stays theirs when a property of the note gives it as well", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": { frontmatter: { tags: ["radar"], type: "hub" } }, "Docs/z.md": "Z" },
+		{ labelProperties: ["tags"] },
+	);
+	const labels = () => [...h.dc.page("a").labels].sort();
+	await h.publish();
+	h.dc.page("a").labels.add("hub");
+	await h.configure({ labelProperties: ["tags", "type"] });
+	await h.publish();
+	await h.publish(undefined, true);
+	await h.configure({ labelProperties: [] });
+	await h.publish();
+	assert.deepEqual(labels(), ["hub"]);
+
+	// Records from before September 2026 do not say which labels the plugin made.
+	await h.configure({ labelProperties: ["type"] });
+	const { publishedPages } = h.plugin.settings;
+	delete publishedPages["Docs/a.md"].labels;
+	await h.publish();
+	await h.configure({ labelProperties: [] });
+	await h.publish();
+	assert.deepEqual(labels(), []);
+});
+
 test("a page whose labels cannot be read is not written, and is tried again", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
 	await h.publish();
@@ -193,6 +218,47 @@ test("a folder's page that someone else edited stays where they put it, when onl
 	h.edit("Docs/Sub/a.md", "A again");
 	assert.deepEqual((await h.publish()).failedFiles, []);
 	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "People", "Sub", "a"]);
+});
+
+test("a page made by hand keeps its text and place when a folder has its title", async () => {
+	const h = await startPlugin({ "Docs/Radar/a.md": "A", "Docs/z.md": "Z" }, {});
+	const people = h.dc.addPage({ title: "People" });
+	const radar = h.dc.addPage({ title: "Radar", parent: people.id, body: "<p>Written by hand</p>" });
+
+	const { failedFiles } = await h.publish();
+
+	assert.equal(failedFiles.length, 1);
+	assert.equal(failedFiles[0].fileName, '(folder "Radar")');
+	assert.match(failedFiles[0].reason, /has a text that the plugin did not write, so it was left as it is/);
+	assert.deepEqual([radar.body, radar.version, radar.parent], ["<p>Written by hand</p>", 1, people.id]);
+	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "People", "Radar", "a"]);
+	assert.equal((await h.publish()).skipped, 2, "there is nothing to try again");
+
+	radar.body = "";
+	h.edit("Docs/Radar/a.md", "A again");
+	assert.deepEqual((await h.publish()).failedFiles, []);
+	assert.match(radar.body, /ac:name="pagetree"/);
+});
+
+test("a folder's page that the plugin wrote itself gets its page tree, in whatever form it was", async () => {
+	const macro = (rest: string) => `<p><ac:structured-macro ac:name="children" ac:schema-version="2"${rest}</p>`;
+	for (const body of [
+		"",
+		"<p />",
+		"<p>Page not published yet</p>",
+		macro(' ac:macro-id="1"><ac:parameter ac:name="depth">1</ac:parameter></ac:structured-macro>'),
+		macro(" />"),
+	]) {
+		const h = await startPlugin({ "Docs/Radar/a.md": "A", "Docs/z.md": "Z" });
+		const radar = h.dc.addPage({ title: "Radar", body });
+		assert.deepEqual((await h.publish()).failedFiles, [], body);
+		assert.match(radar.body, /ac:name="pagetree"/, body);
+	}
+	const h = await startPlugin({ "Docs/Radar/a.md": "A", "Docs/z.md": "Z" });
+	const mixed = `${macro(" />")}<p>By hand</p>${macro("></ac:structured-macro>")}`;
+	const radar = h.dc.addPage({ title: "Radar", body: mixed });
+	await h.publish();
+	assert.equal(radar.body, mixed, "a list of pages with a text next to it is someone's own");
 });
 
 test("a page that a new landing note could not take over is not trashed as that of the old one", async () => {
@@ -277,8 +343,12 @@ test("a blog post from an earlier version is left alone, also when its note beco
 	const isUntouched = () => assert.deepEqual([post.trashed, post.version, post.body], [false, 2, body]);
 
 	const refused = await h.publish();
-	assert.match(refused.failedFiles[0].reason, /connie-content-type is "blogpost", and the plugin only publishes pages/);
-	assert.equal(refused.orphansHandled, null);
+	assert.deepEqual(
+		refused.diagnostics?.map(({ kind, sourcePath, subject }) => [kind, sourcePath, subject]),
+		[["note-not-a-page", "Docs/news.md", "blogpost"]],
+	);
+	assert.deepEqual([refused.failedFiles, refused.orphansHandled], [[], null]);
+	assert.match((await h.publish("Docs/news.md")).failedFiles[0].reason, /and the plugin only publishes pages/);
 	isUntouched();
 
 	h.setFrontmatter("Docs/news.md", (fm) => delete fm["connie-content-type"]);
@@ -292,6 +362,41 @@ test("a blog post from an earlier version is left alone, also when its note beco
 	isUntouched();
 	const again = await h.publish();
 	assert.deepEqual([again.skipped, again.orphansHandled, h.dc.trashedTitles()], [2, null, []]);
+});
+
+test("a blog post as landing note does not hold up its folder, and links to it are reported", async () => {
+	const h = await startPlugin(
+		{
+			"Docs/G/README.md": { frontmatter: { "connie-content-type": "blogpost", "connie-page-id": "77" } },
+			"Docs/G/a.md": { frontmatter: { related: ["news"] }, body: "See [the news](../news.md) and [[news]]." },
+			"Docs/news.md": { frontmatter: { "connie-content-type": "blogpost" } },
+			"Docs/x/news.md": "Another note of that name",
+		},
+		{ onDeletedNote: "trash" },
+	);
+	const post = h.dc.addPage({ id: "77", type: "blogpost", title: "README", body: "January", parent: null });
+
+	const { failedFiles, diagnostics } = await h.publish();
+
+	assert.deepEqual(failedFiles, []);
+	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "G", "a"]);
+	assert.match(h.dc.page("G").body, /ac:name="pagetree"/);
+	assert.deepEqual([post.body, post.version, post.trashed, h.pageId("Docs/G/README.md")], ["January", 1, false, "77"]);
+	assert.ok(h.dc.titles().includes("news"), "the title is free for the note that is published");
+	assert.deepEqual(diagnostics?.map(({ kind, sourcePath }) => `${kind} ${sourcePath}`).sort(), [
+		"ambiguous-stem-resolved Docs/G/a.md",
+		"note-not-a-page Docs/G/README.md",
+		"note-not-a-page Docs/news.md",
+		"target-not-published Docs/G/a.md",
+	]);
+	assert.match((await h.dryRun()).report, /blogpost/);
+});
+
+test("the parent page has to be a page", async () => {
+	const h = await startPlugin({ "Docs/README.md": "Landing", "Docs/a.md": "A" }, { publishRootLanding: true });
+	const post = Object.assign(h.dc.page("Home"), { type: "blogpost", body: "January" });
+	await assert.rejects(h.publish(), /Could not read the parent page \(100\)\. It is a blogpost and not a page/);
+	assert.equal(post.body, "January");
 });
 
 test("a date for a blog post does not make one, and a wrong date does not stop the note", async () => {
