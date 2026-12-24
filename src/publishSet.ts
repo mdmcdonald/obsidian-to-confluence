@@ -188,7 +188,7 @@ export class PublishSet {
 		// this batch leaves out as well, or their folders would look as if they had
 		// none. The publisher decides whether their content is written.
 		for (const path of new Set([...files.keys()].flatMap((path) => this.index.landingNotesAbove(path)))) {
-			if (!inBatch.has(path) && this.vault.exists(path)) await load(path);
+			if (!inBatch.has(path)) await load(path);
 			if (notConverted.has(path)) files.set(path, this.convert(this.withoutContent(path)));
 		}
 		const tree = buildTree([...files.values()], { folderFileAdf: folderFile, index: this.index });

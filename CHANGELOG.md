@@ -213,6 +213,8 @@
 * Rename notes freely between two publishes: when a note takes over the title that another one
   has given up, the other is published first. The same applies to a README that gets another
   name while its folder keeps the title. Notes that swap titles are reported.
+* When a landing note is moved or deleted during a publish, the other notes of its folder are published
+  all the same. They failed, with a message about two pages with the same title.
 * When a landing note cannot be read or converted, its folder keeps its page, its title and its
   text, and the notes below it are published.
 * When the page of a folder is deleted in Confluence, or the folder gets another landing note, the
