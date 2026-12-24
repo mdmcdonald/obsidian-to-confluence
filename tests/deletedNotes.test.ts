@@ -115,6 +115,30 @@ test("a folder page survives losing its landing note", async () => {
 
 	assert.deepEqual(h.dc.trashedTitles(), []);
 	assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "b"]);
+	assert.doesNotMatch(h.dc.page("Sub").body, /Old landing text/);
+	assert.equal(h.plugin.settings.publishedPages["Docs/Sub/README.md"], undefined);
+});
+
+test("notes move with their folder page when it loses the landing note that titled it", async () => {
+	const h = await startPlugin(
+		{
+			"Docs/a.md": "A",
+			"Docs/Sub/README.md": { frontmatter: { title: "Radar Overview" } },
+			"Docs/Sub/m.md": "M",
+			"Docs/Sub/n.md": "N",
+		},
+		{ ...TRASH, folderTitleSource: "landing", titleSource: "frontmatter" },
+	);
+	await h.publish();
+	assert.deepEqual(h.dc.breadcrumb("m"), ["Home", "Radar Overview", "m"]);
+	h.remove("Docs/Sub/README.md");
+	h.edit("Docs/Sub/n.md", "N, edited");
+
+	await h.publish();
+	await h.publish();
+
+	for (const note of ["m", "n"]) assert.deepEqual(h.dc.breadcrumb(note), ["Home", "Sub", note]);
+	assert.deepEqual(h.dc.trashedTitles(), ["Radar Overview"]);
 });
 
 test("a folder page is trashed with its landing note when the whole folder is deleted", async () => {

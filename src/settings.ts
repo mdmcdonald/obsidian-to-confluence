@@ -1,0 +1,149 @@
+/** The plugin's settings: what they are, their defaults, and how old ones are carried over. */
+import { ConfluenceUploadSettings } from "@markdown-confluence/lib";
+import type { LatexRendering } from "./AdfToStorageFormat";
+import { DEFAULT_ASSET_EXTENSIONS, type AssetLinkMode } from "./attachments";
+import type { ChildrenMacroMode } from "./folderTree";
+import type { PNGQuality } from "./MermaidElectronPNGRenderer";
+import type { DeletedNoteAction } from "./publishResults";
+import { withoutFolderRecords, type PublishRecord } from "./publishState";
+import type { LabelSources } from "./taxonomyLabels";
+import type { ConsumeFirstHeading, TitleSource } from "./titleResolution";
+
+export interface ObsidianPluginSettings extends ConfluenceUploadSettings.ConfluenceSettings {
+	mermaidQuality: PNGQuality;
+	usePersonalAccessToken: boolean;
+	accessToken: string;
+	atlassianPassword: string;
+	batchSize: number;
+	batchDelayMs: number;
+	debugLogging: boolean;
+	/** Give notes that share a title a unique suffix. */
+	deduplicateTitles: boolean;
+	/** Skip publishing notes whose rendered content is unchanged since last publish. */
+	skipUnchanged: boolean;
+	/** Emit a Page Properties panel from each note's frontmatter. */
+	showMetadataPanel: boolean;
+	/** Project taxonomy frontmatter (subject, type) onto Confluence labels. */
+	mapTaxonomyToLabels: boolean;
+	/** Mirror the vault folder hierarchy as nested Confluence pages. */
+	preserveFolderStructure: boolean;
+	/** What to do with a Confluence page whose source note was deleted/unpublished. */
+	onDeletedNote: DeletedNoteAction;
+	/**
+	 * Safety cap: if a single full publish would remove more than this many
+	 * pages, skip removal and report instead (guards against a misconfigured
+	 * "Folder to publish" orphaning the whole space). 0 = no limit.
+	 */
+	maxDeletePerPublish: number;
+	/**
+	 * Per-path publish record (Confluence pageId + content hash) used by
+	 * skip-unchanged and deletion detection. Keyed by vault path.
+	 */
+	publishedPages: Record<string, PublishRecord>;
+	// -- Navigation publishing (see docs/navigation-publishing-spec.md) ------
+	/** Where a page's title comes from before `connie-title` overrides it. */
+	titleSource: TitleSource;
+	/** Whether the body's first heading is removed once it became the title. */
+	consumeFirstHeading: ConsumeFirstHeading;
+	/** Folder pages titled by their landing file, or by the folder name. */
+	folderTitleSource: "segment" | "landing";
+	/** Folder path (or basename) → the title its page should carry. */
+	folderDisplayNames: Record<string, string>;
+	/** Glob patterns excluded from the publish set, one per line in settings. */
+	excludeGlobs: string[];
+	/** Vault-relative YAML/text file holding more exclusion patterns. */
+	excludeListFile: string;
+	/** How a link to a non-markdown file is published. */
+	assetLinkMode: AssetLinkMode;
+	/** Base URL used by assetLinkMode "base-url". */
+	assetLinkBaseUrl: string;
+	/** File extensions treated as linkable assets. */
+	assetLinkExtensions: string[];
+	/** Which frontmatter fields feed the Confluence label set. */
+	labelSources: LabelSources;
+	/** Vault-relative YAML vocabulary; labels outside it are dropped. */
+	labelAllowlistFile: string;
+	/** Per-source label prefixes, e.g. { type: "type-" }. */
+	labelPrefixes: Record<string, string>;
+	/** Maximum labels applied per page (0 = uncapped). */
+	labelMaxPerPage: number;
+	/** Publish the root folder's landing file into the configured parent page. */
+	publishRootLanding: boolean;
+	/** Children Display macro policy for folder pages. */
+	childrenMacro: ChildrenMacroMode;
+	/** Vault path the "Check Confluence links and titles" report is written to. */
+	dryRunReportPath: string;
+	/** LaTeX rendering strategy (Appfire macros, or a readable code fallback). */
+	latexRendering: LatexRendering;
+	/** Maximum retries per API request on 429 / 5xx / network errors. */
+	retryMax: number;
+	/** Base retry backoff in milliseconds (doubled each attempt). */
+	retryBaseMs: number;
+	/** Per-request timeout in milliseconds (0 = no timeout). */
+	requestTimeoutMs: number;
+	/** Epoch ms of last publish completion. Status-bar uses for "X min ago". */
+	lastPublishedAt?: number;
+	lastPublishSucceeded?: number;
+	lastPublishFailed?: number;
+}
+
+/** Every default keeps what the plugin did before the setting existed. */
+export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
+	...ConfluenceUploadSettings.DEFAULT_SETTINGS,
+	mermaidQuality: "high",
+	usePersonalAccessToken: false,
+	accessToken: "",
+	atlassianPassword: "",
+	batchSize: 20,
+	batchDelayMs: 0,
+	debugLogging: false,
+	deduplicateTitles: true,
+	skipUnchanged: true,
+	showMetadataPanel: true,
+	mapTaxonomyToLabels: false,
+	preserveFolderStructure: true,
+	onDeletedNote: "off",
+	maxDeletePerPublish: 25,
+	publishedPages: {},
+	titleSource: "filename",
+	consumeFirstHeading: "never",
+	folderTitleSource: "segment",
+	folderDisplayNames: {},
+	excludeGlobs: [],
+	excludeListFile: "",
+	assetLinkMode: "text",
+	assetLinkBaseUrl: "",
+	assetLinkExtensions: [...DEFAULT_ASSET_EXTENSIONS],
+	labelSources: { tags: true, subject: true, type: true, domain: false, status: false, lifecycle_phase: false },
+	labelAllowlistFile: "",
+	labelPrefixes: {},
+	labelMaxPerPage: 0,
+	publishRootLanding: false,
+	childrenMacro: "off",
+	dryRunReportPath: "_confluence-check.md",
+	latexRendering: "appfire",
+	retryMax: 3,
+	retryBaseMs: 1000,
+	requestTimeoutMs: 60000,
+};
+
+/** Complete the settings Obsidian has stored, and carry over retired ones. */
+export function settingsFrom(stored: Readonly<Record<string, unknown>> | null | undefined): ObsidianPluginSettings {
+	// A null left by an earlier version means "not set", so it takes the default.
+	const saved = Object.fromEntries(Object.entries(stored ?? {}).filter(([, value]) => value != null));
+	const settings: ObsidianPluginSettings = { ...structuredClone(DEFAULT_SETTINGS), ...saved };
+	settings.labelSources = { ...DEFAULT_SETTINGS.labelSources, ...settings.labelSources };
+	settings.publishedPages = withoutFolderRecords(settings.publishedPages);
+
+	// The library's own switch for titles from headings, from before "Page title
+	// source" existed. It also removed the heading that became the title.
+	if (settings.firstHeadingPageTitle && settings.titleSource === "filename") {
+		settings.titleSource = "first-heading";
+		if (settings.consumeFirstHeading === "never") settings.consumeFirstHeading = "when-matching";
+	}
+	settings.firstHeadingPageTitle = false;
+
+	// Archiving a page is a Cloud API that Data Center does not document.
+	if ((settings.onDeletedNote as string) === "archive") settings.onDeletedNote = "report";
+	return settings;
+}

@@ -11,8 +11,8 @@
  */
 
 import {
-	LINK_DIAGNOSTIC_KINDS,
-	DIAGNOSTIC_LABEL,
+	DIAGNOSTIC_KINDS,
+	DIAGNOSTICS,
 	LinkDiagnostic,
 	LinkDiagnosticKind,
 	summariseDiagnostics,
@@ -96,8 +96,8 @@ function renderSummary(input: DryRunInput, summary: Record<LinkDiagnosticKind, n
 	lines.push(`| Excluded by frontmatter | ${input.counts.excludedByFrontmatter} |`);
 	lines.push(`| Title renames | ${input.renames.length} |`);
 	lines.push(`| Landing conflicts | ${input.landingConflicts.length} |`);
-	for (const kind of LINK_DIAGNOSTIC_KINDS) {
-		lines.push(`| ${cell(DIAGNOSTIC_LABEL[kind])} (\`${kind}\`) | ${summary[kind]} |`);
+	for (const kind of DIAGNOSTIC_KINDS) {
+		lines.push(`| ${cell(DIAGNOSTICS[kind].label)} (\`${kind}\`) | ${summary[kind]} |`);
 	}
 	lines.push("");
 	return lines;
@@ -124,7 +124,7 @@ function renderOverruledExclusions(input: DryRunInput): string[] {
 function renderRenames(input: DryRunInput): string[] {
 	const lines: string[] = ["## Title renames", ""];
 	if (input.renames.length === 0) {
-		lines.push("None — every page title is already unique.", "");
+		lines.push("None — no title had to be changed.", "");
 		return lines;
 	}
 	lines.push(
@@ -197,10 +197,10 @@ function renderDiagnostics(input: DryRunInput): string[] {
 		arr.push(d);
 		byKind.set(d.kind, arr);
 	}
-	for (const kind of LINK_DIAGNOSTIC_KINDS) {
+	for (const kind of DIAGNOSTIC_KINDS) {
 		const items = byKind.get(kind);
 		if (!items || items.length === 0) continue;
-		lines.push(`### ${DIAGNOSTIC_LABEL[kind]} (${items.length})`, "");
+		lines.push(`### ${DIAGNOSTICS[kind].label} (${items.length})`, "");
 		const bySource = new Map<string, LinkDiagnostic[]>();
 		for (const d of items) {
 			const arr = bySource.get(d.sourcePath) ?? [];

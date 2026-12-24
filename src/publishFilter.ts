@@ -11,6 +11,7 @@
  */
 
 import { isPathInFolder, relativeTo } from "./folderTree";
+import { stripQuotes } from "./text";
 
 /** A compiled predicate: true when the (publish-folder-relative) path is excluded. */
 export type ExcludePredicate = (relativePath: string) => boolean;
@@ -131,21 +132,13 @@ function stripComment(line: string): string {
 	return hash >= 0 ? line.slice(0, hash) : line;
 }
 
-/** Trim a list entry and drop the quotes around it. */
-function unquote(entry: string): string {
-	return entry
-		.trim()
-		.replace(/^["']|["']$/g, "")
-		.trim();
-}
-
 /**
  * Read exclusion patterns out of a vault file.
  *
  * A YAML file uses the top-level key `exclude:` holding a list of strings
  * (block or flow style) or a single string; everything else is treated as plain
  * text, one pattern per line with `#` comments. Deliberately a scanner rather
- * than a YAML parser: globs are commonly written unquoted, and `*.canvas` or
+ * than a YAML parser: globs are commonly written stripQuotesd, and `*.canvas` or
  * `!keep/**` is not a plain string in YAML.
  *
  * Throws when a YAML file has no list it can read. Treating that as "nothing is
@@ -153,20 +146,20 @@ function unquote(entry: string): string {
  */
 export function parseExcludeFile(content: string, format: "yaml" | "text"): string[] {
 	const lines = content.replace(/\r\n/g, "\n").split("\n").map(stripComment);
-	if (format !== "yaml") return lines.map(unquote).filter((entry) => entry.length > 0);
+	if (format !== "yaml") return lines.map(stripQuotes).filter((entry) => entry.length > 0);
 
 	const start = lines.findIndex((line) => /^exclude:(\s|$)/.test(line));
 	if (start < 0) throw new Error('it has no top-level "exclude:" list');
 	const value = lines[start].slice("exclude:".length).trim();
 	if (value.startsWith("[")) return parseFlowList([value, ...lines.slice(start + 1)].join(" "));
-	if (value) return [unquote(value)];
+	if (value) return [stripQuotes(value)];
 
 	const out: string[] = [];
 	for (const line of lines.slice(start + 1)) {
 		if (line.trim() === "") continue;
 		const item = /^\s*-\s+(.*)$/.exec(line);
 		if (item) {
-			const entry = unquote(item[1]);
+			const entry = stripQuotes(item[1]);
 			if (entry) out.push(entry);
 		} else if (/^\s/.test(line)) {
 			throw new Error(`"${line.trim()}" under "exclude:" is not a list entry`);

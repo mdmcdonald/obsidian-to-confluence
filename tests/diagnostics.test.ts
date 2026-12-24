@@ -2,43 +2,29 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-	DIAGNOSTIC_LABEL,
-	DIAGNOSTIC_SEVERITY,
-	LINK_DIAGNOSTIC_KINDS,
-	diagnosticMessage,
+	DIAGNOSTICS,
+	DIAGNOSTIC_KINDS,
 	makeDiagnostic,
 	rankPagesByDiagnostics,
 	summariseDiagnostics,
-	type LinkDiagnostic,
-	type LinkDiagnosticKind,
 } from "../src/linkDiagnostics";
 import {
 	preprocessMarkdownLinks,
 	preprocessWikilinks,
-	type AssetResolution,
-	type FolderResolution,
-	type WikilinkResolution,
+	type LinkDestination,
+	type PageLinks,
+	type ReportLink,
 } from "../src/obsidianPreprocess";
 
 // ---------------------------------------------------------------------------
 // Tables (F5)
 // ---------------------------------------------------------------------------
 
-test("every diagnostic kind has a severity and a human label", () => {
-	for (const kind of LINK_DIAGNOSTIC_KINDS) {
-		assert.ok(DIAGNOSTIC_SEVERITY[kind], `${kind} has no severity`);
-		assert.ok(DIAGNOSTIC_LABEL[kind]?.length, `${kind} has no label`);
-	}
-	// The kind list and the severity table must not drift apart.
-	assert.deepEqual([...LINK_DIAGNOSTIC_KINDS].sort(), Object.keys(DIAGNOSTIC_SEVERITY).sort());
-	assert.deepEqual([...LINK_DIAGNOSTIC_KINDS].sort(), Object.keys(DIAGNOSTIC_LABEL).sort());
-});
-
 test("a link that silently points at the wrong page is an error, degraded text a warning", () => {
-	assert.equal(DIAGNOSTIC_SEVERITY["ambiguous-stem-unresolved"], "error");
-	assert.equal(DIAGNOSTIC_SEVERITY["landing-conflict"], "error");
-	assert.equal(DIAGNOSTIC_SEVERITY["target-not-in-vault"], "warning");
-	assert.equal(DIAGNOSTIC_SEVERITY["asset-link-dropped"], "warning");
+	assert.equal(DIAGNOSTICS["ambiguous-stem-unresolved"].severity, "error");
+	assert.equal(DIAGNOSTICS["landing-conflict"].severity, "error");
+	assert.equal(DIAGNOSTICS["target-not-in-vault"].severity, "warning");
+	assert.equal(DIAGNOSTICS["asset-link-dropped"].severity, "warning");
 });
 
 test("makeDiagnostic fills in the kind's default severity", () => {
@@ -58,7 +44,7 @@ test("summariseDiagnostics reports a zero for every kind, and counts what it was
 		makeDiagnostic("target-not-in-vault", "b.md", "y"),
 		makeDiagnostic("block-ref-dropped", "a.md", "z"),
 	]);
-	assert.equal(Object.keys(summary).length, LINK_DIAGNOSTIC_KINDS.length);
+	assert.equal(Object.keys(summary).length, DIAGNOSTIC_KINDS.length);
 	assert.equal(summary["target-not-in-vault"], 2);
 	assert.equal(summary["block-ref-dropped"], 1);
 	assert.equal(summary["asset-link-dropped"], 0);
@@ -95,152 +81,58 @@ test("pages with equal counts are ordered by path, so a report is stable", () =>
 // Emission from the preprocessors (F5)
 // ---------------------------------------------------------------------------
 
-const notInVault: WikilinkResolution = { inVault: false, publishable: false };
-const excluded: WikilinkResolution = { inVault: true, publishable: false, excluded: true };
-const unpublished: WikilinkResolution = { inVault: true, publishable: false };
-const page = (title: string): WikilinkResolution => ({ inVault: true, publishable: true, title });
+const missing: LinkDestination = { kind: "text", problem: { kind: "target-not-in-vault" } };
+const page = (title: string): LinkDestination => ({ kind: "page", title });
 
-/** Run a preprocessor and collect the diagnostics it emitted. */
+/** Run a link pass and collect what it reports. */
 function collect(
-	run: (opts: {
-		resolve: (t: string) => WikilinkResolution;
-		resolveFolder?: (t: string) => FolderResolution;
-		resolveAsset?: (t: string) => AssetResolution;
-		resolveAbsolute?: (t: string) => WikilinkResolution;
-		sourcePath: string;
-		onDiagnostic: (d: LinkDiagnostic) => void;
-		onWarning: (s: string) => void;
-	}) => string,
-	overrides: Partial<{
-		resolve: (t: string) => WikilinkResolution;
-		resolveFolder: (t: string) => FolderResolution;
-		resolveAsset: (t: string) => AssetResolution;
-		resolveAbsolute: (t: string) => WikilinkResolution;
-	}> = {},
+	pass: (md: string, links: PageLinks, report: ReportLink) => string,
+	md: string,
+	resolve: (target: string) => LinkDestination,
 ) {
-	const diagnostics: LinkDiagnostic[] = [];
-	const warnings: string[] = [];
-	const out = run({
-		resolve: () => notInVault,
-		sourcePath: "src/page.md",
-		onDiagnostic: (d) => diagnostics.push(d),
-		onWarning: (s) => warnings.push(s),
-		...overrides,
+	const reports: string[] = [];
+	const out = pass(md, { wikilink: resolve, relativeLink: resolve }, (kind, target, detail) => {
+		reports.push(`${kind}: ${target} (${detail})`);
 	});
-	return { out, diagnostics, warnings, kinds: diagnostics.map((d) => d.kind) };
+	return { out, reports };
 }
 
-test("each wikilink failure emits exactly one diagnostic of its kind", () => {
-	const cases: [WikilinkResolution, LinkDiagnosticKind][] = [
-		[notInVault, "target-not-in-vault"],
-		[excluded, "target-excluded"],
-		[unpublished, "target-not-published"],
-	];
-	for (const [resolution, kind] of cases) {
-		const r = collect((o) => preprocessWikilinks("see [[Target]]", o), { resolve: () => resolution });
-		assert.deepEqual(r.kinds, [kind]);
-		assert.equal(r.diagnostics[0].sourcePath, "src/page.md");
-		assert.equal(r.diagnostics[0].target, "Target");
-		// The link degrades to its display text rather than vanishing.
-		assert.equal(r.out, "see Target");
-	}
-});
-
-test("a block reference emits block-ref-dropped once and keeps the page link", () => {
-	const r = collect((o) => preprocessWikilinks("see [[Target#^abc123]]", o), { resolve: () => page("Target Page") });
-	assert.deepEqual(r.kinds, ["block-ref-dropped"]);
-	assert.match(r.out, /confluence-wikilink:/);
-});
-
-test("a same-file block reference emits block-ref-dropped and falls back to text", () => {
-	const r = collect((o) => preprocessWikilinks("see [[#^abc]]", o));
-	assert.deepEqual(r.kinds, ["block-ref-dropped"]);
-});
-
-test("a resolved link emits no diagnostic at all", () => {
-	const r = collect((o) => preprocessWikilinks("see [[Target]]", o), { resolve: () => page("Target Page") });
-	assert.deepEqual(r.kinds, []);
-});
-
-test("an unresolved folder link emits folder-not-published once", () => {
-	const r = collect((o) => preprocessMarkdownLinks("see [Radar](../radar/)", o), {
-		resolveFolder: () => ({ kind: "not-published" }),
-	});
-	assert.deepEqual(r.kinds, ["folder-not-published"]);
-	assert.equal(r.out, "see Radar");
-});
-
-test("a dropped asset link emits asset-link-dropped once", () => {
-	const r = collect((o) => preprocessMarkdownLinks("see [script](run.py)", o), {
-		resolveAsset: () => ({ kind: "text" }),
-	});
-	assert.deepEqual(r.kinds, ["asset-link-dropped"]);
-	assert.equal(r.out, "see script");
-});
-
-test("an unresolved absolute path emits absolute-link-unresolved once", () => {
-	const r = collect((o) => preprocessMarkdownLinks("see [Note](/Knowledge/gone.md)", o), {
-		resolveAbsolute: () => notInVault,
-	});
-	assert.deepEqual(r.kinds, ["absolute-link-unresolved"]);
-	assert.equal(r.out, "see Note");
-});
-
-test("a markdown note link reports the reason it failed, not a generic one", () => {
-	assert.deepEqual(collect((o) => preprocessMarkdownLinks("[a](x.md)", o), { resolve: () => excluded }).kinds, [
-		"target-excluded",
-	]);
-	assert.deepEqual(collect((o) => preprocessMarkdownLinks("[a](x.md)", o), { resolve: () => unpublished }).kinds, [
-		"target-not-published",
-	]);
-	assert.deepEqual(collect((o) => preprocessMarkdownLinks("[a](x.md)", o), { resolve: () => notInVault }).kinds, [
-		"target-not-in-vault",
-	]);
-});
-
-test("the summary counts match the diagnostics the preprocessors emitted", () => {
-	// A and B are missing; C resolves, so only its block reference is dropped.
-	const r = collect((o) => preprocessWikilinks("[[A]] and [[B]] and [[C#^x]]", o), {
-		resolve: (t) => (t === "C" ? page("C Page") : notInVault),
-	});
-	const summary = summariseDiagnostics(r.diagnostics);
-	assert.equal(summary["target-not-in-vault"], 2);
-	assert.equal(summary["block-ref-dropped"], 1);
-	assert.equal(
-		Object.values(summary).reduce((a, b) => a + b, 0),
-		r.diagnostics.length,
+test("a link that goes nowhere is reported once, with its text, and stays readable", () => {
+	assert.deepEqual(
+		collect(preprocessWikilinks, "see [[Target|that]]", () => missing),
+		{ out: "see that", reports: ["target-not-in-vault: Target|that (that)"] },
+	);
+	assert.deepEqual(
+		collect(preprocessMarkdownLinks, "see [that](../a%20b.md)", () => missing),
+		{ out: "see that", reports: ["target-not-in-vault: ../a%20b.md (that)"] },
 	);
 });
 
-// ---------------------------------------------------------------------------
-// Backwards compatibility (F5)
-// ---------------------------------------------------------------------------
-
-test("existing onWarning callers still receive a string per diagnostic", () => {
-	const r = collect((o) => preprocessWikilinks("see [[Target]]", o));
-	assert.equal(r.warnings.length, 1);
-	assert.equal(typeof r.warnings[0], "string");
-	assert.match(r.warnings[0], /Target/);
-	assert.match(r.warnings[0], /src\/page\.md/);
+test("a link that leads somewhere can still have a problem to report", () => {
+	const ambiguous: LinkDestination = {
+		kind: "page",
+		title: "Overview",
+		problem: { kind: "ambiguous-stem-unresolved", detail: "x/Overview.md, y/Overview.md" },
+	};
+	const { out, reports } = collect(preprocessWikilinks, "[[Overview]]", () => ambiguous);
+	assert.match(out, /confluence-wikilink:/);
+	assert.deepEqual(reports, ["ambiguous-stem-unresolved: Overview (x/Overview.md, y/Overview.md)"]);
 });
 
-test("a caller providing only onWarning still gets its string", () => {
-	const warnings: string[] = [];
-	preprocessWikilinks("see [[Target]]", {
-		resolve: () => notInVault,
-		sourcePath: "a.md",
-		onWarning: (s) => warnings.push(s),
-	});
-	assert.equal(warnings.length, 1);
+test("a block reference is reported and the link still goes to the page", () => {
+	const { out, reports } = collect(preprocessWikilinks, "see [[Target#^abc123]]", () => page("Target Page"));
+	assert.match(out, /confluence-wikilink:/);
+	assert.deepEqual(reports, ["block-ref-dropped: Target#^abc123 (Target)"]);
+	// The page is the first thing to fix when that is missing too.
+	assert.deepEqual(collect(preprocessWikilinks, "[[Gone#^abc]]", () => missing).reports, [
+		"target-not-in-vault: Gone#^abc (Gone)",
+	]);
+	assert.deepEqual(collect(preprocessWikilinks, "see [[#^abc]]", () => missing).reports, [
+		"block-ref-dropped: #^abc (#^abc)",
+	]);
 });
 
-test("a caller providing neither sink is not an error", () => {
-	assert.equal(preprocessWikilinks("see [[Target]]", { resolve: () => notInVault }), "see Target");
-});
-
-test("diagnosticMessage names the kind, the target and the source page", () => {
-	const message = diagnosticMessage(makeDiagnostic("target-excluded", "a/b.md", "Target", "shown"));
-	assert.match(message, /Target/);
-	assert.match(message, /a\/b\.md/);
-	assert.ok(message.includes(DIAGNOSTIC_LABEL["target-excluded"]));
+test("a resolved link reports nothing", () => {
+	assert.deepEqual(collect(preprocessWikilinks, "see [[Target]]", () => page("Target Page")).reports, []);
+	assert.deepEqual(collect(preprocessMarkdownLinks, "see [t](Target.md)", () => page("Target Page")).reports, []);
 });

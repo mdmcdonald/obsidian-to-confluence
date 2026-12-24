@@ -1,29 +1,18 @@
 import { Plugin, Notice, MarkdownView, Workspace, TFile } from "obsidian";
-import {
-	ConfluenceUploadSettings,
-	Publisher,
-	ConfluencePageConfig,
-	MermaidRendererPlugin,
-	UploadAdfFileResult,
-} from "@markdown-confluence/lib";
-import { MermaidElectronPNGRenderer, PNGQuality } from "./MermaidElectronPNGRenderer";
+import { Publisher, ConfluencePageConfig, MermaidRendererPlugin, UploadAdfFileResult } from "@markdown-confluence/lib";
+import { MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
 import { ConfluenceSettingTab } from "./ConfluenceSettingTab";
-import ObsidianAdaptor from "./adaptors/obsidian";
-import { PublishRecord, detectOrphans, withoutFolderRecords } from "./publishState";
+import ObsidianAdaptor, { dryRunReportPath } from "./adaptors/obsidian";
+import { detectOrphans } from "./publishState";
 import { handleOrphanPages } from "./orphanPages";
 import { CompletedModal } from "./CompletedModal";
 import { ObsidianConfluenceClient } from "./MyBaseClient";
 import { StructuredPublisher, ROOT_MANAGED_PROPERTY, mayWriteRootLanding } from "./StructuredPublisher";
 import { DataCenterSettingsLoader } from "./DataCenterSettingsLoader";
-import type { ChildrenMacroMode } from "./folderTree";
 import { NOT_PUBLISHED_REASON } from "./publishFilter";
-import { DeletedNoteAction, FailedFile, OrphanSummary, UploadResults } from "./publishResults";
-import { LinkDiagnostic, summariseDiagnostics } from "./linkDiagnostics";
-import { DEFAULT_NAVIGATION_SETTINGS, dryRunReportPath, type AdaptorNavigationSettings } from "./adaptors/obsidian";
-import type { ConsumeFirstHeading, TitleSource } from "./titleResolution";
-import type { AssetLinkMode } from "./attachments";
-import type { LatexRendering } from "./AdfToStorageFormat";
-import type { TaxonomyLabelField } from "./taxonomyLabels";
+import { FailedFile, OrphanSummary, UploadResults } from "./publishResults";
+import { makeDiagnostic, summariseDiagnostics } from "./linkDiagnostics";
+import { settingsFrom, type ObsidianPluginSettings } from "./settings";
 import { formatDryRunReport, type DryRunInput, type DryRunResult } from "./dryRun";
 import {
 	ConfluencePerPageForm,
@@ -31,81 +20,9 @@ import {
 	mapFrontmatterToConfluencePerPageUIValues,
 } from "./ConfluencePerPageForm";
 
-export interface ObsidianPluginSettings extends ConfluenceUploadSettings.ConfluenceSettings {
-	mermaidQuality?: PNGQuality; // 'low' | 'medium' | 'high', defaults to 'high'
-	usePersonalAccessToken: boolean;
-	accessToken: string;
-	atlassianPassword: string;
-	batchSize: number;
-	batchDelayMs: number;
-	debugLogging: boolean;
-	deduplicateTitles: boolean;
-	/** Skip publishing notes whose rendered content is unchanged since last publish. */
-	skipUnchanged: boolean;
-	/** Emit a Page Properties panel from each note's frontmatter. */
-	showMetadataPanel: boolean;
-	/** Project taxonomy frontmatter (subject, type) onto Confluence labels. */
-	mapTaxonomyToLabels: boolean;
-	/** Mirror the vault folder hierarchy as nested Confluence pages. */
-	preserveFolderStructure: boolean;
-	/** What to do with a Confluence page whose source note was deleted/unpublished. */
-	onDeletedNote: DeletedNoteAction;
-	/**
-	 * Safety cap: if a single full publish would remove more than this many
-	 * pages, skip removal and report instead (guards against a misconfigured
-	 * "Folder to publish" orphaning the whole space). 0 = no limit.
-	 */
-	maxDeletePerPublish: number;
-	/**
-	 * Per-path publish record (Confluence pageId + content hash) used by
-	 * skip-unchanged and deletion detection. Keyed by vault path.
-	 */
-	publishedPages: Record<string, PublishRecord>;
-	// -- Navigation publishing (see docs/navigation-publishing-spec.md) ------
-	/** Where a page's title comes from before `connie-title` overrides it. */
-	titleSource: TitleSource;
-	/** Whether the body's first heading is removed once it became the title. */
-	consumeFirstHeading: ConsumeFirstHeading;
-	/** Folder pages titled by their landing file, or by the folder name. */
-	folderTitleSource: "segment" | "landing";
-	/** Folder path (or basename) → the title its page should carry. */
-	folderDisplayNames: Record<string, string>;
-	/** Glob patterns excluded from the publish set, one per line in settings. */
-	excludeGlobs: string[];
-	/** Vault-relative YAML/text file holding more exclusion patterns. */
-	excludeListFile: string;
-	/** How a relative link to a non-markdown file is published. */
-	assetLinkMode: AssetLinkMode;
-	/** Base URL used by assetLinkMode "base-url". */
-	assetLinkBaseUrl: string;
-	/** File extensions treated as linkable assets. */
-	assetLinkExtensions: string[];
-	/** Which frontmatter fields feed the Confluence label set. */
-	labelSources: Record<TaxonomyLabelField, boolean>;
-	/** Vault-relative YAML vocabulary; labels outside it are dropped. */
-	labelAllowlistFile: string;
-	/** Per-source label prefixes, e.g. { type: "type-" }. */
-	labelPrefixes: Record<string, string>;
-	/** Maximum labels applied per page (0 = uncapped). */
-	labelMaxPerPage: number;
-	/** Publish the root folder's landing file into the configured parent page. */
-	publishRootLanding: boolean;
-	/** Children Display macro policy for folder pages. */
-	childrenMacro: ChildrenMacroMode;
-	/** Vault path the "Check Confluence links and titles" report is written to. */
-	dryRunReportPath: string;
-	/** LaTeX rendering strategy (Appfire macros, or a readable code fallback). */
-	latexRendering: LatexRendering;
-	/** Maximum retries per API request on 429 / 5xx / network errors. */
-	retryMax: number;
-	/** Base retry backoff in milliseconds (doubled each attempt). */
-	retryBaseMs: number;
-	/** Per-request timeout in milliseconds (0 = no timeout). */
-	requestTimeoutMs: number;
-	/** Epoch ms of last publish completion. Status-bar uses for "X min ago". */
-	lastPublishedAt?: number;
-	lastPublishSucceeded?: number;
-	lastPublishFailed?: number;
+interface BatchResult {
+	successes: UploadAdfFileResult[];
+	failures: FailedFile[];
 }
 
 function humanizeMillis(ms: number): string {
@@ -156,10 +73,10 @@ export default class ConfluencePlugin extends Plugin {
 
 			authentication: authentication as any,
 			debugLogging: this.settings.debugLogging,
-			latexRendering: this.settings.latexRendering ?? "appfire",
-			retryMax: this.settings.retryMax ?? 3,
-			retryBaseMs: this.settings.retryBaseMs ?? 1000,
-			requestTimeoutMs: this.settings.requestTimeoutMs ?? 60000,
+			latexRendering: this.settings.latexRendering,
+			retryMax: this.settings.retryMax,
+			retryBaseMs: this.settings.retryBaseMs,
+			requestTimeoutMs: this.settings.requestTimeoutMs,
 			middlewares: {
 				onError(e) {
 					console.error("Confluence API Error:", e);
@@ -188,16 +105,11 @@ export default class ConfluencePlugin extends Plugin {
 		const { vault, metadataCache, workspace } = this.app;
 		this.workspace = workspace;
 		this.adaptor = new ObsidianAdaptor(vault, metadataCache, this.settings, this.app);
-		this.adaptor.showMetadataPanel = this.settings.showMetadataPanel;
-		this.adaptor.mapTaxonomyToLabels = this.settings.mapTaxonomyToLabels;
-		this.adaptor.preserveFolderStructure = this.settings.preserveFolderStructure;
-		this.adaptor.nav = this.navigationSettings();
 		// So the enable and disable commands know the rules before the first
 		// publish. The list file is only readable once the vault has loaded.
 		workspace.onLayoutReady(() => void this.adaptor.loadExclusionRules());
 
-		const quality = this.settings.mermaidQuality || "high";
-		const mermaidRenderer = new MermaidElectronPNGRenderer(quality, this);
+		const mermaidRenderer = new MermaidElectronPNGRenderer(this.settings.mermaidQuality, this);
 		const mermaidPlugin = new MermaidRendererPlugin(mermaidRenderer);
 
 		console.log(
@@ -218,29 +130,6 @@ export default class ConfluencePlugin extends Plugin {
 			: new Publisher(this.adaptor, settingsLoader, confluenceClient, [mermaidPlugin]);
 	}
 
-	/** The navigation/publishing subset of settings the adaptor needs. */
-	private navigationSettings(): AdaptorNavigationSettings {
-		const s = this.settings;
-		return {
-			titleSource: s.titleSource ?? DEFAULT_NAVIGATION_SETTINGS.titleSource,
-			consumeFirstHeading: s.consumeFirstHeading ?? DEFAULT_NAVIGATION_SETTINGS.consumeFirstHeading,
-			folderTitleSource: s.folderTitleSource ?? DEFAULT_NAVIGATION_SETTINGS.folderTitleSource,
-			folderDisplayNames: s.folderDisplayNames ?? {},
-			excludeGlobs: s.excludeGlobs ?? [],
-			excludeListFile: s.excludeListFile ?? "",
-			assetLinkMode: s.assetLinkMode ?? DEFAULT_NAVIGATION_SETTINGS.assetLinkMode,
-			assetLinkBaseUrl: s.assetLinkBaseUrl ?? "",
-			assetLinkExtensions: s.assetLinkExtensions ?? DEFAULT_NAVIGATION_SETTINGS.assetLinkExtensions,
-			labelSources: s.labelSources ?? DEFAULT_NAVIGATION_SETTINGS.labelSources,
-			labelAllowlistFile: s.labelAllowlistFile ?? "",
-			labelPrefixes: s.labelPrefixes ?? {},
-			labelMaxPerPage: s.labelMaxPerPage ?? 0,
-			publishRootLanding: s.publishRootLanding ?? false,
-			childrenMacro: s.childrenMacro ?? "off",
-			dryRunReportPath: s.dryRunReportPath ?? DEFAULT_NAVIGATION_SETTINGS.dryRunReportPath,
-		};
-	}
-
 	/**
 	 * F7 safety check, run ONCE per publish before any write: may the configured
 	 * parent page's body be replaced by the publish root's landing file?
@@ -249,11 +138,11 @@ export default class ConfluencePlugin extends Plugin {
 	 * last editor, or when a previous run already claimed it with the
 	 * `connie-managed-root` content property. Anything else is refused and the
 	 * landing file publishes as an ordinary child page, as it does today.
+	 *
+	 * @returns the parent page's title when it may be written, else why not.
 	 */
-	private async prepareRootLanding(): Promise<LinkDiagnostic | null> {
-		this.adaptor.rootLandingAllowed = false;
-		this.adaptor.rootPageTitle = undefined;
-		if (!this.settings.publishRootLanding) return null;
+	private async prepareRootLanding(): Promise<{ parentPageTitle?: string; refusal?: string }> {
+		if (!this.settings.publishRootLanding) return {};
 		const client = this.getConfluenceClient();
 		const id = this.settings.confluenceParentId;
 		try {
@@ -261,7 +150,6 @@ export default class ConfluencePlugin extends Plugin {
 				id,
 				expand: ["body.storage", "version", "history"],
 			});
-			this.adaptor.rootPageTitle = parent?.title;
 			let hasManagedProperty = false;
 			try {
 				await (client as any).sendRequest({
@@ -285,31 +173,24 @@ export default class ConfluencePlugin extends Plugin {
 				myAccountId,
 				hasManagedProperty,
 			});
-			if (decision.allowed) {
-				this.adaptor.rootLandingAllowed = true;
-				return null;
-			}
-			console.warn(`[Confluence] Root landing refused: ${decision.reason}`);
-			return {
-				kind: "root-landing-refused",
-				severity: "warning",
-				sourcePath: "(publish root)",
-				target: decision.reason,
-			};
+			return decision.allowed ? { parentPageTitle: parent?.title } : { refusal: decision.reason };
 		} catch (e) {
 			console.warn("[Confluence] Could not evaluate the parent page for root-landing promotion:", e);
-			return null;
+			return {};
 		}
 	}
 
 	/**
-	 * Record one batch's successful uploads and save at once, so an interrupted
-	 * run does not start again from the first page. A failed note keeps its
-	 * previous record and is retried next time.
+	 * Record how one batch went and save at once, so an interrupted run does not
+	 * start again from the first page. A failed note keeps its record but loses its
+	 * hash, so the next publish tries it again even if the note has not changed.
 	 */
-	private async checkpointBatch(successes: UploadAdfFileResult[], hashByPath: Map<string, string>): Promise<void> {
+	private async checkpointBatch({ successes, failures }: BatchResult, hashByPath: Map<string, string>): Promise<void> {
 		const parentPageId = this.settings.confluenceParentId.trim();
-		let changed = false;
+		for (const { fileName } of failures) {
+			const record = this.settings.publishedPages[fileName];
+			if (record) record.hash = "";
+		}
 		for (const { adfFile } of successes) {
 			const { absoluteFilePath: path, pageId } = adfFile;
 			// Folder pages without a landing note have a made-up path. Nothing in
@@ -323,9 +204,7 @@ export default class ConfluencePlugin extends Plugin {
 				labels: this.adaptor.getLabelsFor(path),
 				...(String(pageId) === parentPageId ? { isParentPage: true as const } : {}),
 			};
-			changed = true;
 		}
-		if (!changed) return;
 		try {
 			await this.saveData(this.settings);
 		} catch (e) {
@@ -338,10 +217,7 @@ export default class ConfluencePlugin extends Plugin {
 	 * these files so the library's tree-resolution + publish phases don't
 	 * fan out across the entire vault.
 	 */
-	private async publishBatch(batchPaths: string[]): Promise<{
-		successes: UploadAdfFileResult[];
-		failures: FailedFile[];
-	}> {
+	private async publishBatch(batchPaths: string[]): Promise<BatchResult> {
 		this.adaptor.batchFilter = new Set(batchPaths);
 		try {
 			const adrFiles = await this.publisher.publish();
@@ -387,6 +263,10 @@ export default class ConfluencePlugin extends Plugin {
 				failures.push({ fileName: path, reason });
 			}
 			return { successes, failures };
+		} catch (error) {
+			console.error("[Confluence] A batch failed:", error);
+			const reason = extractErrorMessage(error);
+			return { successes: [], failures: batchPaths.map((fileName) => ({ fileName, reason })) };
 		} finally {
 			this.adaptor.batchFilter = undefined;
 		}
@@ -404,12 +284,9 @@ export default class ConfluencePlugin extends Plugin {
 	 * Exposed as a plugin method (not just a command) so a harness can drive it.
 	 */
 	async runDryRun(): Promise<DryRunResult> {
-		// Root-landing promotion needs the network to decide, and the dry run is
-		// deliberately offline, so report the intent rather than probing.
-		this.adaptor.rootLandingAllowed = false;
-		this.adaptor.rootPageTitle = undefined;
-
-		const paths = await this.adaptor.computePublishContext(this.settings.deduplicateTitles);
+		// Whether the root landing note may be written into the parent page takes the
+		// network to decide, and the dry run is deliberately offline.
+		const paths = await this.adaptor.computePublishContext();
 
 		// Rendering each page is what produces the link diagnostics, the derived
 		// label set and the attachment list; a page that fails to render is a
@@ -437,11 +314,7 @@ export default class ConfluencePlugin extends Plugin {
 				excludedByFrontmatter: exclusions.optedOut,
 			},
 			overruledExclusions: exclusions.overruled,
-			renames: this.adaptor.getTitleRenames().map((r) => ({
-				filePath: r.filePath,
-				originalTitle: r.originalTitle,
-				renamedTitle: r.renamedTitle,
-			})),
+			renames: this.adaptor.getTitleRenames(),
 			landingConflicts: this.adaptor.getLandingConflicts(),
 			folderTitles,
 			diagnostics: this.adaptor.getDiagnostics(),
@@ -494,13 +367,13 @@ export default class ConfluencePlugin extends Plugin {
 		const fullPublish = !publishFilter;
 		console.log(`[Confluence] === Publish start (filter: ${publishFilter ?? "(all)"}${force ? ", force" : ""}) ===`);
 
-		// Pre-flight: build the publish context against the whole vault (not just
-		// this batch). This computes the effective Confluence title for every
-		// publishable file — needed both to resolve [[wikilinks]] to the right
-		// page title and to rename any titles that would collide (the latter
-		// only when the deduplicateTitles setting is on).
-		const rootDiagnostic = await this.prepareRootLanding();
-		const allPaths = await this.adaptor.computePublishContext(this.settings.deduplicateTitles);
+		// Titles and link targets depend on every note, so this covers the whole
+		// publish set even when one note is published.
+		const { parentPageTitle, refusal } = await this.prepareRootLanding();
+		const allPaths = await this.adaptor.computePublishContext(parentPageTitle);
+		if (refusal) {
+			this.adaptor.recordDiagnostic(makeDiagnostic("root-landing-refused", "(publish root)", refusal));
+		}
 		if (fullPublish && this.adaptor.exclusionListProblem) {
 			throw new Error(
 				`${this.adaptor.exclusionListProblem}. Nothing was published, because the notes it excludes would have been published too.`,
@@ -546,14 +419,13 @@ export default class ConfluencePlugin extends Plugin {
 		for (const path of paths) {
 			let hash: string;
 			try {
-				hash = `${await this.adaptor.computePublishHash(path)}|${this.settings.mermaidQuality || "high"}`;
+				hash = await this.adaptor.computePublishHash(path);
 			} catch {
 				publishPaths.push(path); // can't hash → let the real publish surface the error
 				continue;
 			}
 			hashByPath.set(path, hash);
-			const prev = this.settings.publishedPages[path];
-			if (canSkip && prev?.pageId && prev.hash === hash) {
+			if (canSkip && this.isUnchanged(path, hash)) {
 				skipped++;
 			} else {
 				publishPaths.push(path);
@@ -586,18 +458,10 @@ export default class ConfluencePlugin extends Plugin {
 		try {
 			for (let i = 0; i < batches.length; i++) {
 				renderProgress(i + 1);
-				try {
-					const { successes, failures } = await this.publishBatch(batches[i]);
-					aggregate.filesUploadResult.push(...successes);
-					aggregate.failedFiles.push(...failures);
-					await this.checkpointBatch(successes, hashByPath);
-				} catch (err) {
-					const reason = extractErrorMessage(err);
-					console.error(`[Confluence] Batch ${i + 1} threw:`, err);
-					for (const path of batches[i]) {
-						aggregate.failedFiles.push({ fileName: path, reason });
-					}
-				}
+				const result = await this.publishBatch(batches[i]);
+				aggregate.filesUploadResult.push(...result.successes);
+				aggregate.failedFiles.push(...result.failures);
+				await this.checkpointBatch(result, hashByPath);
 				if (this.settings.batchDelayMs > 0 && i < batches.length - 1) {
 					await new Promise((r) => setTimeout(r, this.settings.batchDelayMs));
 				}
@@ -613,15 +477,15 @@ export default class ConfluencePlugin extends Plugin {
 			}
 		} finally {
 			const diagnostics = this.adaptor.getDiagnostics();
-			if (rootDiagnostic) diagnostics.push(rootDiagnostic);
 			aggregate.diagnostics = diagnostics;
 			aggregate.diagnosticSummary = summariseDiagnostics(diagnostics);
 			const orph = aggregate.orphansHandled;
 			const orphMsg = orph?.removed.length ? `  🗑${orph.removed.length}` : "";
-			notice.setMessage(
+			notice.hide();
+			new Notice(
 				`Confluence publish done — ✓${aggregate.filesUploadResult.length} ✗${aggregate.failedFiles.length}${skipped ? ` ⏭${skipped}` : ""}${orphMsg}`,
+				3000,
 			);
-			setTimeout(() => notice.hide(), 3000);
 			await this.persistPublishState(aggregate.filesUploadResult.length, aggregate.failedFiles.length);
 		}
 
@@ -629,6 +493,16 @@ export default class ConfluencePlugin extends Plugin {
 			`[Confluence] === Publish Complete: ${aggregate.filesUploadResult.length} ok, ${aggregate.failedFiles.length} failed, ${skipped} skipped ===`,
 		);
 		return aggregate;
+	}
+
+	/** Whether the page this note was last published to still shows what it would show now. */
+	private isUnchanged(path: string, hash: string): boolean {
+		const record = this.settings.publishedPages[path];
+		if (!record?.pageId || record.hash !== hash) return false;
+		// The author pointed the note at another page. The parent page's id is never
+		// written into the note.
+		const pageId = this.adaptor.pageIdOf(path);
+		return pageId === undefined || pageId === record.pageId || record.isParentPage === true;
 	}
 
 	/**
@@ -671,12 +545,7 @@ export default class ConfluencePlugin extends Plugin {
 			return null;
 		}
 
-		const summary = await handleOrphanPages(
-			ids,
-			action,
-			this.settings.maxDeletePerPublish ?? 25,
-			this.getConfluenceClient(),
-		);
+		const summary = await handleOrphanPages(ids, action, this.settings.maxDeletePerPublish, this.getConfluenceClient());
 		// Keep tracking every page that is still there, so it is reported or
 		// tried again next time.
 		const gone = new Set([...summary.removed, ...summary.alreadyGone]);
@@ -898,11 +767,12 @@ export default class ConfluencePlugin extends Plugin {
 					.then((result) => {
 						const errors = result.diagnostics.filter((d) => d.severity === "error").length;
 						const warnings = result.diagnostics.length - errors;
-						notice.setMessage(
+						notice.hide();
+						new Notice(
 							`Confluence check done — ${result.counts.publishablePages} page(s), ` +
 								`${result.renames.length} rename(s), ✗${errors} ⚠${warnings}`,
+							5000,
 						);
-						setTimeout(() => notice.hide(), 5000);
 					})
 					.catch((error) => {
 						notice.hide();
@@ -1013,40 +883,7 @@ export default class ConfluencePlugin extends Plugin {
 	}
 
 	async loadSettings() {
-		this.settings = Object.assign(
-			{},
-			ConfluenceUploadSettings.DEFAULT_SETTINGS,
-			{
-				mermaidQuality: "high" as PNGQuality,
-				usePersonalAccessToken: false,
-				accessToken: "",
-				atlassianPassword: "",
-				batchSize: 20,
-				batchDelayMs: 0,
-				debugLogging: false,
-				deduplicateTitles: true,
-				skipUnchanged: true,
-				showMetadataPanel: true,
-				mapTaxonomyToLabels: false,
-				preserveFolderStructure: true,
-				onDeletedNote: "off" as DeletedNoteAction,
-				maxDeletePerPublish: 25,
-				publishedPages: {},
-				...DEFAULT_NAVIGATION_SETTINGS,
-				latexRendering: "appfire" as LatexRendering,
-				retryMax: 3,
-				retryBaseMs: 1000,
-				requestTimeoutMs: 60000,
-			},
-			await this.loadData(),
-		);
-		this.settings.publishedPages = withoutFolderRecords(this.settings.publishedPages ?? {});
-		// Page archive is a Confluence Cloud API, not a documented Data Center
-		// content operation. Safely migrate the old setting to report-only.
-		if ((this.settings.onDeletedNote as string) === "archive") {
-			console.warn('[Confluence] Migrating unsupported deleted-note action "archive" to "report".');
-			this.settings.onDeletedNote = "report";
-		}
+		this.settings = settingsFrom(await this.loadData());
 	}
 
 	async saveSettings() {

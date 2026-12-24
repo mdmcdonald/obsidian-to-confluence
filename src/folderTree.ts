@@ -20,6 +20,9 @@
  * can be unit-tested without the library or Obsidian.
  */
 
+import { shortHash } from "./text";
+import { MAX_TITLE_LENGTH, withTitleSuffix } from "./titleResolution";
+
 type Any = any;
 
 export interface FolderTreeNode {
@@ -121,8 +124,6 @@ export interface DerivedStructure {
 	folders: FolderInfo[];
 	/** folderRelPath → the vault path of its README/index/eponymous landing file. */
 	indexFileByFolder: Map<string, string>;
-	/** vault file path → its containing folder's relPath ("" = directly at root). */
-	folderOfFile: Map<string, string>;
 	/** Folders where several files qualified as the landing page (F6 reports these). */
 	landingConflicts: LandingConflict[];
 	/**
@@ -158,7 +159,6 @@ export function isLandingFileName(fileName: string, folderName: string): boolean
 export function deriveStructure(allFilePaths: string[]): DerivedStructure {
 	const commonPath = commonPathOf(allFilePaths);
 	const folders = new Map<string, FolderInfo>();
-	const folderOfFile = new Map<string, string>();
 	const filesInFolder = new Map<string, string[]>();
 
 	const ensureFolder = (relPath: string) => {
@@ -174,7 +174,6 @@ export function deriveStructure(allFilePaths: string[]): DerivedStructure {
 		const parts = splitPath(rel);
 		const folderRelPath = parts.slice(0, -1).join("/");
 		ensureFolder(folderRelPath);
-		folderOfFile.set(fp, folderRelPath);
 		const arr = filesInFolder.get(folderRelPath) ?? [];
 		arr.push(fp);
 		filesInFolder.set(folderRelPath, arr);
@@ -221,23 +220,12 @@ export function deriveStructure(allFilePaths: string[]): DerivedStructure {
 		commonPath,
 		folders: ordered,
 		indexFileByFolder,
-		folderOfFile,
 		landingConflicts,
 		...(rootLandingFile ? { rootLandingFile } : {}),
 	};
 }
 
 // --- Folder title assignment (parent-qualified, collision-safe) -------------
-
-function hash6(s: string): string {
-	// Small deterministic FNV-1a hash → 6 hex chars (no crypto dependency).
-	let h = 0x811c9dc5;
-	for (let i = 0; i < s.length; i++) {
-		h ^= s.charCodeAt(i);
-		h = Math.imul(h, 0x01000193);
-	}
-	return (h >>> 0).toString(16).padStart(8, "0").slice(0, 6);
-}
 
 /** Where a folder's final title came from — surfaced in the dry-run report. */
 export type FolderTitleOrigin = "landing" | "display-map" | "segment" | "qualified" | "hash";
@@ -259,21 +247,20 @@ export interface FolderTitleResult {
  * Assign a unique title to every folder.
  *
  * A folder keeps its preferred title (landing file title, display-name entry,
- * or bare segment name) ONLY if that title is globally unique — no other folder
- * and no file page uses it. Otherwise EVERY folder sharing the title is
- * qualified with its PARENT'S PREFERRED TITLE ("Radar Architecture / Operational
- * functions (L1A)"), deepening as needed, with a "Name (hash6)" last resort.
- * Qualifying all colliding folders symmetrically (rather than letting the first
- * keep the bare name) keeps a folder's title stable when an unrelated sibling
- * is added or removed.
+ * or bare segment name) only if no other folder and no file page uses it.
+ * Otherwise every folder that shares the title is qualified with its parent's
+ * title ("Radar Architecture / Operational functions (L1A)"), going further up
+ * as needed, with "Name (hash)" as the last resort.
  *
- * The qualifier is the ancestor's PREFERRED title, not its final one: a reader
- * sees the landing/display name they recognise, and a parent that was itself
- * qualified or hashed does not drag that suffix into every descendant. In
- * "segment" mode preferred titles are just path segments, so qualification is
- * byte-for-byte what it was before folder titles became configurable.
+ * All of them are qualified, not all but the first, so which folder gets which
+ * title does not depend on their order. The first clash does still retitle the
+ * folder that had the plain name. Its page is then a new one, unless a landing
+ * note carries the page id, and publishHash moves the unchanged notes to it.
+ *
+ * The qualifier is the ancestor's preferred title, not its final one, so a
+ * parent that was itself qualified does not drag that into every descendant.
  */
-export function computeFolderTitlesDetailed(
+export function computeFolderTitles(
 	folders: FolderInfo[],
 	takenTitles: Iterable<string>,
 	opts: FolderTitleOptions = {},
@@ -320,7 +307,7 @@ export function computeFolderTitlesDetailed(
 			}
 			for (let depth = 1; depth <= ancestors.length; depth++) {
 				const candidate = [...ancestors.slice(0, depth).reverse(), base].join(" / ");
-				if (!taken.has(candidate)) {
+				if (!taken.has(candidate) && candidate.length <= MAX_TITLE_LENGTH) {
 					chosen = candidate;
 					origin = "qualified";
 					break;
@@ -329,8 +316,9 @@ export function computeFolderTitlesDetailed(
 		}
 
 		if (chosen === undefined) {
-			chosen = `${base} (${hash6(f.relPath)})`;
-			while (taken.has(chosen)) chosen = `${chosen}_`;
+			let suffix = ` (${shortHash(f.relPath)})`;
+			while (taken.has(withTitleSuffix(base, suffix))) suffix += "_";
+			chosen = withTitleSuffix(base, suffix);
 			origin = "hash";
 		}
 
@@ -363,15 +351,6 @@ export function titlesExcludingLandings(
 		if (!landings.has(path)) out.push(title);
 	}
 	return out;
-}
-
-/** Backwards-compatible wrapper returning just the title map. */
-export function computeFolderTitles(
-	folders: FolderInfo[],
-	takenTitles: Iterable<string>,
-	opts: FolderTitleOptions = {},
-): Map<string, string> {
-	return computeFolderTitlesDetailed(folders, takenTitles, opts).titles;
 }
 
 /**

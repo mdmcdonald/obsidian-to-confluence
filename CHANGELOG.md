@@ -38,6 +38,35 @@
 * "Enable publishing" now works on a note that an exclusion pattern matches.
 * Keep comments typed into the exclusion pattern box.
 
+### Titles, links and republishing
+
+The first publish after this update writes every page once more, because the pages
+themselves change. After that, unchanged notes really are skipped.
+
+* Skip notes that have not changed. Before, a published note was sent again on every run,
+  because publishing changed its frontmatter. Reordering frontmatter keys no longer counts
+  as a change either.
+* Publish a note again when its parent page, or a setting that affects its page, changes.
+  The notes of a retitled folder now move with it, instead of being split between the old
+  page and the new one.
+* Publish a note again when its last publish failed, or when you change its `connie-page-id`.
+* Send a relative link such as `../index.md` to the file it names. It could end up at any
+  other page called "index".
+* When several published notes share a link's file name and Obsidian's own choice is not
+  published, show plain text and report it. Before, the link went to whichever came first.
+* Show plain text and report it when a relative link leads nowhere. Before, it became a
+  link to `#`.
+* Treat `[[file.pdf]]` like a Markdown link to that file, following "Asset link handling".
+* Two notes with the same `connie-title` are both published, each with a suffix. Before, one
+  of them failed. If "Deduplicate page titles" is off, both are reported.
+* Do not add a suffix to the title of a root README, or of any landing note.
+* Shorten a folder title that would exceed 255 characters once it is made unique.
+* Take titles from headings in notes with Windows line endings, and ignore `#` lines inside
+  code blocks.
+* Metadata panel: show and check links in every relationship, and look up graph ids in
+  "Decomposed into".
+* Merge "First header page name" into "Page title source". An existing choice is carried over.
+
 ### Python publisher relocation
 
 * Move the Data Center-native Python application, specification and test suite to the

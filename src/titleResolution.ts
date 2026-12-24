@@ -7,8 +7,10 @@
  * a raw title, and the optional consumption of the body's first heading (so the
  * page doesn't repeat its own title).
  *
- * Pure and dependency-free (no Obsidian, no library) so it can be unit-tested.
+ * Pure (no Obsidian, no library) so it can be unit-tested.
  */
+import { closesFence, openingFence, type Fence } from "./markdownTokenizer";
+import { stripQuotes } from "./text";
 
 /** Where a page's title comes from, before `connie-title` overrides. */
 export type TitleSource = "frontmatter" | "first-heading" | "filename";
@@ -19,12 +21,7 @@ export type ConsumeFirstHeading = "never" | "when-matching" | "always";
 /** Confluence rejects titles longer than 255 characters. */
 export const MAX_TITLE_LENGTH = 255;
 
-export interface TitleResolutionSettings {
-	titleSource: TitleSource;
-	consumeFirstHeading: ConsumeFirstHeading;
-}
-
-/** Which rule produced the title — surfaced in the dry-run report. */
+/** Which rule produced the title. */
 export type ResolvedTitleSource = "connie-title" | "frontmatter" | "first-heading" | "filename";
 
 export interface ResolvedTitle {
@@ -34,51 +31,27 @@ export interface ResolvedTitle {
 	truncated: boolean;
 }
 
-const ATX_HEADING_RE = /^([\t ]*)#[\t ]+(.+?)[\t ]*$/;
-const FENCE_OPEN_RE = /^[\t ]*(```|~~~)/;
+const ATX_HEADING_RE = /^ {0,3}#[\t ]+(.+?)(?:[\t ]+#+)?[\t ]*$/;
 
 export interface HeadingLine {
 	index: number;
-	indent: string;
 	text: string;
 }
 
-/**
- * Find the first ATX heading line that is NOT inside a fenced code block.
- * Matches how the library extracts the page title (its parser never produces a
- * heading from inside a code fence), so a `# ...` line inside ``` is ignored.
- * Returns the matching line index and captured groups, or null.
- */
-export function findFirstHeadingLine(lines: string[]): HeadingLine | null {
-	let inFence: string | null = null;
-	for (let i = 0; i < lines.length; i++) {
-		const line = lines[i];
-		if (inFence) {
-			if (new RegExp(`^[\\t ]*${inFence}[\\t ]*$`).test(line)) inFence = null;
-			continue;
-		}
-		const fence = FENCE_OPEN_RE.exec(line);
+/** Find the first `# heading` line of a note's body, ignoring any inside code. */
+export function findFirstHeadingLine(lines: readonly string[]): HeadingLine | null {
+	let fence: Fence | null = null;
+	for (const [index, line] of lines.entries()) {
 		if (fence) {
-			inFence = fence[1];
+			if (closesFence(line, fence)) fence = null;
 			continue;
 		}
-		const h = ATX_HEADING_RE.exec(line);
-		if (h) return { index: i, indent: h[1], text: h[2].trim() };
+		fence = openingFence(line);
+		if (fence) continue;
+		const heading = ATX_HEADING_RE.exec(line);
+		if (heading) return { index, text: heading[1].trim() };
 	}
 	return null;
-}
-
-/** Strip a leading YAML frontmatter block, returning just the body. */
-export function stripFrontmatter(content: string): string {
-	if (!content.startsWith("---\n")) return content;
-	const end = content.indexOf("\n---", 4);
-	if (end < 0) return content;
-	return content.substring(end + 4);
-}
-
-/** The first body heading's text, or undefined. Frontmatter is skipped. */
-export function extractFirstHeading(content: string): string | undefined {
-	return findFirstHeadingLine(stripFrontmatter(content).split("\n"))?.text;
 }
 
 // Leading decoration authors put in front of a heading: emoji, pictographs and
@@ -91,19 +64,19 @@ export function stripLeadingSymbols(value: string): string {
 }
 
 /**
- * Normalise a raw title: stringify, strip surrounding quotes (YAML that arrives
- * pre-quoted), collapse internal whitespace runs, trim. Returns "" when nothing
- * usable remains, so the caller can fall through to the next source.
+ * Normalise a frontmatter title: stringify, strip surrounding quotes (YAML that
+ * arrives pre-quoted) and collapse whitespace. Returns "" when nothing usable
+ * remains, so the caller can fall through to the next source.
  */
-export function normaliseTitle(value: unknown): string {
+function frontmatterTitle(value: unknown): string {
 	if (value == null) return "";
 	// Dates arrive as Date objects from the YAML parser; ISO is the least
 	// surprising rendering and stays stable across runs.
-	const raw = value instanceof Date ? value.toISOString() : String(value);
-	return raw
-		.replace(/^\s*["']|["']\s*$/g, "")
-		.replace(/\s+/g, " ")
-		.trim();
+	return collapseWhitespace(stripQuotes(value instanceof Date ? value.toISOString() : String(value)));
+}
+
+function collapseWhitespace(value: string): string {
+	return value.replace(/\s+/g, " ").trim();
 }
 
 /** Shorten an over-long title deterministically (Confluence caps at 255). */
@@ -112,13 +85,17 @@ export function truncateTitle(title: string): { title: string; truncated: boolea
 	return { title: `${title.slice(0, MAX_TITLE_LENGTH - 3)}...`, truncated: true };
 }
 
-function firstNonEmpty(fm: Record<string, unknown> | undefined, key: string): string {
-	if (!fm) return "";
-	return normaliseTitle(fm[key]);
+/**
+ * Add a suffix that makes a title unique, shortening the title itself when the
+ * two together would be too long for Confluence.
+ */
+export function withTitleSuffix(title: string, suffix: string): string {
+	const room = MAX_TITLE_LENGTH - suffix.length;
+	return (title.length <= room ? title : `${title.slice(0, room - 3)}...`) + suffix;
 }
 
 /**
- * Resolve the raw page title for a file, BEFORE dedup renaming.
+ * Resolve a note's page title, before anything is added to make it unique.
  *
  * Precedence:
  *   1. frontmatter `connie-title` (the library's own override — always wins)
@@ -130,39 +107,32 @@ function firstNonEmpty(fm: Record<string, unknown> | undefined, key: string): st
  */
 export function resolveTitle(
 	basename: string,
-	frontmatter: Record<string, unknown> | undefined,
-	content: string,
-	settings: TitleResolutionSettings,
+	frontmatter: Readonly<Record<string, unknown>> | undefined,
+	body: string,
+	titleSource: TitleSource,
 ): ResolvedTitle {
-	const finish = (title: string, source: ResolvedTitleSource): ResolvedTitle => {
-		const t = truncateTitle(title);
-		return { title: t.title, source, truncated: t.truncated };
-	};
+	const finish = (title: string, source: ResolvedTitleSource): ResolvedTitle => ({ ...truncateTitle(title), source });
 
-	const connie = firstNonEmpty(frontmatter, "connie-title");
+	const connie = frontmatterTitle(frontmatter?.["connie-title"]);
 	if (connie) return finish(connie, "connie-title");
 
-	if (settings.titleSource === "frontmatter") {
-		const fmTitle = firstNonEmpty(frontmatter, "title");
-		if (fmTitle) return finish(fmTitle, "frontmatter");
+	if (titleSource === "frontmatter") {
+		const title = frontmatterTitle(frontmatter?.["title"]);
+		if (title) return finish(title, "frontmatter");
 	}
 
-	if (settings.titleSource === "frontmatter" || settings.titleSource === "first-heading") {
-		const heading = extractFirstHeading(content);
-		if (heading) {
-			const cleaned = normaliseTitle(stripLeadingSymbols(heading));
-			if (cleaned) return finish(cleaned, "first-heading");
-		}
+	if (titleSource !== "filename") {
+		const heading = collapseWhitespace(stripLeadingSymbols(findFirstHeadingLine(body.split("\n"))?.text ?? ""));
+		if (heading) return finish(heading, "first-heading");
 	}
 
-	return finish(normaliseTitle(basename) || basename, "filename");
+	return finish(collapseWhitespace(basename) || basename, "filename");
 }
 
 // A corpus identifier prefix an author repeats in the H1 but that the final
 // title may render differently (or omit): "L3-01-01:", "DO-178C-01", "L2-06".
 const IDENTIFIER_PREFIX_RE = /^[A-Z]{1,3}\d?[A-Z]?-\d{2}(-\d{2})?:?\s*/;
-// A trailing qualifier the plugin itself may have appended for uniqueness —
-// the dedup hash suffix "Title (a1b2c3)" or a disambiguating "(Radar)".
+// A disambiguating qualifier the author added to one of the two, such as "(Radar)".
 const TRAILING_QUALIFIER_RE = /\s*\([^()]*\)\s*$/;
 
 /**
@@ -182,29 +152,22 @@ export function normaliseForHeadingMatch(value: string): string {
 /**
  * Remove the body's first ATX heading (and one blank line after it) when the
  * mode calls for it, so a page whose title already says "Radar architecture"
- * doesn't open by repeating it. Frontmatter is never touched.
+ * doesn't open by repeating it. `title` is the page's title before anything was
+ * added to make it unique, because that is what the author's heading repeats.
  */
-export function consumeFirstHeading(content: string, finalTitle: string, mode: ConsumeFirstHeading): string {
-	if (mode === "never") return content;
-
-	// Operate on the whole document but locate the heading relative to the body,
-	// so a "# " line inside frontmatter can never be mistaken for the title.
-	const hasFrontmatter = content.startsWith("---\n");
-	const body = hasFrontmatter ? stripFrontmatter(content) : content;
-	const head = hasFrontmatter ? content.slice(0, content.length - body.length) : "";
+export function consumeFirstHeading(body: string, title: string, mode: ConsumeFirstHeading): string {
+	if (mode === "never") return body;
 
 	const lines = body.split("\n");
 	const heading = findFirstHeadingLine(lines);
-	if (!heading) return content;
+	if (!heading) return body;
 
 	if (mode === "when-matching") {
-		const a = normaliseForHeadingMatch(heading.text);
-		const b = normaliseForHeadingMatch(finalTitle);
-		if (!a || a !== b) return content;
+		const shared = normaliseForHeadingMatch(heading.text);
+		if (!shared || shared !== normaliseForHeadingMatch(title)) return body;
 	}
 
-	let removeTo = heading.index + 1;
-	if (lines[removeTo] !== undefined && lines[removeTo].trim() === "") removeTo++;
-	lines.splice(heading.index, removeTo - heading.index);
-	return head + lines.join("\n");
+	const blankAfter = lines[heading.index + 1]?.trim() === "";
+	lines.splice(heading.index, blankAfter ? 2 : 1);
+	return lines.join("\n");
 }

@@ -147,7 +147,7 @@ test("diagnostics are grouped by kind and then by source page", () => {
 	const report = formatDryRunReport(FULL);
 	const section = report.slice(report.indexOf("## Diagnostics"), report.indexOf("## Label preview"));
 	assert.match(section, /### Link target not found in the vault \(2\)/);
-	assert.match(section, /### Ambiguous link — several publishable candidates \(1\)/);
+	assert.match(section, /### Ambiguous link — several published notes of that name \(1\)/);
 	// Sources sort within a kind, so the report is stable across runs.
 	assert.ok(section.indexOf("`Knowledge/a.md`") < section.indexOf("`Knowledge/b.md`"));
 	// The display text is shown only when it differs from the target.

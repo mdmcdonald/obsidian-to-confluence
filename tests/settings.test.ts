@@ -1,0 +1,41 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { DEFAULT_SETTINGS, settingsFrom } from "../src/settings";
+
+test("a first start gets the defaults, and changing them does not change the defaults", () => {
+	const settings = settingsFrom(null);
+	assert.deepEqual(settings, DEFAULT_SETTINGS);
+	settings.labelSources.domain = true;
+	settings.excludeGlobs.push("x");
+	settings.publishedPages["a.md"] = { pageId: "1", hash: "h" };
+	assert.deepEqual(settingsFrom(null), DEFAULT_SETTINGS);
+});
+
+test("stored settings win, and what is missing or null takes the default", () => {
+	const settings = settingsFrom({ batchSize: 5, excludeGlobs: null, labelSources: { domain: true, tags: false } });
+	assert.equal(settings.batchSize, 5);
+	assert.deepEqual(settings.excludeGlobs, []);
+	assert.deepEqual(settings.labelSources, { ...DEFAULT_SETTINGS.labelSources, domain: true, tags: false });
+});
+
+test('the old "First header page name" switch becomes the title source, and still removes the heading', () => {
+	const { titleSource, consumeFirstHeading, firstHeadingPageTitle } = settingsFrom({ firstHeadingPageTitle: true });
+	assert.deepEqual([titleSource, consumeFirstHeading], ["first-heading", "when-matching"]);
+	assert.equal(firstHeadingPageTitle, false, "the library must not take titles from headings as well");
+
+	const chosen = settingsFrom({ firstHeadingPageTitle: true, titleSource: "frontmatter" });
+	assert.deepEqual([chosen.titleSource, chosen.consumeFirstHeading], ["frontmatter", "never"]);
+	assert.equal(settingsFrom({ firstHeadingPageTitle: false }).titleSource, "filename");
+});
+
+test("the unsupported archive action becomes a report", () => {
+	assert.equal(settingsFrom({ onDeletedNote: "archive" }).onDeletedNote, "report");
+	assert.equal(settingsFrom({ onDeletedNote: "trash" }).onDeletedNote, "trash");
+});
+
+test("records of folder pages, which no note backs, are dropped", () => {
+	const record = { pageId: "1", hash: "h" };
+	const { publishedPages } = settingsFrom({ publishedPages: { "a.md": record, "__folder__/A": record } });
+	assert.deepEqual(publishedPages, { "a.md": record });
+});

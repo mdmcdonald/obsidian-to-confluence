@@ -8,7 +8,6 @@ import {
 	splitPath,
 	deriveStructure,
 	computeFolderTitles,
-	computeFolderTitlesDetailed,
 	buildTree,
 	childrenMacroNode,
 	wantsChildrenMacro,
@@ -46,7 +45,7 @@ test("publishing-folder checks are segment-aware and support vault root", () => 
 // deriveStructure
 // ---------------------------------------------------------------------------
 
-test("deriveStructure finds folders, READMEs, and per-file folder", () => {
+test("deriveStructure finds folders and their landing notes", () => {
 	const s = deriveStructure(["root/A/readme.md", "root/A/x.md", "root/B/sub/y.md", "root/top.md"]);
 	assert.equal(s.commonPath, "root");
 	assert.deepEqual(s.folders.map((f) => f.relPath).sort(), ["A", "B", "B/sub"]);
@@ -54,9 +53,6 @@ test("deriveStructure finds folders, READMEs, and per-file folder", () => {
 	assert.equal(s.indexFileByFolder.get("A"), "root/A/readme.md");
 	// B/sub has no readme/index/eponymous → no landing
 	assert.equal(s.indexFileByFolder.has("B/sub"), false);
-	// per-file folder
-	assert.equal(s.folderOfFile.get("root/A/x.md"), "A");
-	assert.equal(s.folderOfFile.get("root/top.md"), ""); // directly at root
 });
 
 test("a file at the common root is never promoted (would be lost)", () => {
@@ -78,7 +74,7 @@ test("an eponymous file (folder-named) is the folder landing page", () => {
 
 test("folder titles are parent-qualified on collision and avoid file titles", () => {
 	const s = deriveStructure(["r/radar/architecture/x.md", "r/ew/architecture/y.md", "r/standalone.md"]);
-	const titles = computeFolderTitles(s.folders, ["standalone", "ew"]);
+	const titles = computeFolderTitles(s.folders, ["standalone", "ew"]).titles;
 	const vals = [...titles.values()];
 	// both "architecture" folders are qualified symmetrically (neither bare)
 	assert.equal(titles.get("radar/architecture"), "radar / architecture");
@@ -92,14 +88,14 @@ test("folder titles are parent-qualified on collision and avoid file titles", ()
 
 test("a uniquely-named folder keeps its bare name (stable when siblings change)", () => {
 	const s = deriveStructure(["r/onlyone/x.md", "r/other/y.md"]);
-	const titles = computeFolderTitles(s.folders, []);
+	const titles = computeFolderTitles(s.folders, []).titles;
 	assert.equal(titles.get("onlyone"), "onlyone");
 });
 
 test("folder titles fall back to a hash when fully qualified still collides", () => {
 	const s = deriveStructure(["a/dup/f.md", "b/dup/g.md"]);
 	// seed BOTH possible qualifications as taken to force the hash branch
-	const titles = computeFolderTitles(s.folders, ["dup", "a / dup", "b / dup", "a", "b"]);
+	const titles = computeFolderTitles(s.folders, ["dup", "a / dup", "b / dup", "a", "b"]).titles;
 	for (const v of titles.values()) {
 		if (v.startsWith("dup")) assert.match(v, /^dup \([0-9a-f]{6}\)/);
 	}
@@ -131,7 +127,7 @@ function ctxFor(allPaths: string[]) {
 	const folderTitle = computeFolderTitles(
 		s.folders,
 		allPaths.map((p) => p.split("/").pop()!.replace(/\.md$/, "")),
-	);
+	).titles;
 	return {
 		commonPath: s.commonPath,
 		folderTitle,
@@ -215,12 +211,12 @@ test("buildTree is consistent across batches (same folder → same title)", () =
 // ---------------------------------------------------------------------------
 
 test("landing selection is index.md, then README.md, then the eponymous file", () => {
-	// All three candidates present: index wins.
-	const all = deriveStructure(["r/Guide/index.md", "r/Guide/README.md", "r/Guide/Guide.md", "r/other.md"]);
+	// All three candidates present, in the wrong order: index wins.
+	const all = deriveStructure(["r/Guide/Guide.md", "r/Guide/README.md", "r/Guide/index.md", "r/other.md"]);
 	assert.equal(all.indexFileByFolder.get("Guide"), "r/Guide/index.md");
 
 	// README beats the eponymous file.
-	const readme = deriveStructure(["r/Guide/README.md", "r/Guide/Guide.md", "r/other.md"]);
+	const readme = deriveStructure(["r/Guide/Guide.md", "r/Guide/README.md", "r/other.md"]);
 	assert.equal(readme.indexFileByFolder.get("Guide"), "r/Guide/README.md");
 
 	// The eponymous file is the last resort.
@@ -236,7 +232,7 @@ test("landing selection is case-insensitive", () => {
 });
 
 test("a folder with several landing candidates is reported as a conflict", () => {
-	const s = deriveStructure(["r/Guide/index.md", "r/Guide/README.md", "r/other.md"]);
+	const s = deriveStructure(["r/Guide/README.md", "r/Guide/index.md", "r/other.md"]);
 	assert.equal(s.landingConflicts.length, 1);
 	const conflict = s.landingConflicts[0];
 	assert.equal(conflict.folderRelPath, "Guide");
@@ -263,25 +259,11 @@ const prefer =
 
 test("a folder takes its landing file's resolved title", () => {
 	const s = deriveStructure(["r/radar/index.md", "r/radar/x.md", "r/other.md"]);
-	const { titles, origins } = computeFolderTitlesDetailed(s.folders, [], {
+	const { titles, origins } = computeFolderTitles(s.folders, [], {
 		preferredTitle: prefer({ radar: { title: "Radar", origin: "landing" } }),
 	});
 	assert.equal(titles.get("radar"), "Radar");
 	assert.equal(origins.get("radar"), "landing");
-});
-
-test("the display map is consulted by basename and by relative path, path winning", () => {
-	const s = deriveStructure(["r/a/04_Nodes/x.md", "r/b/04_Nodes/y.md", "r/other.md"]);
-	// The adaptor resolves path-before-basename; the map here models the result.
-	const { titles, origins } = computeFolderTitlesDetailed(s.folders, [], {
-		preferredTitle: prefer({
-			"a/04_Nodes": { title: "Radar node catalogue", origin: "display-map" },
-			"b/04_Nodes": { title: "EW node catalogue", origin: "display-map" },
-		}),
-	});
-	assert.equal(titles.get("a/04_Nodes"), "Radar node catalogue");
-	assert.equal(titles.get("b/04_Nodes"), "EW node catalogue");
-	assert.equal(origins.get("a/04_Nodes"), "display-map");
 });
 
 test("two folders preferring the same title are both qualified by their parent", () => {
@@ -292,7 +274,7 @@ test("two folders preferring the same title are both qualified by their parent",
 		"radar/layer": { title: "Operational functions (L1A)", origin: "landing" as const },
 		"ew/layer": { title: "Operational functions (L1A)", origin: "landing" as const },
 	};
-	const { titles, origins } = computeFolderTitlesDetailed(s.folders, [], { preferredTitle: prefer(preferred) });
+	const { titles, origins } = computeFolderTitles(s.folders, [], { preferredTitle: prefer(preferred) });
 
 	// The qualifier is the parent page title a reader would click, not the segment.
 	assert.equal(titles.get("radar/layer"), "Radar Architecture / Operational functions (L1A)");
@@ -308,7 +290,7 @@ test("two folders preferring the same title are both qualified by their parent",
 
 test("a preferred title colliding with a file page title is qualified too", () => {
 	const s = deriveStructure(["r/radar/layer/x.md", "r/other.md"]);
-	const { titles } = computeFolderTitlesDetailed(s.folders, ["Operational functions"], {
+	const { titles } = computeFolderTitles(s.folders, ["Operational functions"], {
 		preferredTitle: prefer({
 			radar: { title: "Radar", origin: "landing" },
 			"radar/layer": { title: "Operational functions", origin: "landing" },
@@ -321,7 +303,7 @@ test("a preferred title colliding with a file page title is qualified too", () =
 test("segment mode reproduces the pre-existing titles exactly", () => {
 	// No preferredTitle at all is the "segment" configuration.
 	const s = deriveStructure(["r/radar/architecture/x.md", "r/ew/architecture/y.md", "r/standalone.md"]);
-	const titles = computeFolderTitles(s.folders, ["standalone"]);
+	const titles = computeFolderTitles(s.folders, ["standalone"]).titles;
 	assert.equal(titles.get("radar"), "radar");
 	assert.equal(titles.get("ew"), "ew");
 	assert.equal(titles.get("radar/architecture"), "radar / architecture");
@@ -330,7 +312,7 @@ test("segment mode reproduces the pre-existing titles exactly", () => {
 
 test("a preferredTitle returning undefined falls back to the folder name", () => {
 	const s = deriveStructure(["r/named/x.md", "r/plain/y.md", "r/other.md"]);
-	const { titles, origins } = computeFolderTitlesDetailed(s.folders, [], {
+	const { titles, origins } = computeFolderTitles(s.folders, [], {
 		preferredTitle: prefer({ named: { title: "A Real Name", origin: "landing" } }),
 	});
 	assert.equal(titles.get("named"), "A Real Name");
@@ -355,7 +337,7 @@ test("the root landing is only promoted when buildTree is given it", () => {
 	const s = deriveStructure(ALL);
 	const base = {
 		commonPath: s.commonPath,
-		folderTitle: computeFolderTitles(s.folders, []),
+		folderTitle: computeFolderTitles(s.folders, []).titles,
 		indexFileByFolder: s.indexFileByFolder,
 		folderFileAdf,
 		convertFile,
@@ -391,7 +373,7 @@ test("without a root landing the root carrier stays the blank placeholder", () =
 	const s = deriveStructure(ALL);
 	const tree: any = buildTree(ALL.map(mk), {
 		commonPath: s.commonPath,
-		folderTitle: computeFolderTitles(s.folders, []),
+		folderTitle: computeFolderTitles(s.folders, []).titles,
 		indexFileByFolder: s.indexFileByFolder,
 		folderFileAdf,
 		convertFile,
@@ -434,7 +416,7 @@ test("a generated landing gets the macro appended after its own body", () => {
 	const s = deriveStructure(ALL);
 	const base = {
 		commonPath: s.commonPath,
-		folderTitle: computeFolderTitles(s.folders, []),
+		folderTitle: computeFolderTitles(s.folders, []).titles,
 		indexFileByFolder: s.indexFileByFolder,
 		folderFileAdf,
 		// Model a converted document with real body content.
@@ -458,7 +440,7 @@ test("container-only replaces the Page Tree placeholder on a landing-less folder
 	const s = deriveStructure(ALL);
 	const tree: any = buildTree(ALL.map(mk), {
 		commonPath: s.commonPath,
-		folderTitle: computeFolderTitles(s.folders, []),
+		folderTitle: computeFolderTitles(s.folders, []).titles,
 		indexFileByFolder: s.indexFileByFolder,
 		folderFileAdf,
 		convertFile,
@@ -474,7 +456,7 @@ test("the off mode leaves every folder page exactly as it is today", () => {
 	const s = deriveStructure(ALL);
 	const tree: any = buildTree(ALL.map(mk), {
 		commonPath: s.commonPath,
-		folderTitle: computeFolderTitles(s.folders, []),
+		folderTitle: computeFolderTitles(s.folders, []).titles,
 		indexFileByFolder: s.indexFileByFolder,
 		folderFileAdf,
 		convertFile,
@@ -518,12 +500,12 @@ test("a folder titled from its landing keeps that title instead of colliding wit
 	};
 
 	// The buggy input: every title, landings included.
-	const buggy = computeFolderTitlesDetailed(s.folders, titles.values(), { preferredTitle: preferred });
+	const buggy = computeFolderTitles(s.folders, titles.values(), { preferredTitle: preferred });
 	assert.match(buggy.titles.get("domain")!, /^Domain Knowledge \([0-9a-f]{6}\)$/);
 	assert.equal(buggy.titles.get("domain/radar"), "Domain Knowledge / Radar");
 
 	// The fixed input.
-	const fixed = computeFolderTitlesDetailed(s.folders, titlesExcludingLandings(titles, s), {
+	const fixed = computeFolderTitles(s.folders, titlesExcludingLandings(titles, s), {
 		preferredTitle: preferred,
 	});
 	assert.equal(fixed.titles.get("domain"), "Domain Knowledge");
@@ -550,7 +532,7 @@ test("a NON-landing file with the folder's preferred title still forces qualific
 		const t = landing ? titles.get(landing) : undefined;
 		return t ? { title: t, origin: "landing" as const } : undefined;
 	};
-	const { titles: out } = computeFolderTitlesDetailed(s.folders, titlesExcludingLandings(titles, s), {
+	const { titles: out } = computeFolderTitles(s.folders, titlesExcludingLandings(titles, s), {
 		preferredTitle: preferred,
 	});
 	assert.equal(out.get("domain/radar"), "Domain Knowledge / Radar");
@@ -565,5 +547,19 @@ test("an eponymous landing no longer collides with its folder in segment mode", 
 		["r/Guide/topic.md", "topic"],
 		["r/other.md", "other"],
 	]);
-	assert.equal(computeFolderTitles(s.folders, titlesExcludingLandings(titles, s)).get("Guide"), "Guide");
+	assert.equal(computeFolderTitles(s.folders, titlesExcludingLandings(titles, s)).titles.get("Guide"), "Guide");
+});
+
+test("a qualified or hashed folder title fits Confluence's limit", () => {
+	const s = deriveStructure(["r/a/x/1.md", "r/b/x/2.md", "r/other.md"]);
+	const long = "L".repeat(250);
+	const { titles } = computeFolderTitles(s.folders, [], {
+		preferredTitle: (folder) => (folder.endsWith("/x") ? { title: long, origin: "landing" } : undefined),
+	});
+	assert.deepEqual([titles.get("a/x"), titles.get("b/x")], [`a / ${long}`, `b / ${long}`]);
+	const tooLong = computeFolderTitles(s.folders, [], {
+		preferredTitle: (folder) => (folder.endsWith("/x") ? { title: "L".repeat(255), origin: "landing" } : undefined),
+	});
+	assert.deepEqual([tooLong.origins.get("a/x"), tooLong.titles.get("a/x")?.length], ["hash", 255]);
+	assert.notEqual(tooLong.titles.get("a/x"), tooLong.titles.get("b/x"));
 });

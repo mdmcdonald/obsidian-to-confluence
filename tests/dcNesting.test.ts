@@ -109,7 +109,7 @@ async function run(
 	const folderTitle = computeFolderTitles(
 		structure.folders,
 		paths.map((p) => p.split("/").pop()!.replace(/\.md$/, "")),
-	);
+	).titles;
 	const files = paths.map(mkFile);
 	const tree = buildTree(files, {
 		commonPath: structure.commonPath,
@@ -226,7 +226,7 @@ test("F7: promoting the root landing plans no move for the parent page itself", 
 	const folderTitle = computeFolderTitles(
 		structure.folders,
 		PATHS_WITH_ROOT.map((p) => p.split("/").pop()!.replace(/\.md$/, "")),
-	);
+	).titles;
 	const files = PATHS_WITH_ROOT.map(mkFile);
 	const tree = buildTree(files, {
 		commonPath: structure.commonPath,
@@ -311,7 +311,7 @@ test("a title held outside the tree used to abort the whole batch; pre-flight is
 	const folderTitle = computeFolderTitles(
 		structure.folders,
 		PATHS.map((p) => p.split("/").pop()!.replace(/\.md$/, "")),
-	);
+	).titles;
 	const tree = buildTree(PATHS.map(mkFile), {
 		commonPath: structure.commonPath,
 		folderTitle,

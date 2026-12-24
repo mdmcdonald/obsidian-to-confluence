@@ -12,9 +12,9 @@ import {
 	decodeWikilink,
 	encodeMetadataBlock,
 	decodeMetadataBlock,
-	WikilinkResolution,
+	type LinkDestination,
+	type PageLinks,
 } from "../src/obsidianPreprocess";
-import type { LinkDiagnostic } from "../src/linkDiagnostics";
 import { convertAdfToStorageFormat } from "../src/AdfToStorageFormat";
 
 // ---------------------------------------------------------------------------
@@ -44,11 +44,15 @@ const txt = (text: string, marks?: string[]) => ({
 	...(marks ? { marks: marks.map((m) => ({ type: m })) } : {}),
 });
 
-const publishable = (title: string): WikilinkResolution => ({
-	inVault: true,
-	publishable: true,
-	title,
-});
+const page = (title: string): LinkDestination => ({ kind: "page", title });
+const missing: LinkDestination = { kind: "text", problem: { kind: "target-not-in-vault" } };
+
+/** Every link goes to one place, or where a function says. */
+const linksTo = (where: LinkDestination | ((target: string) => LinkDestination)): PageLinks => {
+	const resolve = typeof where === "function" ? where : () => where;
+	return { wikilink: resolve, relativeLink: resolve };
+};
+const ignore = () => {};
 
 // ---------------------------------------------------------------------------
 // markdownTokenizer
@@ -154,9 +158,7 @@ test("wikilink payload round-trips through base64 (incl. unicode + specials)", (
 // ---------------------------------------------------------------------------
 
 test("simple publishable wikilink", () => {
-	const out = preprocessWikilinks("see [[Page]] now", {
-		resolve: () => publishable("Page"),
-	});
+	const out = preprocessWikilinks("see [[Page]] now", linksTo(page("Page")), ignore);
 	const m = out.match(/`confluence-wikilink:[^`]+`/);
 	assert.ok(m, "expected a sentinel");
 	assert.deepEqual(decodeSentinel(m![0]), {
@@ -168,9 +170,7 @@ test("simple publishable wikilink", () => {
 });
 
 test("aliased wikilink uses alias as display", () => {
-	const out = preprocessWikilinks("[[Page|the alias]]", {
-		resolve: () => publishable("Page"),
-	});
+	const out = preprocessWikilinks("[[Page|the alias]]", linksTo(page("Page")), ignore);
 	assert.deepEqual(decodeSentinel(out), {
 		kind: "page",
 		title: "Page",
@@ -179,9 +179,7 @@ test("aliased wikilink uses alias as display", () => {
 });
 
 test("heading wikilink carries anchor + Obsidian-style display", () => {
-	const out = preprocessWikilinks("[[Page#Some Heading]]", {
-		resolve: () => publishable("Page"),
-	});
+	const out = preprocessWikilinks("[[Page#Some Heading]]", linksTo(page("Page")), ignore);
 	assert.deepEqual(decodeSentinel(out), {
 		kind: "page",
 		title: "Page",
@@ -191,9 +189,7 @@ test("heading wikilink carries anchor + Obsidian-style display", () => {
 });
 
 test("block-ref wikilink drops the anchor, links to the page", () => {
-	const out = preprocessWikilinks("[[Page#^abc123]]", {
-		resolve: () => publishable("Page"),
-	});
+	const out = preprocessWikilinks("[[Page#^abc123]]", linksTo(page("Page")), ignore);
 	assert.deepEqual(decodeSentinel(out), {
 		kind: "page",
 		title: "Page",
@@ -202,11 +198,13 @@ test("block-ref wikilink drops the anchor, links to the page", () => {
 });
 
 test("same-page heading link emits an anchor with no page", () => {
-	const out = preprocessWikilinks("[[#Local Heading]]", {
-		resolve: () => {
-			throw new Error("resolver should not be called for same-page links");
-		},
-	});
+	const out = preprocessWikilinks(
+		"[[#Local Heading]]",
+		linksTo(() => {
+			throw new Error("not called for a link to the same page");
+		}),
+		ignore,
+	);
 	assert.deepEqual(decodeSentinel(out), {
 		kind: "anchor",
 		anchor: "Local Heading",
@@ -215,43 +213,30 @@ test("same-page heading link emits an anchor with no page", () => {
 });
 
 test("dedup-renamed target links to the renamed title", () => {
-	const out = preprocessWikilinks("[[Architecture]]", {
-		resolve: () => publishable("Architecture (a3f9c2)"),
-	});
+	const out = preprocessWikilinks("[[Architecture]]", linksTo(page("Architecture (a3f9c2)")), ignore);
 	assert.equal(decodeSentinel(out)!.title, "Architecture (a3f9c2)");
 });
 
 test("target not in vault falls back to plain text", () => {
-	const warnings: string[] = [];
-	const out = preprocessWikilinks("[[Ghost]]", {
-		resolve: () => ({ inVault: false, publishable: false }),
-		onWarning: (m) => warnings.push(m),
-	});
-	assert.equal(out, "Ghost");
-	assert.equal(warnings.length, 1);
+	assert.equal(preprocessWikilinks("[[Ghost]]", linksTo(missing), ignore), "Ghost");
 });
 
-test("non-publishable vault file falls back to plain text", () => {
-	const out = preprocessWikilinks("[[Draft|My Draft]]", {
-		resolve: () => ({ inVault: true, publishable: false, title: "Draft" }),
-	});
-	assert.equal(out, "My Draft");
+test("an alias is what remains of a link that goes nowhere", () => {
+	assert.equal(preprocessWikilinks("[[Draft|My Draft]]", linksTo(missing), ignore), "My Draft");
 });
 
 test("embeds (![[...]]) are not treated as wikilinks", () => {
-	const out = preprocessWikilinks("![[Some Note]]", {
-		resolve: () => publishable("Some Note"),
-	});
+	const out = preprocessWikilinks("![[Some Note]]", linksTo(page("Some Note")), ignore);
 	assert.equal(out, "![[Some Note]]");
 });
 
 test("wikilinks inside code are not processed", () => {
 	const fence = "```\n[[Page]]\n```";
-	assert.equal(preprocessWikilinks(fence, { resolve: () => publishable("Page") }), fence);
+	assert.equal(preprocessWikilinks(fence, linksTo(page("Page")), ignore), fence);
 });
 
 test("[[mention:...]] is left for the library to handle", () => {
-	assert.equal(preprocessWikilinks("[[mention:bob]]", { resolve: () => publishable("x") }), "[[mention:bob]]");
+	assert.equal(preprocessWikilinks("[[mention:bob]]", linksTo(page("x")), ignore), "[[mention:bob]]");
 });
 
 test("leftover wikilinks: href (embed) renders as plain text, not a broken anchor", () => {
@@ -300,45 +285,55 @@ test("a leading > in a table cell is escaped (not a blockquote)", () => {
 
 test("markdown link to a published .md file becomes a wikilink sentinel", () => {
 	let resolvedTarget = "";
-	const out = preprocessMarkdownLinks("see [the guide](../arch/L2-06.md) here", {
-		resolve: (target) => {
-			resolvedTarget = target;
-			return publishable("L2-06 Control Laser");
-		},
+	const links = linksTo((target) => {
+		resolvedTarget = target;
+		return page("L2-06 Control Laser");
 	});
-	assert.equal(resolvedTarget, "../arch/L2-06");
+	const out = preprocessMarkdownLinks("see [the guide](../arch/L2%2D06.md) here", links, ignore);
+	assert.equal(resolvedTarget, "../arch/L2-06.md");
 	const m = out.match(/`confluence-wikilink:[^`]+`/);
 	assert.ok(m, out);
 	assert.deepEqual(decodeSentinel(m![0]), { kind: "page", title: "L2-06 Control Laser", display: "the guide" });
 });
 
 test("markdown .md link with nested brackets in text resolves", () => {
-	const out = preprocessMarkdownLinks("[Type [Enum]](T.md)", { resolve: () => publishable("Table") });
+	const out = preprocessMarkdownLinks("[Type [Enum]](T.md)", linksTo(page("Table")), ignore);
 	const m = out.match(/`confluence-wikilink:[^`]+`/);
 	assert.ok(m, out);
 	assert.equal(decodeSentinel(m![0])!.display, "Type [Enum]");
 });
 
 test("markdown .md link with a heading anchor carries the anchor", () => {
-	const out = preprocessMarkdownLinks("[t](page.md#Overview)", { resolve: () => publishable("Page") });
+	const out = preprocessMarkdownLinks("[t](page.md#Overview)", linksTo(page("Page")), ignore);
 	assert.deepEqual(decodeSentinel(out), { kind: "page", title: "Page", anchor: "Overview", display: "t" });
 });
 
 test("markdown .md block references link to the page without a false heading anchor", () => {
-	const out = preprocessMarkdownLinks("[t](page.md#^block-id)", { resolve: () => publishable("Page") });
+	const out = preprocessMarkdownLinks("[t](page.md#^block-id)", linksTo(page("Page")), ignore);
 	assert.deepEqual(decodeSentinel(out), { kind: "page", title: "Page", display: "t" });
 });
 
-test("markdown .md link to an unpublished file falls back to text; external untouched", () => {
-	assert.equal(
-		preprocessMarkdownLinks("[x](../y.md)", { resolve: () => ({ inVault: false, publishable: false }) }),
-		"x",
-	);
-	assert.equal(
-		preprocessMarkdownLinks("[s](https://e.com/a.md)", { resolve: () => publishable("z") }),
-		"[s](https://e.com/a.md)",
-	);
-	assert.equal(preprocessMarkdownLinks("[dir](radar/)", { resolve: () => publishable("z") }), "[dir](radar/)");
+test("a markdown link that goes nowhere falls back to its text", () => {
+	assert.equal(preprocessMarkdownLinks("[x](../y.md)", linksTo(missing), ignore), "x");
+});
+
+test("a link to an attached file or an outside address keeps its text", () => {
+	const attached = linksTo({ kind: "attachment", filename: "run.py" });
+	assert.deepEqual(decodeSentinel(preprocessMarkdownLinks("[the script](scripts/run.py)", attached, ignore)), {
+		kind: "attachment",
+		filename: "run.py",
+		display: "the script",
+	});
+	const outside = linksTo({ kind: "url", href: "https://git.example.com/scripts/run.py" });
+	const expected = "[the script](https://git.example.com/scripts/run.py)";
+	assert.equal(preprocessMarkdownLinks("[the script](scripts/run.py)", outside, ignore), expected);
+	assert.equal(preprocessWikilinks("[[run.py|the script]]", outside, ignore), expected);
+});
+
+test("an address with a scheme or a host, and a same-page anchor, are not paths in the vault", () => {
+	for (const url of ["//cdn.example.com/x.png", "https://example.com/a.md", "mailto:a@b.c", "#heading"]) {
+		assert.equal(preprocessMarkdownLinks(`[x](${url})`, linksTo(page("Wrong")), ignore), `[x](${url})`);
+	}
 });
 
 // ---------------------------------------------------------------------------
@@ -544,16 +539,12 @@ test("empty text nodes between markers don't defeat the highlight", () => {
 });
 
 test("[[[triple]]] brackets are not treated as a wikilink", () => {
-	const out = preprocessWikilinks("[[[Page]]]", {
-		resolve: () => publishable("Page"),
-	});
+	const out = preprocessWikilinks("[[[Page]]]", linksTo(page("Page")), ignore);
 	assert.equal(out, "[[[Page]]]");
 });
 
 test("[[Page#Heading|Alias]] combines heading + alias", () => {
-	const out = preprocessWikilinks("[[Page#Heading|Alias]]", {
-		resolve: () => publishable("Page"),
-	});
+	const out = preprocessWikilinks("[[Page#Heading|Alias]]", linksTo(page("Page")), ignore);
 	assert.deepEqual(decodeSentinel(out), {
 		kind: "page",
 		title: "Page",
@@ -565,7 +556,7 @@ test("[[Page#Heading|Alias]] combines heading + alias", () => {
 test("integration: comments → wikilinks → latex, in pipeline order", () => {
 	let md = "a [[Link]] b %%hidden $z$ and [[X]]%% c $y$ d";
 	md = preprocessComments(md);
-	md = preprocessWikilinks(md, { resolve: () => publishable("Link") });
+	md = preprocessWikilinks(md, linksTo(page("Link")), ignore);
 	md = preprocessLatex(md);
 	assert.ok(!md.includes("%%"), "comment removed");
 	assert.ok(!md.includes("hidden"), "commented content removed");
@@ -778,161 +769,18 @@ test("integration: a wikilink inside a comment is removed, not linked", () => {
 	let md = "keep %%[[Secret]]%% end";
 	md = preprocessComments(md);
 	const calls: string[] = [];
-	md = preprocessWikilinks(md, {
-		resolve: (t) => {
-			calls.push(t);
-			return publishable(t);
-		},
+	const links = linksTo((target) => {
+		calls.push(target);
+		return page(target);
 	});
+	md = preprocessWikilinks(md, links, ignore);
 	assert.equal(md, "keep  end");
 	assert.deepEqual(calls, [], "resolver not called for commented-out link");
 });
 
 // ---------------------------------------------------------------------------
-// F4a — ambiguous stems
-//
-// Stem disambiguation itself lives in the adaptor (it needs the vault index);
-// what the preprocessor must guarantee is that whatever the resolver decides
-// is what gets published, and that an unresolved case still yields a link.
+// Attachment links (F4c)
 // ---------------------------------------------------------------------------
-
-test("a wikilink publishes the title the resolver chose, path and all", () => {
-	const md = preprocessWikilinks("see [[domain/radar/Overview]]", {
-		resolve: (t) =>
-			t === "domain/radar/Overview" ? publishable("Radar Overview") : { inVault: false, publishable: false },
-	});
-	assert.deepEqual(decodeSentinel(md.replace("see ", "")), {
-		kind: "page",
-		title: "Radar Overview",
-		display: "domain/radar/Overview",
-	});
-});
-
-test("an ambiguity the adaptor resolved still produces a real page link", () => {
-	// The adaptor picked the one publishable candidate and reported
-	// ambiguous-stem-resolved; the preprocessor just links it.
-	const diagnostics: LinkDiagnostic[] = [];
-	const md = preprocessWikilinks("[[Overview]]", {
-		resolve: () => publishable("Radar Overview"),
-		sourcePath: "a.md",
-		onDiagnostic: (d) => diagnostics.push(d),
-	});
-	assert.equal(decodeSentinel(md)?.title, "Radar Overview");
-	// The preprocessor adds no diagnostic of its own for a resolved link.
-	assert.deepEqual(diagnostics, []);
-});
-
-test("an excluded target is reported as excluded, not as unpublished", () => {
-	const diagnostics: LinkDiagnostic[] = [];
-	const out = preprocessWikilinks("[[Draft]]", {
-		resolve: () => ({ inVault: true, publishable: false, excluded: true }),
-		sourcePath: "a.md",
-		onDiagnostic: (d) => diagnostics.push(d),
-	});
-	assert.equal(out, "Draft");
-	assert.deepEqual(
-		diagnostics.map((d) => d.kind),
-		["target-excluded"],
-	);
-});
-
-// ---------------------------------------------------------------------------
-// F4b — folder links
-// ---------------------------------------------------------------------------
-
-test("a folder link resolves to the folder page title", () => {
-	const md = preprocessMarkdownLinks("see [Radar](../radar/)", {
-		resolve: () => ({ inVault: false, publishable: false }),
-		resolveFolder: (t) => (t === "../radar/" ? { kind: "page", title: "Radar" } : { kind: "not-a-folder" }),
-	});
-	assert.deepEqual(decodeSentinel(md.replace("see ", "")), {
-		kind: "page",
-		title: "Radar",
-		display: "Radar",
-	});
-});
-
-test("an extensionless folder link resolves without a trailing slash", () => {
-	const md = preprocessMarkdownLinks("[Nodes](../04_Nodes)", {
-		resolve: () => ({ inVault: false, publishable: false }),
-		resolveFolder: () => ({ kind: "page", title: "Node catalogue" }),
-	});
-	assert.equal(decodeSentinel(md)?.title, "Node catalogue");
-});
-
-test("a folder whose files are all excluded falls back to plain text", () => {
-	const diagnostics: LinkDiagnostic[] = [];
-	const out = preprocessMarkdownLinks("see [Drafts](../drafts/)", {
-		resolve: () => ({ inVault: false, publishable: false }),
-		resolveFolder: () => ({ kind: "not-published" }),
-		sourcePath: "a.md",
-		onDiagnostic: (d) => diagnostics.push(d),
-	});
-	assert.equal(out, "see Drafts");
-	assert.deepEqual(
-		diagnostics.map((d) => d.kind),
-		["folder-not-published"],
-	);
-});
-
-test("a target that is not a folder falls through to the asset check", () => {
-	const md = preprocessMarkdownLinks("[Script](run.py)", {
-		resolve: () => ({ inVault: false, publishable: false }),
-		resolveFolder: () => ({ kind: "not-a-folder" }),
-		resolveAsset: () => ({ kind: "attachment", filename: "run.py" }),
-	});
-	assert.equal(decodeSentinel(md)?.kind, "attachment");
-});
-
-// ---------------------------------------------------------------------------
-// F4c — asset links, in all three modes
-// ---------------------------------------------------------------------------
-
-test('asset mode "attach" emits an attachment sentinel carrying the filename', () => {
-	const md = preprocessMarkdownLinks("[the script](scripts/run.py)", {
-		resolve: () => ({ inVault: false, publishable: false }),
-		resolveAsset: () => ({ kind: "attachment", filename: "run.py" }),
-	});
-	assert.deepEqual(decodeSentinel(md), {
-		kind: "attachment",
-		filename: "run.py",
-		display: "the script",
-	});
-});
-
-test('asset mode "base-url" rewrites the href and keeps the link text', () => {
-	const md = preprocessMarkdownLinks("[the script](scripts/run.py)", {
-		resolve: () => ({ inVault: false, publishable: false }),
-		resolveAsset: () => ({ kind: "url", href: "https://git.example.com/vault/-/blob/main/scripts/run.py" }),
-	});
-	assert.equal(md, "[the script](https://git.example.com/vault/-/blob/main/scripts/run.py)");
-});
-
-test('asset mode "text" drops the link and reports it', () => {
-	const diagnostics: LinkDiagnostic[] = [];
-	const md = preprocessMarkdownLinks("run [the script](scripts/run.py) first", {
-		resolve: () => ({ inVault: false, publishable: false }),
-		resolveAsset: () => ({ kind: "text" }),
-		sourcePath: "a.md",
-		onDiagnostic: (d) => diagnostics.push(d),
-	});
-	assert.equal(md, "run the script first");
-	assert.deepEqual(
-		diagnostics.map((d) => d.kind),
-		["asset-link-dropped"],
-	);
-});
-
-test("a file the asset policy does not handle is left exactly as written", () => {
-	const src = "[thing](weird.xyz)";
-	assert.equal(
-		preprocessMarkdownLinks(src, {
-			resolve: () => ({ inVault: false, publishable: false }),
-			resolveAsset: () => ({ kind: "not-an-asset" }),
-		}),
-		src,
-	);
-});
 
 test("an attachment sentinel renders as an ri:attachment link", () => {
 	const storage = para({
@@ -954,54 +802,6 @@ test("an attachment filename with XML-special characters is escaped", () => {
 	});
 	assert.ok(storage.includes("&amp;"), storage);
 	assert.equal(storage.includes('filename="a&b"c.py"'), false);
-});
-
-// ---------------------------------------------------------------------------
-// F4d — site-absolute paths
-// ---------------------------------------------------------------------------
-
-test("an absolute site path resolves to a page link", () => {
-	const md = preprocessMarkdownLinks("[Radar](/domain/radar/index.md)", {
-		resolve: () => ({ inVault: false, publishable: false }),
-		resolveAbsolute: (t) =>
-			t === "/domain/radar/index.md" ? publishable("Radar") : { inVault: false, publishable: false },
-	});
-	assert.equal(decodeSentinel(md)?.title, "Radar");
-});
-
-test("an absolute path that does not resolve degrades to text and is reported", () => {
-	const diagnostics: LinkDiagnostic[] = [];
-	const md = preprocessMarkdownLinks("[Gone](/domain/gone.md)", {
-		resolve: () => ({ inVault: false, publishable: false }),
-		resolveAbsolute: () => ({ inVault: false, publishable: false }),
-		sourcePath: "a.md",
-		onDiagnostic: (d) => diagnostics.push(d),
-	});
-	assert.equal(md, "Gone");
-	assert.deepEqual(
-		diagnostics.map((d) => d.kind),
-		["absolute-link-unresolved"],
-	);
-});
-
-test("a protocol-relative or scheme URL is never treated as a vault path", () => {
-	for (const url of ["//cdn.example.com/x.png", "https://example.com/a.md", "mailto:a@b.c"]) {
-		const src = `[x](${url})`;
-		assert.equal(
-			preprocessMarkdownLinks(src, {
-				resolve: () => ({ inVault: false, publishable: false }),
-				resolveAbsolute: () => publishable("Should Not Be Used"),
-				resolveFolder: () => ({ kind: "page", title: "Should Not Be Used" }),
-			}),
-			src,
-			url,
-		);
-	}
-});
-
-test("an absolute path is left alone when no absolute resolver is supplied", () => {
-	const src = "[x](/a/b.md)";
-	assert.equal(preprocessMarkdownLinks(src, { resolve: () => ({ inVault: false, publishable: false }) }), src);
 });
 
 // ---------------------------------------------------------------------------

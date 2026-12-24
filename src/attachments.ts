@@ -12,6 +12,8 @@
  * distinguished deterministically).
  */
 
+import { shortHash } from "./text";
+
 /** How a relative link to a non-markdown file is published. */
 export type AssetLinkMode = "text" | "attach" | "base-url";
 
@@ -34,16 +36,6 @@ export const DEFAULT_ASSET_EXTENSIONS: readonly string[] = [
 	"csv",
 	"txt",
 ];
-
-/** Small deterministic FNV-1a hash → 6 hex chars (no crypto dependency). */
-function hash6(s: string): string {
-	let h = 0x811c9dc5;
-	for (let i = 0; i < s.length; i++) {
-		h ^= s.charCodeAt(i);
-		h = Math.imul(h, 0x01000193);
-	}
-	return (h >>> 0).toString(16).padStart(8, "0").slice(0, 6);
-}
 
 export function isAssetExtension(extension: string, configured: readonly string[]): boolean {
 	if (!extension) return false;
@@ -79,7 +71,7 @@ export function attachmentNameFor(vaultPath: string, claimed: Map<string, string
 	}
 	if (existing === vaultPath) return base;
 
-	const prefixed = `${hash6(vaultPath)}-${base}`;
+	const prefixed = `${shortHash(vaultPath)}-${base}`;
 	const prefixedOwner = claimed.get(prefixed);
 	if (prefixedOwner === undefined) {
 		claimed.set(prefixed, vaultPath);

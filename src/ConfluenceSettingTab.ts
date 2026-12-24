@@ -148,16 +148,6 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName("First header page name")
-			.setDesc("Use the first heading as the page title instead of the filename.")
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.firstHeadingPageTitle).onChange(async (value) => {
-					this.plugin.settings.firstHeadingPageTitle = value;
-					await this.plugin.saveSettings();
-				}),
-			);
-
-		new Setting(containerEl)
 			.setName("Deduplicate page titles")
 			.setDesc(
 				"If multiple notes would publish with the same Confluence title (e.g. several README files), append a short hash to each so they can all upload. Without this, Confluence rejects duplicates and the whole batch fails. Renamed pages are listed in the upload report.",
@@ -215,7 +205,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 						medium: "Medium (1.5x scale, balanced)",
 						high: "High (2x scale, best quality)",
 					})
-					.setValue(this.plugin.settings.mermaidQuality || "high")
+					.setValue(this.plugin.settings.mermaidQuality)
 					.onChange(async (value) => {
 						// @ts-expect-error narrowed by addOptions
 						this.plugin.settings.mermaidQuality = value;
@@ -483,7 +473,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 				.setName(field)
 				.setClass("setting-item-nested")
 				.addToggle((toggle) =>
-					toggle.setValue(this.plugin.settings.labelSources?.[field] ?? false).onChange(async (value) => {
+					toggle.setValue(this.plugin.settings.labelSources[field]).onChange(async (value) => {
 						this.plugin.settings.labelSources = { ...this.plugin.settings.labelSources, [field]: value };
 						await this.plugin.saveSettings();
 					}),
