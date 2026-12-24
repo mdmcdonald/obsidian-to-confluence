@@ -34,16 +34,6 @@ test("folder pages with no landing note survive every publish", async () => {
 	assert.deepEqual(h.dc.breadcrumb("c"), ["Home", "Sub", "Deep", "c"]);
 });
 
-test("folder pages survive with the folder structure off", async () => {
-	const h = await startPlugin(
-		{ "Docs/a.md": "A", "Docs/Sub/b.md": "B", "Docs/Sub/c.md": "C" },
-		{ ...TRASH, preserveFolderStructure: false },
-	);
-	await h.publish();
-	await h.publish();
-	assert.deepEqual(h.dc.trashedTitles(), []);
-});
-
 test("folder pages recorded by an earlier version are dropped on load, not trashed", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/Sub/b.md": "B" }, TRASH);
 	await h.publish();

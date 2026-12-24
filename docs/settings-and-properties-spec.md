@@ -78,6 +78,7 @@ Obsidian stores every setting, also the ones nobody changed. So a vault that has
 | `showMetadataPanel: true` | the default `panelProperties` |
 | `assetLinkMode` | `attachLinkedFiles`: on for `attach`, off for the other two |
 | `labelSources`, `mapTaxonomyToLabels`, `labelPrefixes` | `labelProperties`, one line for each property that became labels, with its prefix. `type` gives two lines, because `document_type` stood in for it |
+| `publishRootLanding: true` with `preserveFolderStructure: false` | off. It had no effect without folder pages, and must not start to replace the parent page |
 | `firstHeadingPageTitle: true`, from before "Page title source" | `titleSource: "first-heading"` and `removeRepeatedHeading` on, as before |
 | A choice that no longer exists, such as `archive` for deleted notes | the default |
 | Anything else that is not in 2.1 | dropped |

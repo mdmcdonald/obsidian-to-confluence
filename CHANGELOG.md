@@ -19,6 +19,9 @@
 * "Links to other files", "Address of the files" and "File extensions" are one switch now, "Attach
   linked files". It applies to every linked file that is not a note. A vault that linked to the
   files at another address shows only the text of these links.
+* Always publish the folders as pages. If "Preserve folder structure" was off, the next publish
+  makes a page for every folder and moves the notes below it. "Publish the root landing note into
+  the parent page" is turned off then, because it had no effect before.
 * Show an `adf` code block, which put Confluence Cloud's page format into a page, as code.
 * Leave Atlassian's client for feature flags out of the plugin. It was never set up and never
   connected to anything, but the file held the addresses of Atlassian's services.
@@ -175,11 +178,6 @@ themselves change. After that, unchanged notes really are skipped.
 * Read the label vocabulary file with Obsidian's own YAML parser. Before, the terms of a list in
   square brackets were lost when it went on over several lines. A file that is not valid YAML
   is now reported, and labels are then not filtered.
-* With "Preserve folder structure" off, publish every note directly under the parent page, as
-  the setting says. Before, each batch still made folder pages of its own, some of which
-  replaced notes with the same title, and a README at the top was not published. Attached
-  files, labels added in Confluence and page ownership now work as they do with folder pages.
-  Folder pages from before stay in Confluence, without the notes.
 
 Known limitations:
 

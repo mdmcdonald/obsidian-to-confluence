@@ -31,7 +31,6 @@ test("everything that decides the page or its place changes the hash", () => {
 	const settings: Partial<ObsidianPluginSettings>[] = [
 		{ confluenceBaseUrl: "https://other.example.com" },
 		{ confluenceParentId: "2" },
-		{ preserveFolderStructure: false },
 		{ latexRendering: "fallback" },
 		{ mermaidQuality: "low" },
 	];

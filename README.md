@@ -128,8 +128,7 @@ The plugin never overwrites these pages. It reports the note instead:
 ## Shape the page tree
 
 - Every folder becomes a page. The text of that page is the folder's landing note: its `index`
-  or `README` note, or the one with the name of the folder. Turn **Preserve folder structure**
-  off to put every note directly below the parent page.
+  or `README` note, or the one with the name of the folder.
 - The page tree starts at the deepest folder that holds every published note. One published note
   from outside **Folder to publish** can therefore put a new page above all others.
 - The plugin does not keep track of the page of a folder without a landing note. When you rename

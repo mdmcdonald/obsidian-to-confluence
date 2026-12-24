@@ -140,11 +140,6 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 			"Confluence shows the title above the text, so a note that starts with its own title shows it twice. The comparison ignores case, emoji, an identifier in front, and a remark in brackets at the end.",
 			{ never: "Never (default)", "when-matching": "When it is the same as the title", always: "Always" },
 		);
-		this.addToggle(
-			"preserveFolderStructure",
-			"Preserve folder structure",
-			'Publish each folder as a page, with the folder\'s notes below it. A README or index note, or one with the name of its folder, is a landing note: it becomes the page of its folder. The page tree starts at the deepest folder that holds every published note. A folder name that occurs more than once is preceded by that of its parent folder, as in "Radar / Architecture". When this is off, every note is published directly below the parent page, and there is no root landing page.',
-		);
 		this.addChoice("folderTitleSource", "Folder page title source", "Where the title of a folder's page comes from.", {
 			segment: "Folder name (default)",
 			landing: "Title of its landing note, or else the folder name",
@@ -152,7 +147,7 @@ export class ConfluenceSettingTab extends PluginSettingTab {
 		this.addToggle(
 			"publishRootLanding",
 			"Publish the root landing note into the parent page",
-			'Write the landing note of the folder where the page tree starts into the parent page, instead of a page below it. That is usually the README or index note of the publish folder. This replaces the text of the parent page, and happens only if that page is empty or this account was the last to edit it. Needs "Preserve folder structure".',
+			"Write the landing note of the folder where the page tree starts into the parent page, instead of a page below it. That is usually the README or index note of the publish folder. This replaces the text of the parent page, and happens only if that page is empty or this account was the last to edit it.",
 		);
 	}
 

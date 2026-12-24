@@ -1,6 +1,5 @@
 /**
- * Publishes notes to pages that follow the vault's folder hierarchy, or that are all
- * directly under the parent page when "Preserve folder structure" is off.
+ * Publishes notes to pages that follow the vault's folder hierarchy.
  *
  * The library's own Publisher builds its page tree from the files it is given, and
  * makes another hierarchy of it for each batch (see folderTree.ts).

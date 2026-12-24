@@ -1,5 +1,5 @@
 /**
- * Builds the page tree of a batch of notes, with or without folder pages.
+ * Builds the page tree of a batch of notes, with a page for every folder.
  *
  * The library builds its tree from the common path of the notes it is given. A
  * batch is only a part of the publish set, so its common path can be deeper, and
@@ -275,13 +275,10 @@ export function titlesExcludingLandings(
 
 // --- Tree assembly ----------------------------------------------------------
 
-interface Conversion {
+export interface BuildTreeContext {
 	convertFile(note: MarkdownFile): LocalAdfFile;
 	/** The text of a folder page without a landing note. */
 	folderFileAdf: PageText;
-}
-
-export interface BuildTreeContext extends Conversion {
 	/** That of the whole publish set. */
 	structure: Pick<DerivedStructure, "commonPath" | "indexFileByFolder">;
 	/** Folder path (relative to the common path) → unique title. */
@@ -295,7 +292,7 @@ export interface BuildTreeContext extends Conversion {
  * Every other folder is a page, whose text is that of its landing note.
  */
 export function buildTree(notes: readonly MarkdownFile[], context: BuildTreeContext): FolderTreeNode {
-	const { convertFile, folderTitle, rootLanding, structure } = context;
+	const { convertFile, folderFileAdf, folderTitle, rootLanding, structure } = context;
 	const folders = new Map<string, FolderTreeNode>();
 	const folder = (relPath: string): FolderTreeNode => {
 		const known = folders.get(relPath);
@@ -303,7 +300,7 @@ export function buildTree(notes: readonly MarkdownFile[], context: BuildTreeCont
 		const name = baseName(relPath);
 		const node: FolderTreeNode = {
 			name,
-			file: makeFolderFile(folderTitle.get(relPath) ?? name, context),
+			file: makeFolderFile(folderTitle.get(relPath) ?? name, folderFileAdf),
 			children: [],
 		};
 		folders.set(relPath, node);
@@ -323,15 +320,6 @@ export function buildTree(notes: readonly MarkdownFile[], context: BuildTreeCont
 	return root;
 }
 
-/** The tree without folder pages: every note directly below the configured parent page. */
-export function buildFlatTree(notes: readonly MarkdownFile[], conversion: Conversion): FolderTreeNode {
-	return {
-		name: "",
-		file: makeFolderFile("", conversion),
-		children: notes.map((note) => ({ name: note.fileName, file: conversion.convertFile(note), children: [] })),
-	};
-}
-
 const FOLDER_PAGE_PREFIX = "__folder__/";
 
 /** The made-up path of the page of a folder without a landing note. */
@@ -349,12 +337,12 @@ export function readablePath(path: string): string {
 	return isFolderPagePath(path) ? `(folder "${path.slice(FOLDER_PAGE_PREFIX.length)}")` : path;
 }
 
-function makeFolderFile(title: string, { folderFileAdf }: Conversion): LocalAdfFile {
+function makeFolderFile(title: string, contents: PageText): LocalAdfFile {
 	return {
 		folderName: title,
 		absoluteFilePath: folderPagePath(title),
 		fileName: `${title}.md`,
-		contents: folderFileAdf,
+		contents,
 		pageTitle: title,
 		frontmatter: {},
 		tags: [],

@@ -26,8 +26,6 @@ export interface ObsidianPluginSettings {
 	showMetadataPanel: boolean;
 	/** Project taxonomy frontmatter (subject, type) onto Confluence labels. */
 	mapTaxonomyToLabels: boolean;
-	/** Mirror the vault folder hierarchy as nested Confluence pages. */
-	preserveFolderStructure: boolean;
 	/** What to do with a Confluence page whose source note was deleted/unpublished. */
 	onDeletedNote: DeletedNoteAction;
 	/**
@@ -94,7 +92,6 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	skipUnchanged: true,
 	showMetadataPanel: true,
 	mapTaxonomyToLabels: false,
-	preserveFolderStructure: true,
 	onDeletedNote: "off",
 	maxDeletePerPublish: 25,
 	publishedPages: {},
@@ -144,6 +141,9 @@ export function settingsFrom(stored: Readonly<Record<string, unknown>> | null | 
 	settings.labelSources = { ...DEFAULT_SETTINGS.labelSources, ...settings.labelSources };
 	settings.publishedPages = migrateRecords(settings.publishedPages, settings.confluenceParentId.trim());
 
+	// Without folder pages it had no effect, and must not start to replace the parent page.
+	if (stored?.preserveFolderStructure === false) settings.publishRootLanding = false;
+
 	// The library's own switch for titles from headings, from before "Page title
 	// source" existed. It also removed the heading that became the title.
 	if (stored?.firstHeadingPageTitle === true && settings.titleSource === "filename") {
@@ -158,7 +158,7 @@ export function settingsFrom(stored: Readonly<Record<string, unknown>> | null | 
 
 /**
  * The settings for one publish or check: a copy, so that nothing changes halfway,
- * with typed addresses and paths tidied and dependent settings resolved.
+ * with typed addresses and paths tidied.
  */
 export function runSettings(settings: ObsidianPluginSettings): ObsidianPluginSettings {
 	const run = structuredClone(settings);
@@ -169,8 +169,6 @@ export function runSettings(settings: ObsidianPluginSettings): ObsidianPluginSet
 	run.excludeListFile = vaultPath(run.excludeListFile);
 	run.labelAllowlistFile = vaultPath(run.labelAllowlistFile);
 	run.dryRunReportPath = vaultPath(run.dryRunReportPath) || DEFAULT_SETTINGS.dryRunReportPath;
-	// A README is only the page of its folder where folders have pages.
-	if (!run.preserveFolderStructure) run.publishRootLanding = false;
 	return run;
 }
 

@@ -100,7 +100,7 @@ export async function checkNotes(adaptor: ObsidianAdaptor, settings: ObsidianPlu
 		},
 		overruledExclusions: overruled,
 		// Whether it may be written there takes the network to find out.
-		rootLanding: settings.publishRootLanding ? index.structure?.rootLandingFile : undefined,
+		rootLanding: settings.publishRootLanding ? index.structure.rootLandingFile : undefined,
 		renames: index.renames,
 		landingConflicts: index.landingConflicts(),
 		folderTitles,

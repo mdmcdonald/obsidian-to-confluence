@@ -116,10 +116,6 @@ test("a folder link goes to the folder's page", () => {
 	assert.equal(shown(links.relativeLink("../_drafts/")), "text [folder-not-published]");
 	assert.equal(shown(links.relativeLink("../../Elsewhere/")), "text [folder-not-published]");
 	assert.equal(shown(links.relativeLink("../")), "text [folder-not-published]", "the root has no page of its own");
-	assert.equal(
-		shown(linksWith({ preserveFolderStructure: false }).links.relativeLink("../ew/")),
-		"text [folder-not-published]",
-	);
 
 	const promoted = linksWith({ publishRootLanding: true }, "Home").links;
 	assert.equal(shown(promoted.relativeLink("../")), "page Home");

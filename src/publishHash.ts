@@ -19,7 +19,6 @@ const PUBLISH_HASH_SCHEMA_VERSION = "dc-storage-v4";
 const RENDER_SETTINGS = [
 	"confluenceBaseUrl",
 	"confluenceParentId",
-	"preserveFolderStructure",
 	"latexRendering",
 	"mermaidQuality",
 ] as const satisfies readonly (keyof ObsidianPluginSettings)[];
