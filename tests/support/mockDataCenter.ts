@@ -45,6 +45,8 @@ export class MockDataCenter {
 	intercept: ((request: MockRequest) => Reply | undefined) | undefined;
 	/** The server this plugin is used with does not. */
 	usesAncestorsOnCreate = false;
+	/** Where a new page starts when the server does not use them. Null is the top of the space. */
+	newPageParent: string | null = PARENT_ID;
 	private nextId = 1000;
 
 	constructor() {
@@ -90,6 +92,12 @@ export class MockDataCenter {
 		return this.live()
 			.map((p) => p.title)
 			.sort();
+	}
+
+	/** Delete a page. Its children go up to its parent. */
+	trash(page: MockPage): void {
+		page.trashed = true;
+		for (const child of this.pages.values()) if (child.parent === page.id) child.parent = page.parent;
 	}
 
 	trashedTitles(): string[] {
@@ -147,7 +155,7 @@ export class MockDataCenter {
 		if (path === "/api/content" && method === "POST") {
 			if (this.titleTaken(body.title, body.type)) return failure(400, "A page with this title already exists");
 			const page = this.addPage({ type: body.type, title: body.title, body: body.body?.storage?.value ?? "" });
-			if (this.usesAncestorsOnCreate) page.parent = body.ancestors?.at(-1)?.id ?? page.parent;
+			page.parent = (this.usesAncestorsOnCreate && body.ancestors?.at(-1)?.id) || this.newPageParent;
 			return { status: 200, json: this.describe(page) };
 		}
 
@@ -170,8 +178,7 @@ export class MockDataCenter {
 			return { status: 200, json: this.describe(page) };
 		}
 		if (rest === "" && method === "DELETE") {
-			page.trashed = true;
-			for (const child of this.pages.values()) if (child.parent === page.id) child.parent = page.parent;
+			this.trash(page);
 			return { status: 204 };
 		}
 

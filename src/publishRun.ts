@@ -9,7 +9,7 @@ import { MermaidRendererPlugin, SettingsLoader } from "@markdown-confluence/lib"
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import { publishProblem } from "./connection";
 import type { DataCenterClient } from "./DataCenterClient";
-import { folderPagePath, readablePath } from "./folderTree";
+import { folderPagePath, isFolderPagePath, readablePath } from "./folderTree";
 import { makeDiagnostic } from "./diagnostics";
 import type { MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
 import { handleOrphanPages } from "./orphanPages";
@@ -22,6 +22,7 @@ import {
 	notesWithForeignIds,
 	ownedLabels,
 	pageOwners,
+	recordPublished,
 	separateReplacedNotes,
 	type PublishRecord,
 } from "./publishState";
@@ -86,8 +87,10 @@ export class PublishRun {
 	/** Note path → why it was not published. A later success removes it. */
 	private readonly failures = new Map<string, Failure>();
 	private readonly hashes = new Map<string, string>();
-	/** Notes whose text the library cannot convert. */
+	/** Notes that cannot be read, or whose text the library cannot convert. */
 	private readonly notConverted = new Set<string>();
+	/** Notes whose page this run has written. */
+	private readonly published = new Set<string>();
 	/** The notes this run has to publish. */
 	private due: ReadonlySet<string> = new Set();
 
@@ -110,10 +113,10 @@ export class PublishRun {
 		const canWriteParent = settings.publishRootLanding && refusal === undefined;
 		const allPaths = await adaptor.computePublishContext(canWriteParent ? parentPage.title : undefined);
 		if (refusal) adaptor.recordDiagnostic(makeDiagnostic("root-landing-refused", "(publish root)", refusal));
-		if (!onlyPath && adaptor.exclusionProblem) {
+		if (adaptor.exclusionProblem) {
 			const { setting, reason } = adaptor.exclusionProblem;
 			throw new Error(
-				`${setting}: ${reason}. Nothing was published, because notes that should be left out would have been published too.`,
+				`${setting}: ${reason}. Nothing was published, because the plugin cannot tell which notes to leave out.`,
 			);
 		}
 		this.results.renamedFiles = adaptor.index.renames;
@@ -126,6 +129,7 @@ export class PublishRun {
 		const publisher = this.publisherFor(owners, parentPage, accountId);
 		await this.publishInBatches(due, publisher);
 		await this.publishWaiting(publisher);
+		await this.followFolders(allPaths, publisher, onlyPath === undefined);
 
 		// Only a full publish knows every live note, so only it can tell which pages
 		// have lost theirs.
@@ -200,7 +204,10 @@ export class PublishRun {
 			accountId,
 			owners,
 			ownedLabels: ownedLabels(store.records, settings.confluenceBaseUrl),
-			isTakenCareOf: (path) => this.due.has(path) || Boolean(store.records[path]?.hash),
+			isTakenCareOf: (path, pageId) => {
+				const record = store.records[path];
+				return this.due.has(path) || (record?.pageId === pageId && record.hash !== "");
+			},
 		});
 	}
 
@@ -255,6 +262,28 @@ export class PublishRun {
 		}
 	}
 
+	/**
+	 * A folder can have another page now, because its landing note was replaced or its
+	 * page was deleted in Confluence. Notes in it that have not changed were left out,
+	 * and have to follow to that page.
+	 *
+	 * @param now publish them in this run. Otherwise the next full publish does it.
+	 */
+	private async followFolders(paths: string[], publisher: StructuredPublisher, now: boolean): Promise<void> {
+		const { adaptor, store } = this.parts;
+		const left = paths.filter((path) => {
+			const record = store.records[path];
+			const parentId = publisher.pageIds.get(adaptor.index.parentChainOf(path).at(-1) ?? "");
+			return record?.hash && parentId !== undefined && record.parentId !== parentId;
+		});
+		for (const path of left) store.records[path].hash = "";
+		if (!now) return;
+		const skipped = left.filter((path) => !this.due.has(path));
+		this.due = new Set([...this.due, ...skipped]);
+		this.results.skipped = (this.results.skipped ?? 0) - skipped.length;
+		await this.publishInBatches(skipped, publisher);
+	}
+
 	private async publishInBatches(paths: string[], publisher: StructuredPublisher): Promise<void> {
 		const { batchDelayMs, batchSize } = this.parts.settings;
 		const size = Math.max(1, batchSize || 20);
@@ -272,8 +301,8 @@ export class PublishRun {
 	}
 
 	private async publishBatch(batch: string[], publisher: StructuredPublisher): Promise<void> {
-		const { notConverted } = this;
-		const paths = batch.filter((path) => !notConverted.has(path));
+		const { notConverted, published } = this;
+		const paths = batch.filter((path) => !notConverted.has(path) && !published.has(path));
 		const reported = new Set<string>();
 		try {
 			for (const result of paths.length > 0 ? await publisher.publish(paths, notConverted) : []) {
@@ -284,10 +313,11 @@ export class PublishRun {
 				if (!reported.has(path)) this.fail(path, { reason: this.whyMissing(path) });
 			}
 		} catch (error) {
-			if (error instanceof NoteNotConverted && this.due.has(error.path) && !notConverted.has(error.path)) {
+			if (error instanceof NoteNotConverted && !notConverted.has(error.path)) {
 				// Nothing of the batch has been sent yet, so start it again without this note.
+				// One that is not due is the landing note of a folder around the others.
 				notConverted.add(error.path);
-				this.fail(error.path, { reason: `Could not be converted. ${error.reason}` });
+				if (this.due.has(error.path)) this.fail(error.path, { reason: `Could not be converted. ${error.reason}` });
 				return this.publishBatch(paths, publisher);
 			}
 			console.error("[Confluence] A batch failed:", error);
@@ -320,24 +350,30 @@ export class PublishRun {
 			return;
 		}
 		const { adaptor, settings, store } = this.parts;
+		this.failures.delete(path);
+		// Nothing in the vault backs a folder page without a landing note, so a record
+		// would look like that of a deleted note.
+		if (isFolderPagePath(path)) return;
+		if (!adaptor.exists(path)) {
+			this.fail(path, { reason: this.whyMissing(path) });
+			return;
+		}
+
 		const { adfFile } = successfulUploadResult;
 		const pageId = String(adfFile.pageId);
-		// Folder pages without a landing note have a made-up path. Nothing in the
-		// vault backs them, so a record would look like a deleted note.
-		if (!adaptor.exists(path)) return;
-
 		adfFile.pageUrl = pageUrl(settings.confluenceBaseUrl, pageId);
-		this.failures.delete(path);
+		this.published.add(path);
 		this.results.filesUploadResult.push(successfulUploadResult);
 		const isComplete = this.reportDiagrams(path, adfFile.contents) && !publisher.incomplete.has(path);
-		store.records[path] = {
+		recordPublished(store.records, path, {
 			pageId,
 			server: settings.confluenceBaseUrl,
 			// An empty hash never matches, so the note is published again next time.
 			hash: isComplete ? (this.hashes.get(path) ?? "") : "",
 			labels: adaptor.getLabelsFor(path),
+			parentId: publisher.pageIds.get(adaptor.index.parentChainOf(path).at(-1) ?? ""),
 			...(pageId === settings.confluenceParentId ? { isParentPage: true as const } : {}),
-		};
+		});
 	}
 
 	/**
@@ -392,7 +428,7 @@ export class PublishRun {
 		const paths = [...livePaths, ...adaptor.heldBackNotes()];
 		const { kept, orphaned } = detectOrphans(store.records, {
 			paths: new Set(paths),
-			pageIds: new Set(paths.map((path) => adaptor.pageIdOf(path)).filter((id) => id !== undefined)),
+			pageIds: new Set([...paths.flatMap((path) => adaptor.pageIdOf(path) ?? []), ...publisher.pageIds.values()]),
 			parentPageId: settings.confluenceParentId,
 			server: settings.confluenceBaseUrl,
 			isFolderPending: (path) => {

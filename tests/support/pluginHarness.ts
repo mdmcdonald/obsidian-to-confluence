@@ -36,6 +36,9 @@ export class Harness {
 	readonly log: string[] = [];
 	/** Notes Obsidian has not indexed yet, so their metadata is unknown. */
 	readonly unindexed = new Set<string>();
+	/** Files that the system does not let Obsidian read, or write. */
+	readonly unreadable = new Set<string>();
+	readonly readOnly = new Set<string>();
 	private readonly files = new Map<string, VaultFile>();
 
 	constructor(readonly dc: MockDataCenter) {}
@@ -171,7 +174,10 @@ export class Harness {
 			vault: {
 				getMarkdownFiles: () => [...this.files.values()].filter((f) => f.extension === "md"),
 				getAbstractFileByPath: lookup,
-				cachedRead: async (f: VaultFile) => f.raw,
+				cachedRead: async (f: VaultFile) => {
+					if (this.unreadable.has(f.path)) throw new Error(`EACCES: permission denied, open '${f.path}'`);
+					return f.raw;
+				},
 				readBinary: async (f: VaultFile) => new TextEncoder().encode(f.raw).buffer,
 				modify: async (f: VaultFile, raw: string) => this.put(f.path, raw),
 				create: async (path: string, raw: string) => this.put(path, raw),
@@ -205,8 +211,10 @@ export class Harness {
 				onLayoutReady: (callback: () => void) => callback(),
 			},
 			fileManager: {
-				processFrontMatter: async (f: VaultFile, change: (frontmatter: Frontmatter) => void) =>
-					this.setFrontmatter(f.path, change),
+				processFrontMatter: async (f: VaultFile, change: (frontmatter: Frontmatter) => void) => {
+					if (this.readOnly.has(f.path)) throw new Error(`EACCES: permission denied, open '${f.path}'`);
+					this.setFrontmatter(f.path, change);
+				},
 			},
 		};
 	}

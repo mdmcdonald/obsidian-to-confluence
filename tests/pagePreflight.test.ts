@@ -42,7 +42,8 @@ function space(pages: RemotePage[], more: Partial<PreflightContext> = {}) {
 		ownerOf: () => undefined,
 		isRecorded: () => false,
 		titleOf: () => undefined,
-		titleOfFolderWithoutLanding: () => undefined,
+		foreignIdOf: () => undefined,
+		pageOfHeldBackLanding: () => undefined,
 		...more,
 	};
 	return { context, lookups };
@@ -186,14 +187,27 @@ test("a note that still holds its folder's title is published in place of the fo
 });
 
 test("the page of a landing note that cannot be published still holds its folder's notes", async () => {
-	const { context } = space([inside("1", "Sub")], {
+	const { context } = space([inside("1", "The whole of Sub")], {
 		ownerOf: () => "Sub/README.md",
-		titleOfFolderWithoutLanding: (path) => (path === "Sub/README.md" ? "Sub" : undefined),
+		pageOfHeldBackLanding: (path) => (path === "__folder__/Sub" ? "1" : undefined),
 	});
 	const { tree } = await checkPages(root(folder("Sub", [page("Sub/a.md", "a")])), context);
 	assert.deepEqual(outcome(tree), { Sub: "1", a: "new" });
-	const other = await checkPages(root(page("Other/Sub.md", "Sub")), context);
+	const other = await checkPages(root(page("Other/x.md", "The whole of Sub")), context);
 	assert.match(other.refused[0].reason, /used by the page of "Sub\/README\.md", which is not published now/);
+});
+
+test("an id from another address is right when the title fits it as well", async () => {
+	const post = page("a.md", "News", [], { contentType: "blogpost" });
+	const { context } = space([outside("7", "News")], { foreignIdOf: () => "7" });
+	assert.deepEqual(outcome((await checkPages(root(post), context)).tree), { News: "7" });
+	const elsewhere = space([outside("8", "News")], { foreignIdOf: () => "7" });
+	assert.match(
+		(await checkPages(root(post), elsewhere.context)).refused[0].reason,
+		/There is a blog post "News" already/,
+	);
+	const taken = space([outside("7", "News")], { foreignIdOf: () => "7", ownerOf: () => "b.md", titleOf: () => "News" });
+	assert.match((await checkPages(root(post), taken.context)).refused[0].reason, /is also the title of "b\.md"/);
 });
 
 test("two titles that differ only in case do not share a page", async () => {

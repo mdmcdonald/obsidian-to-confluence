@@ -37,8 +37,10 @@ export interface PreflightContext {
 	isRecorded(pageId: string): boolean;
 	/** The title a note is published under in this run. */
 	titleOf(path: string): string | undefined;
-	/** The title of the folder that this note is the landing note of, while it cannot be published. */
-	titleOfFolderWithoutLanding(path: string): string | undefined;
+	/** The page id in a note that has been ignored so far, because it is from another address of Confluence. */
+	foreignIdOf(path: string): string | undefined;
+	/** The page of the landing note of this folder page, while that note cannot be published. */
+	pageOfHeldBackLanding(path: string): string | undefined;
 }
 
 export interface RefusedNote {
@@ -116,6 +118,10 @@ function choosePage(
 	if (holder.id === context.parentPageId) {
 		return { reason: `"${title}" is the title of the parent page itself. Give this note another title.` };
 	}
+	const owner = context.ownerOf(holder.id);
+	// The address in the settings has changed, but the number and the title in the note
+	// still fit together, so this is the same Confluence.
+	if (owner === undefined && context.foreignIdOf(path) === holder.id) return { pageId: holder.id };
 	if (contentType === "page" && !holder.ancestorIds.includes(context.parentPageId)) {
 		return {
 			reason:
@@ -124,7 +130,6 @@ function choosePage(
 		};
 	}
 
-	const owner = context.ownerOf(holder.id);
 	if (owner === undefined || owner === path) {
 		if (known) {
 			return {
@@ -147,8 +152,6 @@ function choosePage(
 		return { reason: sameTitle(title, readablePath(owner)) };
 	}
 	if (ownerTitle === undefined) {
-		// The text of a landing note that cannot be read just now stays on the page of its folder.
-		if (isFolderPagePath(path) && context.titleOfFolderWithoutLanding(owner) === title) return { pageId: holder.id };
 		return {
 			reason:
 				`The title "${title}" is used by the page of "${owner}", which is not published now. ` +
@@ -166,6 +169,10 @@ function choosePage(
 /** Decide which page a note or folder is written to. */
 async function findPage(file: FolderTreeNode["file"], context: PreflightContext): Promise<Outcome> {
 	const { absoluteFilePath: path, contentType, pageTitle: title, pageId } = file;
+	// The folder keeps the page of its landing note, and that keeps its text and title.
+	const heldBack = context.pageOfHeldBackLanding(path);
+	if (heldBack !== undefined && (await context.pageById(heldBack))) return { pageId: heldBack };
+
 	const refusal = pageId && refusedId(String(pageId), path, context);
 	if (refusal) return refusal;
 

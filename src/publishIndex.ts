@@ -11,6 +11,7 @@ import SparkMD5 from "spark-md5";
 import {
 	computeFolderTitles,
 	deriveStructure,
+	folderPagePath,
 	isLandingFileName,
 	titlesExcludingLandings,
 	type DerivedStructure,
@@ -96,7 +97,7 @@ export class PublishIndex {
 			this.setTitle(path, own.title, own.title);
 		}
 
-		this.renames = this.resolveDuplicates(notes, diagnostics);
+		this.renames = this.resolveDuplicates(resolved, diagnostics);
 		if (this.structure) this.titleFolders(this.structure, resolved, diagnostics);
 		if (this.rootLanding && parentPageTitle !== undefined) {
 			this.setTitle(this.rootLanding, parentPageTitle, parentPageTitle);
@@ -124,17 +125,17 @@ export class PublishIndex {
 	 * unrelated note is added. Landing notes are never renamed: their page carries
 	 * the folder's title.
 	 */
-	private resolveDuplicates(notes: readonly NoteSource[], diagnostics: Diagnostic[]): TitleRename[] {
+	private resolveDuplicates(notes: ReadonlyMap<string, ResolvedTitle>, diagnostics: Diagnostic[]): TitleRename[] {
 		const landings = new Set(this.structure?.indexFileByFolder.values());
 		if (this.rootLanding) landings.add(this.rootLanding);
 		// A folder titled from its landing note claims that title, so an ordinary
 		// note with the same one still has to give way.
-		const competes = (path: string) =>
-			!landings.has(path) || (this.settings.folderTitleSource === "landing" && path !== this.rootLanding);
+		const namesFolder = (path: string, { source }: ResolvedTitle) =>
+			this.settings.folderTitleSource === "landing" && path !== this.rootLanding && source !== "filename";
 
 		const byTitle = new Map<string, string[]>();
-		for (const { path } of notes) {
-			if (!competes(path)) continue;
+		for (const [path, resolved] of notes) {
+			if (landings.has(path) && !namesFolder(path, resolved)) continue;
 			const key = titleKey(this.titles.get(path) as string);
 			byTitle.set(key, [...(byTitle.get(key) ?? []), path]);
 		}
@@ -266,7 +267,7 @@ export class PublishIndex {
 	 * lives on without a note behind it.
 	 */
 	titleOfFolderWithoutLanding(path: string): string | undefined {
-		if (!this.structure) return undefined;
+		if (!this.structure || !isPathInFolder(path, this.structure.commonPath)) return undefined;
 		const segments = splitPath(relativeTo(this.structure.commonPath, path));
 		const fileName = segments.pop() ?? "";
 		const folder = segments.join("/");
@@ -300,16 +301,16 @@ export class PublishIndex {
 	}
 
 	/**
-	 * What identifies each page above this one, outermost first. When this changes
-	 * the page has to be published again, because its parent is a different page.
-	 * A folder page with a landing note keeps its page when its title changes, so
-	 * the note identifies it; one without is found by title.
+	 * The path of each page above this one, outermost first. When this changes the
+	 * page has to be published again, because its parent is a different page. A folder
+	 * page with a landing note keeps its page when its title changes, so the note
+	 * identifies it; one without is found by title.
 	 */
 	parentChainOf(path: string): string[] {
 		const chain: string[] = [];
 		for (const folder of this.foldersAround(path)) {
 			const landing = this.structure?.indexFileByFolder.get(folder);
-			if (landing !== path) chain.push(landing ?? `folder:${this.folders.get(folder)?.title ?? folder}`);
+			if (landing !== path) chain.push(landing ?? folderPagePath(this.folders.get(folder)?.title ?? folder));
 		}
 		return chain;
 	}

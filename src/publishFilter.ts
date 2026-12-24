@@ -258,7 +258,8 @@ export function publishStatus(
 export const NOT_PUBLISHED_REASON: Record<Exclude<PublishStatus, "published">, string> = {
 	"not-a-note": "This file is a drawing or the generated check report, which are never published.",
 	"not-indexed": "Obsidian has not indexed this note yet. Try again in a moment.",
-	unreadable: "Obsidian cannot read the properties of this note. Correct the block at the top of the note.",
+	unreadable:
+		"This note or its properties cannot be read. Check the block at the top of the note, and that Obsidian can open it.",
 	"opted-out": "Publishing is turned off for this note (connie-publish: false).",
 	excluded: "An exclusion pattern matches this note. Add connie-publish: true to publish it anyway.",
 	"out-of-scope": 'This note is outside "Folder to publish". Add connie-publish: true to publish it anyway.',

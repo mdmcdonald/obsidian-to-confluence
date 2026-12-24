@@ -121,7 +121,7 @@ stays where it is.
 The plugin never overwrites these pages. It reports the note instead:
 
 - a page that belongs to another note;
-- a page that someone else was the last to edit;
+- a page that someone else was the last to edit, which it does not move either;
 - the parent page and the pages above it. The exception is the root landing note, if you turn
   that on, and only while nobody else has edited the parent page;
 - a page outside the parent page, or a blog post, that only has the same title.

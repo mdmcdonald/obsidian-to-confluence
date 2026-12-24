@@ -26,7 +26,7 @@ import type { Models } from "confluence.js";
 import SparkMD5 from "spark-md5";
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import type { AttachmentRequest } from "./attachments";
-import { isFolderPagePath, readablePath, type FolderTreeNode } from "./folderTree";
+import { folderPagePath, isFolderPagePath, readablePath, type FolderTreeNode } from "./folderTree";
 import { makeDiagnostic } from "./diagnostics";
 import type { DataCenterClient } from "./DataCenterClient";
 import { isPageNotFound } from "./httpError";
@@ -54,8 +54,8 @@ export interface PublishTarget {
 	owners: Map<string, string>;
 	/** Page id → the labels the plugin applied to it, for every page it has published before. */
 	ownedLabels: ReadonlyMap<string, ReadonlySet<string>>;
-	/** Whether the note's page is up to date, or gets its turn later in this run. */
-	isTakenCareOf(path: string): boolean;
+	/** Whether this page of the note is up to date, or gets its turn later in this run. */
+	isTakenCareOf(path: string, pageId: string): boolean;
 }
 
 /** Private members of the library's Publisher that this relies on. It is pinned to 5.5.2. */
@@ -92,8 +92,14 @@ export class StructuredPublisher {
 	readonly incomplete = new Set<string>();
 	/** Made-up path of a folder page → its page id, once this run has found or made it. */
 	readonly folderPages = new Map<string, string>();
+	/** Path of each note and folder page that this run has found or made a page for → its page id. */
+	readonly pageIds = new Map<string, string>();
 	/** Pages this run has written. Folder pages are part of many batches. */
 	private readonly written = new Set<string>();
+	/** Pages this run has made. */
+	private readonly made = new Set<string>();
+	/** Folder page → the page of its landing note, for landing notes that cannot be published now. */
+	private readonly heldBackLandings: ReadonlyMap<string, string>;
 	/** The library's publisher, which writes one page at a time. */
 	private readonly writer: PageWriter;
 	/** The notes, as the library wants them. It asks for the whole publish set only in the method that this class replaces. */
@@ -109,6 +115,13 @@ export class StructuredPublisher {
 		this.loadable = notes as unknown as LoaderAdaptor;
 		this.writer = new Publisher(this.loadable, loader, client, plugins) as unknown as PageWriter;
 		this.writer.myAccountId = target.accountId;
+		const { index } = notes;
+		this.heldBackLandings = new Map(
+			[...target.owners].flatMap(([pageId, path]) => {
+				const title = index.titleOf(path) === undefined ? index.titleOfFolderWithoutLanding(path) : undefined;
+				return title === undefined ? [] : [[folderPagePath(title), pageId] as const];
+			}),
+		);
 	}
 
 	/**
@@ -127,6 +140,7 @@ export class StructuredPublisher {
 		const pages = await this.readyToWrite(tree, fetched);
 		for (const { file } of pages) {
 			const { absoluteFilePath: path, pageId } = file;
+			this.pageIds.set(path, pageId);
 			if (isFolderPagePath(path)) {
 				if (owners.has(pageId)) continue; // since an earlier batch, or by a landing note that cannot be read
 				this.folderPages.set(path, pageId);
@@ -139,16 +153,18 @@ export class StructuredPublisher {
 			if (this.written.has(pageId)) return false;
 			// The page of a landing note that cannot be read just now keeps its text.
 			if (isFolderPagePath(path)) return owners.get(pageId) === path;
+			if (inBatch.has(path)) return true;
 			// A landing note from outside this batch is only here to place its folder.
-			return inBatch.has(path) || !this.target.isTakenCareOf(path);
+			return !notConverted.has(path) && !this.target.isTakenCareOf(path, pageId);
 		});
 		const results = await Promise.all(due.map((page) => this.writePage(page)));
 		const failed = due.filter((_, index) => !results[index].successfulUploadResult);
 
 		// Over every page, not only the ones just written, so that a folder's page is
-		// in its place when a single note is published. A page that could not be written
-		// can be someone else's, so it stays where it is.
-		const misplaced = await this.moveMisplacedPages(pages.filter((page) => !failed.includes(page)));
+		// in its place when a single note is published. A page that someone else has edited
+		// since stays where it is.
+		const isOurs = ({ lastUpdatedBy }: ConfluenceNode) => lastUpdatedBy === this.target.accountId;
+		const misplaced = await this.moveMisplacedPages(pages.filter((page) => isOurs(page) && !failed.includes(page)));
 		this.retryFolderPages(pages, new Set([...failed.map(({ file }) => file.pageId), ...misplaced]), inBatch);
 
 		const freed = lifted.filter((path) =>
@@ -181,7 +197,8 @@ export class StructuredPublisher {
 			ownerOf: (pageId) => owners.get(pageId),
 			isRecorded: (pageId) => ownedLabels.has(pageId),
 			titleOf: (path) => this.notes.index.titleOf(path),
-			titleOfFolderWithoutLanding: (path) => this.notes.index.titleOfFolderWithoutLanding(path),
+			foreignIdOf: (path) => this.notes.foreignIdOf(path),
+			pageOfHeldBackLanding: (path) => this.heldBackLandings.get(path),
 			pageById: async (id) => {
 				try {
 					return keep(await this.client.content.getContentById({ id, expand: LOOKUP_FIELDS }));
@@ -209,7 +226,9 @@ export class StructuredPublisher {
 				body: { atlas_doc_format: { value: JSON.stringify(BLANK_PAGE), representation: "atlas_doc_format" } },
 				expand: PAGE_FIELDS,
 			});
-			return keep({ ...content, space: { key: parentPage.spaceKey } } as Models.Content).id;
+			const { id } = keep({ ...content, space: { key: parentPage.spaceKey } } as Models.Content);
+			this.made.add(id);
+			return id;
 		});
 		return { tree: made.tree, refused: [...checked.refused, ...made.refused], lifted: checked.lifted, fetched };
 	}
@@ -235,7 +254,16 @@ export class StructuredPublisher {
 			// A note only gets the id of a page that it may write to.
 			updateMarkdownValues: async (path, values) => {
 				const isOurs = fetched.get(String(values.pageId))?.version?.by?.accountId === accountId;
-				if (isOurs) await this.notes.updateMarkdownValues(path, values);
+				if (!isOurs) return;
+				try {
+					await this.notes.updateMarkdownValues(path, values);
+				} catch (error) {
+					// The record knows the page as well, as long as the note keeps its path.
+					this.incomplete.add(path);
+					this.notes.recordDiagnostic(
+						makeDiagnostic("page-id-not-saved", path, String(values.pageId), errorText(error)),
+					);
+				}
 			},
 		};
 		return ensureAllFilesExistInConfluence(
@@ -362,7 +390,7 @@ export class StructuredPublisher {
 	 */
 	private async moveMisplacedPages(pages: ConfluenceNode[]): Promise<string[]> {
 		const misplaced: string[] = [];
-		for (const { pageId, targetId, title, path } of planReparents(pages)) {
+		for (const { pageId, targetId, title, path } of planReparents(pages, (id) => this.made.has(id))) {
 			try {
 				await this.client.sendRequest({ url: `/api/content/${pageId}/move/append/${targetId}`, method: "PUT" });
 			} catch (error) {

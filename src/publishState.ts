@@ -23,6 +23,8 @@ export interface PublishRecord {
 	 * a republish (F8). Absent on records written before label ownership existed.
 	 */
 	labels?: string[];
+	/** The page that this one was put under. Absent when that is the configured parent page. */
+	parentId?: string;
 	/**
 	 * The note was written into the configured parent page (root landing). The
 	 * plugin did not create that page, so it must never remove it, even after
@@ -73,11 +75,16 @@ export function notesWithForeignIds(
 	});
 }
 
+/** A path that no note has, for the record of a page whose note has lost its path to another one. */
+function pathOfReplaced(path: string, { pageId }: PublishRecord): string {
+	return `${path} (page ${pageId}).md`;
+}
+
 /**
  * When a note is deleted and another one is given its name, the record at that
  * path is about the page of the first, while the second carries the id of its own.
- * Move such a record to a path that no note has. The old page then counts as one
- * whose note is gone, and publishing the second note does not erase the record.
+ * Move such a record out of the way. The old page then counts as one whose note is
+ * gone, and publishing the second note does not erase the record.
  */
 export function separateReplacedNotes(
 	records: Readonly<Record<string, PublishRecord>>,
@@ -89,9 +96,27 @@ export function separateReplacedNotes(
 			const id = pageIdOf(path);
 			// The parent page's id is never written into its note.
 			const isReplaced = id !== undefined && id !== record.pageId && !record.isParentPage && isOnServer(record, server);
-			return [isReplaced ? `${path} (page ${record.pageId}).md` : path, record];
+			return [isReplaced ? pathOfReplaced(path, record) : path, record];
 		}),
 	);
+}
+
+/** Record in place that a note has been published. */
+export function recordPublished(
+	records: Record<string, PublishRecord>,
+	path: string,
+	record: PublishRecord & { server: string },
+): void {
+	const previous = records[path];
+	// The page of another note that had this path. The new one had no id to tell them apart.
+	if (previous && previous.pageId !== record.pageId && !previous.isParentPage && isOnServer(previous, record.server)) {
+		records[pathOfReplaced(path, previous)] = previous;
+	}
+	// The page shows this note now, so any other one that it showed has to be published again.
+	for (const other of Object.values(records)) {
+		if (other.pageId === record.pageId && isOnServer(other, record.server)) other.hash = "";
+	}
+	records[path] = record;
 }
 
 /**
@@ -136,7 +161,7 @@ export function pageOwners(
 export interface LivePages {
 	/** Every currently-publishable note path. */
 	paths: ReadonlySet<string>;
-	/** Page ids those notes carry in their frontmatter (`connie-page-id`). */
+	/** The pages of those notes: the ids they carry, and the pages this publish has found for them. */
 	pageIds: ReadonlySet<string>;
 	/** The configured parent page. */
 	parentPageId: string;
