@@ -6,7 +6,7 @@ import type { ChildrenMacroMode } from "./folderTree";
 import type { PNGQuality } from "./MermaidElectronPNGRenderer";
 import { vaultPath } from "./paths";
 import type { DeletedNoteAction } from "./publishResults";
-import { withoutFolderRecords, type PublishRecord } from "./publishState";
+import { migrateRecords, type PublishRecord } from "./publishState";
 import type { LabelSources } from "./taxonomyLabels";
 import type { ConsumeFirstHeading, TitleSource } from "./titleResolution";
 
@@ -134,7 +134,7 @@ export function settingsFrom(stored: Readonly<Record<string, unknown>> | null | 
 	const saved = Object.fromEntries(Object.entries(stored ?? {}).filter(([, value]) => value != null));
 	const settings: ObsidianPluginSettings = { ...structuredClone(DEFAULT_SETTINGS), ...saved };
 	settings.labelSources = { ...DEFAULT_SETTINGS.labelSources, ...settings.labelSources };
-	settings.publishedPages = withoutFolderRecords(settings.publishedPages);
+	settings.publishedPages = migrateRecords(settings.publishedPages, settings.confluenceParentId.trim());
 
 	// The library's own switch for titles from headings, from before "Page title
 	// source" existed. It also removed the heading that became the title.

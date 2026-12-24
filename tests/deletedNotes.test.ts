@@ -284,3 +284,80 @@ test("a failed trash is reported and retried", async () => {
 	h.dc.intercept = undefined;
 	assert.deepEqual((await h.publish()).orphansHandled?.removed, [id]);
 });
+
+for (const [change, apply] of Object.entries<(h: Awaited<ReturnType<typeof startPlugin>>) => unknown>({
+	"in the same publish": () => undefined,
+	"when one note is published": (h) => h.publish("Docs/Radar/part.md"),
+	"while pages are only reported": async (h) => {
+		await h.configure({ onDeletedNote: "report" });
+		await h.publish();
+		await h.configure(TRASH);
+	},
+	"though someone else edited it": (h) => (h.dc.page("Radar").lastEditor = "alice"),
+})) {
+	test(`the page of a deleted note that becomes a folder's page is kept, ${change}`, async () => {
+		const h = await startPlugin({ "Docs/Radar.md": "Overview", "Docs/z.md": "Z" }, TRASH);
+		await h.publish();
+		h.remove("Docs/Radar.md");
+		h.write("Docs/Radar/part.md", "Part");
+		await apply(h);
+
+		await h.publish();
+		const { orphansHandled } = await h.publish();
+
+		assert.deepEqual(h.dc.trashedTitles(), []);
+		assert.equal(orphansHandled, null);
+		assert.deepEqual(h.dc.breadcrumb("part"), ["Home", "Radar", "part"]);
+	});
+}
+
+test("a moved note keeps its page while Obsidian cannot give its properties", async () => {
+	for (const state of ["not indexed", "not valid"]) {
+		const h = await startPlugin({ "Docs/a.md": "A", "Docs/z.md": "Z" }, TRASH);
+		await h.publish();
+		const id = h.pageId("Docs/a.md");
+		if (state === "not indexed") {
+			h.move("Docs/a.md", "Docs/b.md");
+			h.unindexed.add("Docs/b.md");
+		} else {
+			h.remove("Docs/a.md");
+			h.write("Docs/b.md", `---\ntitle: a: b\nconnie-page-id: "${id}"\n---\nA`);
+		}
+		await h.publish();
+		assert.deepEqual(h.dc.trashedTitles(), [], state);
+
+		h.unindexed.clear();
+		h.write("Docs/b.md", { frontmatter: { "connie-page-id": id }, body: "A" });
+		await h.publish();
+		assert.equal(h.dc.page("b").id, id, state);
+	}
+});
+
+test("when another note is given the name of a deleted one, the old page goes and the new one stays", async () => {
+	for (const titles of [
+		{},
+		{ old: { "connie-title": "Guide 2025" }, new: { "connie-title": "Guide 2026" } },
+	] as const) {
+		const h = await startPlugin(
+			{
+				"Docs/guide.md": { frontmatter: "old" in titles ? titles.old : {}, body: "Old" },
+				"Docs/guide-v2.md": { frontmatter: "new" in titles ? titles.new : {}, body: "New" },
+			},
+			TRASH,
+		);
+		await h.publish();
+		const [oldId, newId] = [h.pageId("Docs/guide.md"), h.pageId("Docs/guide-v2.md")];
+		h.remove("Docs/guide.md");
+		h.move("Docs/guide-v2.md", "Docs/guide.md");
+
+		const { failedFiles } = await h.publish("Docs/guide.md");
+		if (failedFiles.length > 0)
+			assert.match(failedFiles[0].reason, new RegExp(`already used by Confluence page ${oldId}`));
+		const { orphansHandled } = await h.publish();
+		assert.deepEqual(orphansHandled?.removed, [oldId]);
+
+		assert.deepEqual((await h.publish()).failedFiles, []);
+		assert.equal(h.dc.page("old" in titles ? "Guide 2026" : "guide").id, newId);
+		assert.deepEqual(Object.keys(h.plugin.settings.publishedPages), ["Docs/guide.md"]);
+	}
+});

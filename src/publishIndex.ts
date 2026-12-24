@@ -21,7 +21,7 @@ import { makeDiagnostic, type LinkDiagnostic } from "./linkDiagnostics";
 import { baseName, isPathInFolder, relativeTo, splitPath } from "./paths";
 import type { ObsidianPluginSettings } from "./settings";
 import { stripQuotes } from "./text";
-import { resolveTitle, withTitleSuffix, type ResolvedTitle } from "./titleResolution";
+import { resolveTitle, titleKey, withTitleSuffix, type ResolvedTitle } from "./titleResolution";
 
 type Frontmatter = Readonly<Record<string, unknown>>;
 
@@ -135,15 +135,16 @@ export class PublishIndex {
 		const byTitle = new Map<string, string[]>();
 		for (const { path } of notes) {
 			if (!competes(path)) continue;
-			const title = this.titles.get(path) as string;
-			byTitle.set(title, [...(byTitle.get(title) ?? []), path]);
+			const key = titleKey(this.titles.get(path) as string);
+			byTitle.set(key, [...(byTitle.get(key) ?? []), path]);
 		}
 
 		const renames: TitleRename[] = [];
-		for (const [title, paths] of byTitle) {
+		for (const paths of byTitle.values()) {
 			if (paths.length < 2) continue;
 			for (const path of paths) {
 				if (landings.has(path)) continue;
+				const title = this.titles.get(path) as string;
 				if (this.settings.deduplicateTitles) {
 					const renamedTitle = withTitleSuffix(title, ` (${SparkMD5.hash(path).substring(0, 6)})`);
 					renames.push({ filePath: path, originalTitle: title, renamedTitle });

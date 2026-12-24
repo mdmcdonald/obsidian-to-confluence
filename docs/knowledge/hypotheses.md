@@ -14,12 +14,6 @@ Every entry is UNVERIFIED. Each gives the test that would settle it. All of them
 
 **Test.** Publish a note with a table and a heading in a list item. The page must show both in the item, and still do so after an edit in the Confluence editor.
 
-## The server treats titles that differ only in case as the same
-
-**24 December 2026. No confirmations.** `src/publishIndex.ts` compares titles with regard to case, so "Radar" and "radar" both keep their plain title. If the server takes them for one title, the second page fails or is refused. No two titles in the corpus differ only in case.
-
-**Test.** Create the pages "Title test" and "title test" in one space. If the second is refused, compare titles without regard to case in `resolveDuplicates`.
-
 ## The code macro shows an error for a language that it does not know
 
 **24 December 2026. No confirmations.** The converter passes on every language name except `mermaid`. In the corpus, `gherkin` is the only name that Confluence may not know, in one block.

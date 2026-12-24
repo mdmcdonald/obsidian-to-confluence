@@ -165,11 +165,11 @@ test("a shortened title is reported once, and not for a landing note that never 
 test("notes are found by file name in any case, and by graph id", () => {
 	const index = indexOf({
 		"r/b/Radar.md": { frontmatter: { id: '"se:Radar"' } },
-		"r/a/radar.md": {},
+		"r/c/radar.md": {},
 		"r/A/index.md": { frontmatter: { id: 42 } },
 		"r/A/x.md": {},
 	});
-	assert.deepEqual(index.pathsNamed("RADAR"), ["r/a/radar.md", "r/b/Radar.md"]);
+	assert.deepEqual(index.pathsNamed("RADAR"), ["r/b/Radar.md", "r/c/radar.md"]);
 	assert.deepEqual(index.pathsNamed("gone"), []);
 	assert.equal(index.titleOfId("se:Radar"), index.titleOf("r/b/Radar.md"));
 	assert.equal(index.titleOfId("42"), "A", "a landing note's id leads to the folder page");

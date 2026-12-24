@@ -2,7 +2,7 @@
  * An in-memory Confluence Data Center, limited to the REST calls the plugin makes.
  *
  * It copies the behaviour that has mattered in practice: titles are unique in a
- * space, `ancestors` is ignored on create and update, only the move endpoint
+ * space, whatever their case, `ancestors` is ignored on create and update, only the move endpoint
  * re-parents a page, and trashing a page lifts its children to its parent.
  */
 
@@ -141,13 +141,11 @@ export class MockDataCenter {
 	private handle({ method, path, query, body }: MockRequest): Reply {
 		if (path === "/api/user/current") return { status: 200, json: { username: SERVICE_ACCOUNT } };
 		if (path === "/api/content" && method === "GET") {
-			const results = this.live()
-				.filter((p) => p.title === query.get("title") && p.type === query.get("type"))
-				.map((p) => this.describe(p));
+			const results = this.withTitle(query.get("title"), query.get("type")).map((p) => this.describe(p));
 			return { status: 200, json: { results } };
 		}
 		if (path === "/api/content" && method === "POST") {
-			if (this.titleTaken(body.title)) return failure(400, "A page with this title already exists");
+			if (this.titleTaken(body.title, body.type)) return failure(400, "A page with this title already exists");
 			const page = this.addPage({ type: body.type, title: body.title, body: body.body?.storage?.value ?? "" });
 			if (this.usesAncestorsOnCreate) page.parent = body.ancestors?.at(-1)?.id ?? page.parent;
 			return { status: 200, json: this.describe(page) };
@@ -164,7 +162,7 @@ export class MockDataCenter {
 		if (rest === "" && method === "GET") return { status: 200, json: this.describe(page) };
 		if (rest === "" && method === "PUT") {
 			if (body.version?.number !== page.version + 1) return failure(409, "Version must be incremented on update");
-			if (this.titleTaken(body.title, page.id)) return failure(400, "A page with this title already exists");
+			if (this.titleTaken(body.title, page.type, page.id)) return failure(400, "A page with this title already exists");
 			page.version++;
 			page.lastEditor = SERVICE_ACCOUNT;
 			page.title = body.title;
@@ -179,6 +177,9 @@ export class MockDataCenter {
 
 		const move = rest.match(/^\/move\/append\/([^/]+)$/);
 		if (move && method === "PUT") {
+			if (move[1] === page.id || this.ancestorsOf(move[1]).includes(page.id)) {
+				return failure(400, "A page cannot be moved below itself");
+			}
 			page.parent = move[1];
 			return { status: 200, json: { pageId: page.id } };
 		}
@@ -215,20 +216,28 @@ export class MockDataCenter {
 		return failure(500, `Unmodelled request: ${method} ${rest} on page ${page.id}`);
 	}
 
-	private titleTaken(title: string, exceptId?: string): boolean {
-		return this.live().some((p) => p.title === title && p.id !== exceptId);
+	private withTitle(title: string | null, type: string | null): MockPage[] {
+		return this.live().filter((p) => p.title.toLowerCase() === title?.toLowerCase() && p.type === type);
+	}
+
+	private titleTaken(title: string, type: string, exceptId?: string): boolean {
+		return this.withTitle(title, type).some(({ id }) => id !== exceptId);
+	}
+
+	/** Ids, root first. */
+	private ancestorsOf(pageId: string): string[] {
+		const parent = this.pages.get(pageId)?.parent;
+		return parent ? [...this.ancestorsOf(parent), parent] : [];
 	}
 
 	private describe(page: MockPage) {
-		const ancestors: { id: string }[] = [];
-		for (let id = page.parent; id; id = this.pages.get(id)?.parent ?? null) ancestors.unshift({ id });
 		return {
 			id: page.id,
 			type: page.type,
 			title: page.title,
 			space: { key: "DOCS" },
 			version: { number: page.version, by: { username: page.lastEditor } },
-			ancestors,
+			ancestors: this.ancestorsOf(page.id).map((id) => ({ id })),
 			body: { storage: { value: page.body, representation: "storage" } },
 		};
 	}

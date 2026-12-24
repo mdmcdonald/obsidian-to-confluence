@@ -9,14 +9,22 @@ import { MermaidRendererPlugin, SettingsLoader } from "@markdown-confluence/lib"
 import type ObsidianAdaptor from "./adaptors/obsidian";
 import { publishProblem } from "./connection";
 import type { DataCenterClient } from "./DataCenterClient";
-import { readablePath } from "./folderTree";
+import { folderPagePath, readablePath } from "./folderTree";
 import { makeDiagnostic } from "./linkDiagnostics";
 import type { MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
 import { handleOrphanPages } from "./orphanPages";
 import { codeBlocks, NoteNotConverted, type AdfNode } from "./parsedPage";
 import { NOT_PUBLISHED_REASON } from "./publishFilter";
 import type { OrphanSummary, UploadResults } from "./publishResults";
-import { detectOrphans, isOnServer, ownedLabels, pageOwners, type PublishRecord } from "./publishState";
+import {
+	detectOrphans,
+	isOnServer,
+	notesWithForeignIds,
+	ownedLabels,
+	pageOwners,
+	separateReplacedNotes,
+	type PublishRecord,
+} from "./publishState";
 import { rootLandingRefusal, type ParentPage } from "./rootLanding";
 import type { ObsidianPluginSettings } from "./settings";
 import { StructuredPublisher, type PageResult } from "./StructuredPublisher";
@@ -82,8 +90,6 @@ export class PublishRun {
 	private readonly notConverted = new Set<string>();
 	/** The notes this run has to publish. */
 	private due: ReadonlySet<string> = new Set();
-	/** Title → id of every page this run wrote, folder pages included. */
-	private readonly pageIdByTitle = new Map<string, string>();
 
 	constructor(private readonly parts: PublishRunParts) {}
 
@@ -97,7 +103,6 @@ export class PublishRun {
 		const problem = publishProblem(settings);
 		if (problem) throw new Error(problem);
 		const { parentPage, accountId } = await this.connect();
-		this.ignoreForeignPageIds();
 
 		// Titles and link targets depend on every note, so this covers the whole
 		// publish set even when one note is published.
@@ -112,27 +117,21 @@ export class PublishRun {
 			);
 		}
 		this.results.renamedFiles = adaptor.index.renames;
+		if (!onlyPath) this.reportNotIndexed();
 
+		const owners = this.settleOwnership(allPaths);
 		const canSkip = !onlyPath && settings.skipUnchanged && !force;
-		const due = await this.notesToPublish(onlyPath ? [onlyPath] : allPaths, canSkip);
+		const due = await this.notesToPublish(onlyPath ? [onlyPath] : allPaths, canSkip ? owners : undefined);
 		this.due = new Set(due);
-		const publisher = this.publisherFor(allPaths, parentPage, accountId);
+		const publisher = this.publisherFor(owners, parentPage, accountId);
 		await this.publishInBatches(due, publisher);
-
-		// A note whose title was still held by another note's page can go ahead once
-		// that page has its new title.
-		const wasPublished = new Set(this.results.filesUploadResult.map(({ adfFile }) => adfFile.absoluteFilePath));
-		const waiting = [...this.failures].filter(([, { waitsFor }]) => waitsFor && wasPublished.has(waitsFor));
-		await this.publishInBatches(
-			waiting.map(([path]) => path),
-			publisher,
-		);
+		await this.publishWaiting(publisher);
 
 		// Only a full publish knows every live note, so only it can tell which pages
 		// have lost theirs.
 		if (!onlyPath && !this.parts.isStopped()) {
 			try {
-				this.results.orphansHandled = await this.removeDeletedNotes(allPaths);
+				this.results.orphansHandled = await this.removeDeletedNotes(allPaths, publisher);
 				await store.save();
 			} catch (error) {
 				console.error("[Confluence] Could not check for pages whose note is gone:", error);
@@ -153,7 +152,8 @@ export class PublishRun {
 		const { id: accountId } = await client.currentAccount();
 		const id = settings.confluenceParentId;
 		try {
-			const page = await client.content.getContentById({ id, expand: ["space", "version", "body.storage"] });
+			const expand = ["space", "version", "body.storage", "ancestors"];
+			const page = await client.content.getContentById({ id, expand });
 			if (!page.space?.key) throw new Error("Confluence did not say which space it is in.");
 			const parentPage = {
 				id: String(page.id),
@@ -161,6 +161,7 @@ export class PublishRun {
 				spaceKey: page.space.key,
 				version: page.version?.number ?? 1,
 				body: page.body?.storage?.value ?? "",
+				ancestorIds: (page.ancestors ?? []).map((ancestor) => String(ancestor.id)),
 				lastEditor: page.version?.by?.accountId,
 			};
 			return { parentPage, accountId };
@@ -169,42 +170,53 @@ export class PublishRun {
 		}
 	}
 
-	/**
-	 * Page ids from another Confluence mean nothing on this one, where they can
-	 * belong to any page. Find those notes' pages by title instead.
-	 */
-	private ignoreForeignPageIds(): void {
+	/** Work out which note each known page belongs to: page id → path. */
+	private settleOwnership(allPaths: string[]): Map<string, string> {
 		const { adaptor, settings, store } = this.parts;
-		for (const [path, record] of Object.entries(store.records)) {
-			if (isOnServer(record, settings.confluenceBaseUrl) || adaptor.pageIdOf(path) !== record.pageId) continue;
-			adaptor.foreignPageIds.add(path);
+		const server = settings.confluenceBaseUrl;
+		const pageIdOf = (path: string) => adaptor.pageIdOf(path);
+		// Page ids from another Confluence can belong to any page on this one. Those
+		// notes' pages are found by title instead.
+		const foreign = notesWithForeignIds(adaptor.allNotes(), pageIdOf, store.records, server);
+		for (const path of foreign) adaptor.foreignPageIds.add(path);
+		store.records = separateReplacedNotes(store.records, pageIdOf, server);
+		return pageOwners([...allPaths, ...adaptor.heldBackNotes()], pageIdOf, store.records, server);
+	}
+
+	/** Nothing is known about these notes yet, not even whether they are to be published. */
+	private reportNotIndexed(): void {
+		const { adaptor } = this.parts;
+		for (const path of adaptor.notesWithStatus("not-indexed")) {
+			if (!adaptor.needsOptIn(path)) this.failures.set(path, { reason: NOT_PUBLISHED_REASON["not-indexed"] });
 		}
 	}
 
-	private publisherFor(allPaths: string[], parentPage: ParentPage, accountId: string): StructuredPublisher {
+	private publisherFor(owners: Map<string, string>, parentPage: ParentPage, accountId: string): StructuredPublisher {
 		const { adaptor, client, diagrams, settings, store } = this.parts;
 		const loader = new LibrarySettings(settings);
 		const plugins = [new MermaidRendererPlugin(diagrams)];
-		// A note that cannot be read just now still has its page.
-		const holders = [...allPaths, ...adaptor.notesWithStatus("not-indexed", "unreadable")];
 		return new StructuredPublisher(adaptor, loader, client, plugins, {
 			parentPage,
 			accountId,
-			owners: pageOwners(holders, (path) => adaptor.pageIdOf(path), store.records, settings.confluenceBaseUrl),
-			ownedLabels: ownedLabels(store.records),
+			owners,
+			ownedLabels: ownedLabels(store.records, settings.confluenceBaseUrl),
 			isTakenCareOf: (path) => this.due.has(path) || Boolean(store.records[path]?.hash),
 		});
 	}
 
-	/** Hash every note, and leave out the ones whose page is up to date. */
-	private async notesToPublish(paths: string[], canSkip: boolean): Promise<string[]> {
+	/**
+	 * Hash every note, and leave out the ones whose page is up to date.
+	 *
+	 * @param owners given when notes may be left out.
+	 */
+	private async notesToPublish(paths: string[], owners?: ReadonlyMap<string, string>): Promise<string[]> {
 		const due: string[] = [];
 		for (const path of paths) {
 			if (this.parts.isStopped()) return [];
 			try {
 				const hash = await this.parts.adaptor.computePublishHash(path);
 				this.hashes.set(path, hash);
-				if (canSkip && this.isUnchanged(path, hash)) {
+				if (owners && this.isUnchanged(path, hash, owners)) {
 					this.results.skipped = (this.results.skipped ?? 0) + 1;
 					continue;
 				}
@@ -217,13 +229,30 @@ export class PublishRun {
 	}
 
 	/** Whether the page this note was last published to still shows what it would show now. */
-	private isUnchanged(path: string, hash: string): boolean {
+	private isUnchanged(path: string, hash: string, owners: ReadonlyMap<string, string>): boolean {
 		const record = this.parts.store.records[path];
 		if (!record?.pageId || record.hash !== hash) return false;
-		// The author pointed the note at another page. The parent page's id is never
-		// written into the note.
-		const pageId = this.parts.adaptor.pageIdOf(path);
-		return pageId === undefined || pageId === record.pageId || record.isParentPage === true;
+		// The page can belong to another note by now, or the author has pointed this one
+		// at another page. The parent page has no owner, as its id is not in any note.
+		return record.isParentPage === true || owners.get(record.pageId) === path;
+	}
+
+	/**
+	 * Publish the notes whose title was still held by the page of another note, when
+	 * that page has its new title. That can free the title for the next one.
+	 */
+	private async publishWaiting(publisher: StructuredPublisher): Promise<void> {
+		const { filesUploadResult } = this.results;
+		let before = -1;
+		while (filesUploadResult.length > before) {
+			before = filesUploadResult.length;
+			const wasPublished = new Set(filesUploadResult.map(({ adfFile }) => adfFile.absoluteFilePath));
+			const waiting = [...this.failures].filter(([, { waitsFor }]) => waitsFor && wasPublished.has(waitsFor));
+			await this.publishInBatches(
+				waiting.map(([path]) => path),
+				publisher,
+			);
+		}
 	}
 
 	private async publishInBatches(paths: string[], publisher: StructuredPublisher): Promise<void> {
@@ -264,10 +293,23 @@ export class PublishRun {
 			console.error("[Confluence] A batch failed:", error);
 			for (const path of paths) this.fail(path, { reason: errorText(error) });
 		}
+		this.releaseFolderPages(publisher);
 		try {
 			await this.parts.store.save();
 		} catch (error) {
 			console.warn("[Confluence] Could not save the publish records after a batch:", error);
+		}
+	}
+
+	/**
+	 * A folder without a landing note can take over the page of a deleted note with its
+	 * title. The page is in use again, so the clean-up must not find it in that note's record.
+	 */
+	private releaseFolderPages(publisher: StructuredPublisher): void {
+		const { settings, store } = this.parts;
+		const inUse = new Set(publisher.folderPages.values());
+		for (const [path, record] of Object.entries(store.records)) {
+			if (inUse.has(record.pageId) && isOnServer(record, settings.confluenceBaseUrl)) delete store.records[path];
 		}
 	}
 
@@ -280,7 +322,6 @@ export class PublishRun {
 		const { adaptor, settings, store } = this.parts;
 		const { adfFile } = successfulUploadResult;
 		const pageId = String(adfFile.pageId);
-		this.pageIdByTitle.set(adfFile.pageTitle, pageId);
 		// Folder pages without a landing note have a made-up path. Nothing in the
 		// vault backs them, so a record would look like a deleted note.
 		if (!adaptor.exists(path)) return;
@@ -338,7 +379,7 @@ export class PublishRun {
 	 * Find pages whose note is gone, report or trash them as the settings say, and
 	 * forget the ones that are gone.
 	 */
-	private async removeDeletedNotes(livePaths: string[]): Promise<OrphanSummary | null> {
+	private async removeDeletedNotes(livePaths: string[], publisher: StructuredPublisher): Promise<OrphanSummary | null> {
 		const { adaptor, client, settings, store } = this.parts;
 		const tracked = Object.keys(store.records).length;
 		// Nothing to publish but pages tracked is far more likely to be a wrong
@@ -348,17 +389,15 @@ export class PublishRun {
 			return null;
 		}
 
-		// Nobody chose to unpublish these, so their pages are left alone.
-		const undecided = adaptor.notesWithStatus("out-of-scope", "not-indexed", "unreadable");
-		const paths = [...livePaths, ...undecided];
+		const paths = [...livePaths, ...adaptor.heldBackNotes()];
 		const { kept, orphaned } = detectOrphans(store.records, {
 			paths: new Set(paths),
 			pageIds: new Set(paths.map((path) => adaptor.pageIdOf(path)).filter((id) => id !== undefined)),
 			parentPageId: settings.confluenceParentId,
 			server: settings.confluenceBaseUrl,
-			folderPageId: (path) => {
+			isFolderPending: (path) => {
 				const title = adaptor.index.titleOfFolderWithoutLanding(path);
-				return title === undefined ? undefined : (this.pageIdByTitle.get(title) ?? null);
+				return title !== undefined && !publisher.folderPages.has(folderPagePath(title));
 			},
 		});
 		const action = settings.onDeletedNote;
