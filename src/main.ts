@@ -1,4 +1,4 @@
-import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
+import { MarkdownView, Notice, Plugin, TFile, type TAbstractFile } from "obsidian";
 import ObsidianAdaptor from "./adaptors/obsidian";
 import { CompletedModal } from "./CompletedModal";
 import { ConfluenceSettingTab } from "./ConfluenceSettingTab";
@@ -252,8 +252,16 @@ export default class ConfluencePlugin extends Plugin {
 	override async onload() {
 		await this.loadSettings();
 		this.adaptor = this.createAdaptor();
-		// The exclusion list file can only be read once the vault has loaded.
-		this.app.workspace.onLayoutReady(() => void this.adaptor.loadExclusionRules());
+		// The exclusion list file can only be read once the vault has loaded. Until then,
+		// every file in it also counts as created.
+		this.app.workspace.onLayoutReady(() => {
+			void this.adaptor.loadExclusionRules();
+			const follow = ({ path }: TAbstractFile) => {
+				if (path === this.adaptor.settings.excludeListFile) void this.adaptor.loadExclusionRules();
+			};
+			this.registerEvent(this.app.vault.on("modify", follow));
+			this.registerEvent(this.app.vault.on("create", follow));
+		});
 
 		this.setupStatusBar();
 
