@@ -137,7 +137,7 @@ function renderSummary(input: DryRunInput, summary: Record<DiagnosticKind, numbe
 function renderOverruledExclusions(input: DryRunInput): string[] {
 	const lines: string[] = ["## Exclusions overruled by a note", ""];
 	if (input.overruledExclusions.length === 0) {
-		lines.push("None — every excluded note is held back.", "");
+		lines.push("None — no excluded note is published.", "");
 		return lines;
 	}
 	lines.push(

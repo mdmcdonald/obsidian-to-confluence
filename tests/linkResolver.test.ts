@@ -26,7 +26,7 @@ function linksWith(settings: Partial<ObsidianPluginSettings> = {}, parentTitle?:
 			if (all.includes(path)) return "file";
 			return path === "" || all.some((file) => file.startsWith(`${path}/`)) ? "folder" : undefined;
 		},
-		isHeldBack: (path) => HELD_BACK.includes(path),
+		isExcluded: (path) => HELD_BACK.includes(path),
 		headingsOf: (path) => (path.endsWith("Antenna.md") ? ["Gain"] : undefined),
 	};
 	const merged = { ...DEFAULT_SETTINGS, folderToPublish: "Docs", ...settings };

@@ -20,7 +20,7 @@ export interface VaultLinks {
 	targetOf(linkpath: string, sourcePath: string): string | undefined;
 	kindOf(path: string): "file" | "folder" | undefined;
 	/** The author chose not to publish this note. */
-	isHeldBack(path: string): boolean;
+	isExcluded(path: string): boolean;
 	/** The headings in a note, as written, or undefined when they are not known. */
 	headingsOf(path: string): readonly string[] | undefined;
 }
@@ -123,7 +123,7 @@ export class LinkResolver implements PageLinks {
 
 	private whyNotPublished(path: string | undefined): DiagnosticKind {
 		if (path === undefined) return "target-not-in-vault";
-		return this.vault.isHeldBack(path) ? "target-excluded" : "target-not-published";
+		return this.vault.isExcluded(path) ? "target-excluded" : "target-not-published";
 	}
 
 	private folder(path: string): LinkDestination {

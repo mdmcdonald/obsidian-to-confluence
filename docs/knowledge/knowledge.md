@@ -1,23 +1,34 @@
 # Facts
 
-Each fact gives the date it was confirmed and where it shows. "The library" is `@markdown-confluence/lib` 5.5.2. "The corpus" is a private set of 855 notes, almost without images, that is converted and published to a simulated Data Center.
+Each fact gives the date it was confirmed and where it shows. "The library" is `@markdown-confluence/lib` 5.5.2. "The main corpus" is the private set of 3,369 notes that the plugin is mainly for. It has almost no images.
 
 ## The library
 
 - **2026-12-24** (`8a5b13f`) `mergeTextNodes` loses the node that follows two text nodes with equal marks. An image or a line break is lost that way, without an error. Nothing may split a text node before the library publishes it.
-- **2026-12-24** (`8a5b13f`) `Publisher.publish` converts notes itself. Whatever `ObsidianAdaptor` does after the conversion is skipped on that route, so `StructuredPublisher` serves both settings of "Preserve folder structure".
+- **2026-12-24** (`8a5b13f`) `Publisher.publish` converts notes itself. Whatever `ObsidianAdaptor` does after the conversion is skipped on that route, so `StructuredPublisher` takes its place.
 - **2026-12-24** (`src/publishState.ts`) It removes every label that it is not given. Labels to keep must be read first and passed in.
-- **2026-12-24** (`8a5b13f`) For an invalid `connie-content-type` or `connie-blog-post-date`, `convertMDtoADF` returns an `Error` as the value of a property. It does not throw.
-- **2026-12-24** It checks `connie-blog-post-date` and then never uses it. No request contains the date of a blog post.
+- **2026-12-24** `Publisher.publishFile` refuses a page that another account was the last to edit, and does not send a page whose converted form is the same as the one on the server.
+- **2026-12-24** (`8a5b13f`) For an invalid property such as `connie-content-type`, `convertMDtoADF` returns an `Error` as the value of a property. It does not throw.
 - **2026-12-24** `ensureAllFilesExistInConfluence` looks up or makes all pages of a batch at once, and one failure ends the batch. It also takes over any page below the parent page that has the right title, whoever it belongs to. A page with that title elsewhere in the space is an error. `src/StructuredPublisher.ts` therefore finds and makes the pages itself, and gives the library only pages that it has fetched.
 - **2026-12-24** Its code mark excludes links, colours and all font styles, so bold text ends at a code span. It also replaces `[ ]` and `[x]` in the code of a list item. Code spans therefore go through it as marks.
 - **2026-12-24** It parses each body cell of a table as Markdown of its own. In `|x|1)|` or `|x|+|`, without spaces and with another row below, the cell makes it loop for ever. `#`, `***` or three backticks without spaces lose their text. `protectCells` in `src/nestedBlocks.ts` puts an invisible character in front.
 - **2026-12-24** (`1f5d621`) It drops a whole list item or quote that holds a table, a heading or a rule, without an error. Its table plugin sets `lineMax` to 1, so every line after a table becomes a paragraph of its own. `src/nestedBlocks.ts` and `src/quoteBlocks.ts` take such blocks out first.
 - **2026-12-24** (`src/sentinels.ts`) It loops for ever on an image in a callout that has text or another image after it. Images therefore go through it as marks.
 - **2026-12-24** It collects the images of a page before any plugin's `load` runs. An image that a processing plugin adds later is never uploaded.
-- **2026-12-24** It reads the start of a numbered list from `order`, but `markdown-it` calls it `start`. Every list therefore starts at 1. In the corpus that affects 9 of 572 lists, in 6 notes. In the 3,904 notes of the whole folder that the corpus is part of, it affects 624 of 2,885 lists, in 41 notes.
+- **2026-12-24** It reads the start of a numbered list from `order`, but `markdown-it` calls it `start`. Every list therefore starts at 1. In a larger set of 3,904 notes that affects 624 of 2,885 lists, in 41 notes.
 - **2026-12-24** (`b6a8551`) It looks for addresses after it has read the formatting, so the one in `~~https://example.com/a~~` counts. An address goes on across `|`, `*`, private-use characters and most other signs, and ends at a control character. `ADDRESS_END` in `src/sentinels.ts` is one.
 - **2026-12-24** (`package-lock.json`) Its parser is `markdown-it` 12.3.2. It does not declare that dependency and gets it through `@atlaskit/editor-common`. The dependency tree also holds versions 13.0.2, 14.1.0 and 14.4.0, so an `npm install` can move the library to another one unless `package.json` pins it.
+
+- **2026-12-24** (`89dbb25`) It brings in Atlassian's client for feature flags, which holds the addresses of Atlassian's services and is never set up. `esbuild.shared.mjs` puts an empty stand-in in its place.
+
+## The main corpus
+
+Measured on 24 December 2026 with the corpus check and a script over the properties.
+
+- **2026-12-24** Two publishes take about 30 seconds and 0.8 GB on a Mac with 8 GB. Three side by side take about a minute. While the Mac was swapping, the same three took more than five.
+- **2026-12-24** The results of a publish used to hold the converted form of every page, about half a gigabyte (`70a17f7`).
+- **2026-12-24** Of the first headings, 2,390 repeat the title as it is, about 800 in another form, 40 have an identifier that the title does not have, and 129 say something else.
+- **2026-12-24** Every value of `subject` is the id of another note. The vocabulary lists tags only, so it used to remove the labels made from `type` on 2,927 pages.
 
 ## Obsidian
 

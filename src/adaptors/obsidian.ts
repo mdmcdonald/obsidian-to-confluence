@@ -79,8 +79,8 @@ export default class ObsidianAdaptor implements NoteLoader {
 	 * ignored until this publish has found or made the page on this one.
 	 */
 	readonly foreignPageIds: Set<string> = new Set();
-	/** Vocabulary allowlist for labels; empty means "no vocabulary configured". */
-	private labelAllowlist: Set<string> = new Set();
+	/** The tags that may become labels. Empty when the settings name no vocabulary file. */
+	private vocabulary: Set<string> = new Set();
 	/** Titles, folders and link targets of the whole publish set, once computePublishContext has run. */
 	index = new PublishIndex([], DEFAULT_SETTINGS);
 	private panels = new MetadataPanels(this.index, []);
@@ -96,7 +96,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 			if (!file) return undefined;
 			return file instanceof TFile ? "file" : "folder";
 		},
-		isHeldBack: (path) => ["opted-out", "excluded"].includes(this.publishStatus(path)),
+		isExcluded: (path) => ["opted-out", "excluded"].includes(this.publishStatus(path)),
 		headingsOf: (path) => {
 			const cache = this.metadataCache.getCache(path);
 			return cache ? (cache.headings ?? []).map(({ heading }) => heading) : undefined;
@@ -205,17 +205,17 @@ export default class ObsidianAdaptor implements NoteLoader {
 	}
 
 	/**
-	 * Read the configured label vocabulary file (if any). When it cannot be read,
+	 * Read the vocabulary file, if there is one. When it cannot be read,
 	 * labels are published unfiltered: an empty vocabulary would strip every label
 	 * the plugin has applied so far.
 	 */
-	private async loadLabelAllowlist(): Promise<void> {
-		this.labelAllowlist = new Set();
+	private async loadVocabulary(): Promise<void> {
+		this.vocabulary = new Set();
 		const path = this.settings.labelAllowlistFile;
 		if (!path) return;
 		try {
-			this.labelAllowlist = vocabularyOf(parseYaml(await this.readSettingsFile(path)));
-			if (this.labelAllowlist.size === 0) throw new Error("it lists no terms. Write them as a YAML list");
+			this.vocabulary = vocabularyOf(parseYaml(await this.readSettingsFile(path)));
+			if (this.vocabulary.size === 0) throw new Error("it lists no terms. Write them as a YAML list");
 		} catch (e) {
 			this.recordDiagnostic(makeDiagnostic("setting-unusable", "(settings)", `Tag vocabulary ${path}`, errorText(e)));
 		}
@@ -288,7 +288,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 			const { setting, reason } = this.exclusionProblem;
 			this.recordDiagnostic(makeDiagnostic("setting-unusable", "(settings)", setting, reason));
 		}
-		await this.loadLabelAllowlist();
+		await this.loadVocabulary();
 		await this.checkUnparsedNotes();
 
 		const notes: NoteSource[] = [];
@@ -519,7 +519,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 		const { labels, dropped } = derivePageLabels(
 			frontmatter,
 			parsePropertyLines(this.settings.labelProperties),
-			this.labelAllowlist,
+			this.vocabulary,
 		);
 		const page: RenderedPage = {
 			// The library publishes whatever is in `tags` as labels.

@@ -24,7 +24,7 @@ function panelOf(notes: Record<string, Frontmatter>, properties = DEFAULT_PANEL_
 	const vault: VaultLinks = {
 		targetOf: (link) => all.find((path) => basename(path) === link || path === link || path === `${link}.md`),
 		kindOf: () => undefined,
-		isHeldBack: () => false,
+		isExcluded: () => false,
 		headingsOf: () => undefined,
 	};
 	const linksOn = (path: string) =>

@@ -21,7 +21,7 @@ The library is abandoned and written for Confluence Cloud. Its parser drops or d
 - A fork of the library means owning its Atlaskit dependencies as well.
 - A new parser is what `md2conf` is. Writing a second one here would duplicate it.
 - Regular expressions cannot tell code and quotes from other text. Reading the blocks with the library's own parser can.
-- No Markdown rule touches the digits of a mark, so a mark survives whatever stands around it.
+- No Markdown rule touches the digits of a mark, so it survives formatting, tables and lists. The one exception is an address right before it, which takes in what follows. `ADDRESS_END` separates the two (`b6a8551`).
 
 ## Trade-offs accepted
 
