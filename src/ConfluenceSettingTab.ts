@@ -1,753 +1,452 @@
-import { App, Setting, PluginSettingTab, Notice } from "obsidian";
+import { Notice, PluginSettingTab, Setting, type App } from "obsidian";
 import { testConnection } from "./DataCenterClient";
-import ConfluencePlugin from "./main";
+import type ConfluencePlugin from "./main";
+import { DEFAULT_SETTINGS, parseTextMap, type ObsidianPluginSettings } from "./settings";
 import { LABEL_FIELDS } from "./taxonomyLabels";
 import { errorText } from "./text";
 
-/** The non-blank lines, trimmed. */
-function nonBlank(lines: string[]): string[] {
-	return lines.map((line) => line.trim()).filter((line) => line.length > 0);
-}
+/** The settings that hold a T. */
+type KeysOf<T> = {
+	[K in keyof ObsidianPluginSettings]-?: ObsidianPluginSettings[K] extends T ? K : never;
+}[keyof ObsidianPluginSettings];
+
+/** The settings that hold one of a few fixed words. */
+type ChoiceKey = {
+	[K in KeysOf<string>]: string extends ObsidianPluginSettings[K] ? never : K;
+}[KeysOf<string>];
 
 export class ConfluenceSettingTab extends PluginSettingTab {
-	plugin: ConfluencePlugin;
-
-	constructor(app: App, plugin: ConfluencePlugin) {
+	constructor(
+		app: App,
+		private readonly plugin: ConfluencePlugin,
+	) {
 		super(app, plugin);
-		this.plugin = plugin;
 	}
 
 	display(): void {
-		const { containerEl } = this;
+		this.containerEl.empty();
+		this.showConnection();
+		this.showPublishSet();
+		this.showTitlesAndFolders();
+		this.showPageContent();
+		this.showLabels();
+		this.showSpeedAndErrors();
+	}
 
-		containerEl.empty();
+	// -- Sections -------------------------------------------------------------
 
-		containerEl.createEl("h2", {
-			text: "Confluence Data Center 9.2 connection",
-		});
-
-		new Setting(containerEl)
-			.setName("Confluence base URL")
-			.setDesc(
-				'Full application base URL, including any context path, e.g. "https://confluence.mycompany.com/confluence". Do not append "/rest/api".',
-			)
-			.addText((text) =>
-				text
-					.setPlaceholder("https://confluence.mycompany.com")
-					.setValue(this.plugin.settings.confluenceBaseUrl)
-					.onChange(async (value) => {
-						this.plugin.settings.confluenceBaseUrl = value;
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName("Authentication method")
-			.setDesc("Use a Personal Access Token (PAT) instead of username/password.")
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.usePersonalAccessToken).onChange(async (value) => {
-					this.plugin.settings.usePersonalAccessToken = value;
-					await this.plugin.saveSettings();
-					this.display();
-				}),
-			);
-
-		if (this.plugin.settings.usePersonalAccessToken) {
-			new Setting(containerEl)
-				.setName("Personal Access Token")
-				.setDesc("Your Confluence Personal Access Token.")
-				.addText((text) => {
-					text.inputEl.type = "password";
-					text
-						.setPlaceholder("Token...")
-						.setValue(this.plugin.settings.accessToken)
-						.onChange(async (value) => {
-							this.plugin.settings.accessToken = value;
-							await this.plugin.saveSettings();
-						});
-				});
+	private showConnection(): void {
+		const { settings } = this.plugin;
+		this.addHeading("Confluence Data Center 9.2 connection");
+		this.addText(
+			"confluenceBaseUrl",
+			"Confluence base URL",
+			'Full address of Confluence, with its context path if it has one, for example "https://intranet.example.com/confluence". Do not add "/rest/api".',
+			"https://confluence.example.com",
+		);
+		this.addToggle(
+			"usePersonalAccessToken",
+			"Use a Personal Access Token",
+			"Sign in with a token instead of a username and password.",
+			() => this.display(),
+		);
+		if (settings.usePersonalAccessToken) {
+			this.addText("accessToken", "Personal Access Token", "Made in your Confluence profile.", "").type = "password";
 		} else {
-			new Setting(containerEl)
-				.setName("Username")
-				.setDesc("Your Confluence username.")
-				.addText((text) =>
-					text
-						.setPlaceholder("username")
-						.setValue(this.plugin.settings.atlassianUserName)
-						.onChange(async (value) => {
-							this.plugin.settings.atlassianUserName = value;
-							await this.plugin.saveSettings();
-						}),
-				);
-
-			new Setting(containerEl)
-				.setName("Password")
-				.setDesc("Your Confluence password.")
-				.addText((text) => {
-					text.inputEl.type = "password";
-					text
-						.setPlaceholder("password")
-						.setValue(this.plugin.settings.atlassianPassword)
-						.onChange(async (value) => {
-							this.plugin.settings.atlassianPassword = value;
-							await this.plugin.saveSettings();
-						});
-				});
+			this.addText("atlassianUserName", "Username", "Your Confluence username.", "");
+			this.addText("atlassianPassword", "Password", "Your Confluence password.", "").type = "password";
 		}
-
-		new Setting(containerEl)
-			.setName("Test connection")
-			.setDesc(
-				"Check the base URL and the credentials, and show which account they belong to. This does not check the parent page.",
-			)
-			.addButton((btn) =>
-				btn.setButtonText("Test").onClick(async () => {
-					btn.setDisabled(true).setButtonText("Testing…");
-					try {
-						const account = await testConnection(this.plugin.settings);
-						new Notice(`✓ Connected as ${account}`, 5000);
-					} catch (error) {
-						new Notice(`✗ Connection failed: ${errorText(error)}`, 8000);
-					} finally {
-						btn.setDisabled(false).setButtonText("Test");
-					}
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName("Confluence parent page ID")
-			.setDesc("Page ID under which notes are published as children.")
-			.addText((text) =>
-				text
-					.setPlaceholder("23232345645")
-					.setValue(this.plugin.settings.confluenceParentId)
-					.onChange(async (value) => {
-						this.plugin.settings.confluenceParentId = value;
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName("Folder to publish")
-			.setDesc("Folder to publish from. Leave empty to publish the entire vault.")
-			.addText((text) =>
-				text
-					.setPlaceholder("")
-					.setValue(this.plugin.settings.folderToPublish)
-					.onChange(async (value) => {
-						this.plugin.settings.folderToPublish = value;
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName("Deduplicate page titles")
-			.setDesc(
-				"Titles are unique in a Confluence space. When several notes have the same one, add a short code to each, so that all of them can be published. Without this, only the first is published. The results list the renamed pages.",
-			)
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.deduplicateTitles).onChange(async (value) => {
-					this.plugin.settings.deduplicateTitles = value;
-					await this.plugin.saveSettings();
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName("Preserve folder structure")
-			.setDesc(
-				"Publish each folder as a page, with the folder's notes below it. A README or index note becomes the page of its folder. A folder name that occurs more than once is preceded by that of its parent folder, as in \"Radar / Architecture\". Turning this off also turns off the checks that keep a note from taking over another note's page, the root landing page, attached files, and the protection of labels added in Confluence.",
-			)
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.preserveFolderStructure).onChange(async (value) => {
-					this.plugin.settings.preserveFolderStructure = value;
-					await this.plugin.saveSettings();
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName("Metadata panel")
-			.setDesc(
-				"Add a Page Properties panel at the top of each page built from the note's frontmatter (id, type, status, subject, and ontology relationships like parent / wasInfluencedBy / requires — resolved to page links where possible). Also feeds Confluence Page Properties Reports.",
-			)
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.showMetadataPanel).onChange(async (value) => {
-					this.plugin.settings.showMetadataPanel = value;
-					await this.plugin.saveSettings();
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName("Taxonomy terms as labels")
-			.setDesc(
-				'Turn each note\'s subject, type and other classification into Confluence labels, so that people can click them and find pages by them. "Machine Learning" becomes machine-learning. Choose the fields under "Frontmatter fields used as labels". Labels that people add in Confluence are kept.',
-			)
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.mapTaxonomyToLabels).onChange(async (value) => {
-					this.plugin.settings.mapTaxonomyToLabels = value;
-					await this.plugin.saveSettings();
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName("Mermaid diagram quality")
-			.setDesc("PNG export quality for Mermaid diagrams (higher = better quality, larger files).")
-			.addDropdown((dropdown) => {
-				dropdown
-					.addOptions({
-						low: "Low (1x scale, smallest files)",
-						medium: "Medium (1.5x scale, balanced)",
-						high: "High (2x scale, best quality)",
-					})
-					.setValue(this.plugin.settings.mermaidQuality)
-					.onChange(async (value) => {
-						// @ts-expect-error narrowed by addOptions
-						this.plugin.settings.mermaidQuality = value;
-						await this.plugin.saveSettings();
-					});
-			});
-
-		containerEl.createEl("h2", { text: "Sync behaviour" });
-
-		new Setting(containerEl)
-			.setName("Skip unchanged notes")
-			.setDesc(
-				'On "Publish All", skip notes whose rendered content is unchanged since the last publish — a big speed-up on large vaults. Use the "Force republish all" command to override. Caveats: changes to embedded images that don\'t alter the note text are not detected, and a page you delete manually in Confluence won\'t be recreated while its note is unchanged — force-republish (or reset the publish cache) in those cases.',
-			)
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.skipUnchanged).onChange(async (value) => {
-					this.plugin.settings.skipUnchanged = value;
-					await this.plugin.saveSettings();
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName("When a note is deleted")
-			.setDesc(
-				'On "Publish All", what to do with a page whose note was deleted, excluded by a pattern, or set to connie-publish: false. A note that is only outside "Folder to publish" keeps its page. The plugin does not check who created a page, so before choosing trash, make sure no note has the connie-page-id of a page you want to keep. The page of a renamed or empty folder that has no README or index note is not tracked: remove it in Confluence.',
-			)
-			.addDropdown((dropdown) => {
-				dropdown
-					.addOptions({
-						off: "Do nothing (off)",
-						report: "List them in the results",
-						trash: "Move the page to trash",
-					})
-					.setValue(this.plugin.settings.onDeletedNote)
-					.onChange(async (value) => {
-						// @ts-expect-error narrowed by addOptions
-						this.plugin.settings.onDeletedNote = value;
-						await this.plugin.saveSettings();
-					});
-			});
-
-		new Setting(containerEl)
-			.setName("Max pages to remove per publish")
-			.setDesc(
-				'Safety limit: if a single "Publish All" would trash more pages than this, removal is skipped and the pages are only reported (guards against a "Folder to publish" typo orphaning your whole space). Set 0 to disable the limit.',
-			)
-			.addText((text) =>
-				text
-					.setPlaceholder("25")
-					.setValue(String(this.plugin.settings.maxDeletePerPublish))
-					.onChange(async (value) => {
-						const n = parseInt(value, 10);
-						if (!Number.isFinite(n) || n < 0) return;
-						this.plugin.settings.maxDeletePerPublish = n;
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		containerEl.createEl("h2", { text: "Navigation: titles" });
-
-		new Setting(containerEl)
-			.setName("Page title source")
-			.setDesc(
-				"Where a page title comes from. A connie-title in frontmatter always wins. Frontmatter title tries the title field, then the first heading, then the filename; First heading skips the title field; Filename is the current behaviour.",
-			)
-			.addDropdown((dropdown) => {
-				dropdown
-					.addOptions({
-						filename: "Filename (default)",
-						"first-heading": "First heading, then filename",
-						frontmatter: "Frontmatter title, then first heading, then filename",
-					})
-					.setValue(this.plugin.settings.titleSource)
-					.onChange(async (value) => {
-						// @ts-expect-error narrowed by addOptions
-						this.plugin.settings.titleSource = value;
-						await this.plugin.saveSettings();
-					});
-			});
-
-		new Setting(containerEl)
-			.setName("Remove the body's first heading")
-			.setDesc(
-				"Confluence shows the page title above the body, so a note that opens with its own H1 renders it twice. When it matches the title removes the heading only where it restates the title, ignoring emoji, an identifier prefix and case.",
-			)
-			.addDropdown((dropdown) => {
-				dropdown
-					.addOptions({
-						never: "Never (default)",
-						"when-matching": "When it matches the title",
-						always: "Always",
-					})
-					.setValue(this.plugin.settings.consumeFirstHeading)
-					.onChange(async (value) => {
-						// @ts-expect-error narrowed by addOptions
-						this.plugin.settings.consumeFirstHeading = value;
-						await this.plugin.saveSettings();
-					});
-			});
-
-		new Setting(containerEl)
-			.setName("Folder page title source")
-			.setDesc(
-				"What a folder's page is called. Landing file uses the title of the folder's index/README/eponymous note, falling back to the display-name map and then the folder name. Folder name is the current behaviour.",
-			)
-			.addDropdown((dropdown) => {
-				dropdown
-					.addOptions({
-						segment: "Folder name (default)",
-						landing: "Landing file's title, then display names",
-					})
-					.setValue(this.plugin.settings.folderTitleSource)
-					.onChange(async (value) => {
-						// @ts-expect-error narrowed by addOptions
-						this.plugin.settings.folderTitleSource = value;
-						await this.plugin.saveSettings();
-					});
-			});
-
-		this.addJsonMapSetting(
-			containerEl,
-			"Folder display names",
-			"JSON map of folder name (or path relative to the publish folder) to the title its page should carry. A path entry beats a bare-name entry. Only used when the folder title source is Landing file.",
-			'{\n  "04_Nodes": "Node catalogue"\n}',
-			() => this.plugin.settings.folderDisplayNames,
-			(value) => {
-				this.plugin.settings.folderDisplayNames = value;
-			},
+		this.addSetting(
+			"Test connection",
+			"Check the base URL and the credentials, and show which account they belong to. This does not check the parent page.",
+		).addButton((button) =>
+			button.setButtonText("Test").onClick(async () => {
+				button.setDisabled(true).setButtonText("Testing…");
+				try {
+					new Notice(`✓ Connected as ${await testConnection(settings)}`, 5000);
+				} catch (error) {
+					new Notice(`✗ Connection failed: ${errorText(error)}`, 8000);
+				} finally {
+					button.setDisabled(false).setButtonText("Test");
+				}
+			}),
 		);
+		this.addText(
+			"confluenceParentId",
+			"Confluence parent page ID",
+			"The number of the page that all notes are published below.",
+			"123456789",
+		);
+	}
 
-		new Setting(containerEl)
-			.setName("Publish the root landing note into the parent page")
-			.setDesc(
-				'When the publish folder itself has an index or README note, write it into the parent page instead of a page below it. This replaces the text of the parent page, and happens only if that page is empty or this account was the last to edit it. Needs "Preserve folder structure".',
-			)
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.publishRootLanding).onChange(async (value) => {
-					this.plugin.settings.publishRootLanding = value;
-					await this.plugin.saveSettings();
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName("Children Display macro on folder pages")
-			.setDesc(
-				"Append a Children Display macro (depth 1, sorted by title) to folder pages, giving each one a clickable index. Generated landing notes only applies it to landing notes with generated: true in frontmatter.",
-			)
-			.addDropdown((dropdown) => {
-				dropdown
-					.addOptions({
-						off: "Off (default)",
-						"container-only": "Folders with no landing note",
-						"generated-landings": "Generated landing notes",
-						all: "All folder pages",
-					})
-					.setValue(this.plugin.settings.childrenMacro)
-					.onChange(async (value) => {
-						// @ts-expect-error narrowed by addOptions
-						this.plugin.settings.childrenMacro = value;
-						await this.plugin.saveSettings();
-					});
-			});
-
-		containerEl.createEl("h2", { text: "Navigation: what gets published" });
-
-		this.addLinesSetting(
-			containerEl,
+	private showPublishSet(): void {
+		this.addHeading("What is published");
+		this.addText(
+			"folderToPublish",
+			"Folder to publish",
+			"A folder in the vault. Leave it empty to publish the whole vault.",
+			"Work/Documentation",
+		);
+		this.addLines(
+			"excludeGlobs",
 			"Exclusion patterns",
-			"One glob per line, matched against each note's path relative to the publish folder. Supports *, **, ? and [abc]; a leading ! re-includes. A pattern without a slash, or with only a trailing one, matches at any depth; start it with / to match only at the top of the publish folder. A note with connie-publish: true is published even if a pattern matches it. Lines starting with # are comments.",
+			"One pattern per line, matched against each note's path in the publish folder. Supports *, **, ? and [abc]. A leading ! includes a note again. A pattern without a slash, or with only a trailing one, matches at any depth. Start it with / to match only at the top of the publish folder. A note with connie-publish: true is published even if a pattern matches it. Lines that start with # are comments.",
 			"_drafts/\n/archive/**\n!/archive/keep/**",
-			() => this.plugin.settings.excludeGlobs,
-			(value) => {
-				this.plugin.settings.excludeGlobs = value;
+		);
+		this.addText(
+			"excludeListFile",
+			"Exclusion list file",
+			"A file in the vault with more exclusion patterns. A .yaml or .yml file has them in a list called exclude. Any other file has one per line, with # for comments. If the file is missing or cannot be read, nothing is published.",
+			"Governance/confluence-exclusions.yaml",
+		);
+		this.addText(
+			"dryRunReportPath",
+			"Report of the link and title check",
+			'Where "Check Confluence links and titles" writes its report in the vault. The report is never published.',
+			DEFAULT_SETTINGS.dryRunReportPath,
+		);
+		this.addToggle(
+			"skipUnchanged",
+			"Skip unchanged notes",
+			'With "Publish All", leave out the notes whose page would stay the same. A page that you delete in Confluence comes back only when its note changes, or after "Force republish all".',
+		);
+		this.addChoice(
+			"onDeletedNote",
+			"When a note is deleted",
+			'With "Publish All", what to do with a page whose note was deleted, excluded by a pattern, or set to connie-publish: false. A note that is only outside "Folder to publish" keeps its page. The plugin does not check who created a page, so before you choose trash, make sure no note has the connie-page-id of a page you want to keep. The page of a renamed or empty folder that has no README or index note is not tracked: remove it in Confluence.',
+			{ off: "Do nothing (default)", report: "List the page in the results", trash: "Move the page to the trash" },
+		);
+		this.addNumber(
+			"maxDeletePerPublish",
+			"Max pages to remove per publish",
+			'If one publish would trash more pages than this, it trashes none and lists them instead. This protects you from a mistake in "Folder to publish". 0 means no limit.',
+		);
+	}
+
+	private showTitlesAndFolders(): void {
+		this.addHeading("Titles and folders");
+		this.addChoice(
+			"titleSource",
+			"Page title source",
+			"Where a page's title comes from. A connie-title in the note's properties always wins.",
+			{
+				filename: "File name (default)",
+				"first-heading": "First heading, or else the file name",
+				frontmatter: "Title property, or else the first heading or the file name",
 			},
 		);
+		this.addToggle(
+			"deduplicateTitles",
+			"Deduplicate page titles",
+			"Titles are unique in a Confluence space. When several notes have the same one, add a short code to each, so that all of them can be published. Without this, only the first is published. The results list the renamed pages.",
+		);
+		this.addChoice(
+			"consumeFirstHeading",
+			"Remove the first heading",
+			"Confluence shows the title above the text, so a note that starts with its own title shows it twice. The comparison ignores emoji, an identifier in front, and case.",
+			{ never: "Never (default)", "when-matching": "When it is the same as the title", always: "Always" },
+		);
+		this.addToggle(
+			"preserveFolderStructure",
+			"Preserve folder structure",
+			'Publish each folder as a page, with the folder\'s notes below it. A README or index note becomes the page of its folder. A folder name that occurs more than once is preceded by that of its parent folder, as in "Radar / Architecture". When this is off, every note is published directly below the parent page, and there is no root landing page.',
+		);
+		this.addChoice("folderTitleSource", "Folder page title source", "Where the title of a folder's page comes from.", {
+			segment: "Folder name (default)",
+			landing: "Title of its README or index note, or else its display name or folder name",
+		});
+		this.addJsonMap(
+			"folderDisplayNames",
+			"Folder display names",
+			'JSON that gives folders a title. A key is a folder name, or a path in the publish folder, which wins over a name. Used only when "Folder page title source" is not the folder name.',
+			'{\n  "04_Nodes": "Node catalogue"\n}',
+		);
+		this.addToggle(
+			"publishRootLanding",
+			"Publish the root landing note into the parent page",
+			'When the publish folder itself has an index or README note, write it into the parent page instead of a page below it. This replaces the text of the parent page, and happens only if that page is empty or this account was the last to edit it. Needs "Preserve folder structure".',
+		);
+		this.addChoice(
+			"childrenMacro",
+			"List of child pages on folder pages",
+			"Add Confluence's Children Display macro to folder pages, so that each one links to the pages below it. A generated landing note has generated: true in its properties.",
+			{
+				off: "None (default)",
+				"container-only": "Folders without a landing note",
+				"generated-landings": "Generated landing notes",
+				all: "All folder pages",
+			},
+		);
+	}
 
-		new Setting(containerEl)
-			.setName("Exclusion list file")
-			.setDesc(
-				"Vault-relative path to a file of more exclusion patterns, concatenated with the list above. A .yaml/.yml file uses a top-level exclude: list; anything else is one pattern per line with # comments. If the file is missing or cannot be read, nothing is published.",
-			)
-			.addText((text) =>
-				text
-					.setPlaceholder("Knowledge/corpus-governance/confluence-exclusions.yaml")
-					.setValue(this.plugin.settings.excludeListFile)
-					.onChange(async (value) => {
-						this.plugin.settings.excludeListFile = value.trim();
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName("Link and title check report")
-			.setDesc(
-				"Vault path the Check Confluence links and titles command writes its report to. The report is never published back to Confluence.",
-			)
-			.addText((text) =>
-				text
-					.setPlaceholder("_confluence-check.md")
-					.setValue(this.plugin.settings.dryRunReportPath)
-					.onChange(async (value) => {
-						this.plugin.settings.dryRunReportPath = value.trim();
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		containerEl.createEl("h2", { text: "Navigation: links to non-markdown files" });
-
-		new Setting(containerEl)
-			.setName("Asset link handling")
-			.setDesc(
-				'What to do with a relative link to a script, notebook, PDF or other non-markdown file. Plain text is the honest default, because the relative link would be dead in Confluence; Attach uploads the file to the linking page, and needs "Preserve folder structure"; Base URL rewrites the link to point at a repository or web host.',
-			)
-			.addDropdown((dropdown) => {
-				dropdown
-					.addOptions({
-						text: "Render as plain text (default)",
-						attach: "Attach the file to the page",
-						"base-url": "Rewrite to a base URL",
-					})
-					.setValue(this.plugin.settings.assetLinkMode)
-					.onChange(async (value) => {
-						// @ts-expect-error narrowed by addOptions
-						this.plugin.settings.assetLinkMode = value;
-						await this.plugin.saveSettings();
-						this.display();
-					});
-			});
-
+	private showPageContent(): void {
+		this.addHeading("Page content");
+		this.addToggle(
+			"showMetadataPanel",
+			"Metadata panel",
+			"Start each page with a Page Properties table of the note's id, type, status, subject and relationships, such as parent and requires. Relationships link to their pages. Page Properties Reports in Confluence can use the table.",
+		);
+		this.addChoice("mermaidQuality", "Mermaid diagram quality", "Size of the images made from Mermaid diagrams.", {
+			low: "Low (actual size)",
+			medium: "Medium (1.5 times)",
+			high: "High (2 times, default)",
+		});
+		this.addChoice(
+			"latexRendering",
+			"LaTeX rendering",
+			"How maths is published. The macros need the Appfire LaTeX Math app, so look for it in Confluence's macro browser first. As code, the TeX source is readable without the app.",
+			{ appfire: "Appfire LaTeX macros (default)", fallback: "As code" },
+		);
+		this.addChoice(
+			"assetLinkMode",
+			"Links to other files",
+			"What to do with a relative link to a PDF, script or other file that is not a note. The link itself would lead nowhere in Confluence.",
+			{
+				text: "Show the link's text only (default)",
+				attach: "Attach the file to the page",
+				"base-url": "Link to the file at another address",
+			},
+			() => this.display(),
+		);
 		if (this.plugin.settings.assetLinkMode === "base-url") {
-			new Setting(containerEl)
-				.setName("Asset base URL")
-				.setDesc("Joined with the file's path relative to the vault root, e.g. a repository browse URL.")
-				.addText((text) =>
-					text
-						.setPlaceholder("https://git.example.com/vault/-/blob/main")
-						.setValue(this.plugin.settings.assetLinkBaseUrl)
-						.onChange(async (value) => {
-							this.plugin.settings.assetLinkBaseUrl = value.trim();
-							await this.plugin.saveSettings();
-						}),
-				);
+			this.addText(
+				"assetLinkBaseUrl",
+				"Address of the files",
+				"The file's path in the vault is added to this, for example the address of the vault in a Git repository.",
+				"https://git.example.com/vault/-/blob/main",
+			);
 		}
-
-		this.addLinesSetting(
-			containerEl,
-			"Asset file extensions",
-			"Extensions (without the dot) treated as linkable assets, one per line. Images are always handled by the existing image pipeline regardless of this list.",
+		this.addLines(
+			"assetLinkExtensions",
+			"File extensions",
+			'The files that "Links to other files" applies to, one extension per line. Images are always uploaded.',
 			"py\nipynb\npdf",
-			() => this.plugin.settings.assetLinkExtensions,
-			(value) => {
-				this.plugin.settings.assetLinkExtensions = nonBlank(value).map((e) => e.replace(/^\./, "").toLowerCase());
-			},
+			(lines) => lines.map((line) => line.trim().replace(/^\./, "").toLowerCase()).filter(Boolean),
 		);
+	}
 
-		containerEl.createEl("h2", { text: "Navigation: labels" });
-
-		new Setting(containerEl)
-			.setName("Frontmatter fields used as labels")
-			.setDesc(
-				'Tags always follow this choice. The other fields only become labels when "Taxonomy terms as labels" is on.',
-			);
+	private showLabels(): void {
+		this.addHeading("Labels");
+		this.addToggle(
+			"mapTaxonomyToLabels",
+			"Taxonomy terms as labels",
+			'Turn each note\'s subject, type and other classification into Confluence labels, so that people can click them and find pages by them. "Machine Learning" becomes machine-learning. Labels that people add in Confluence are kept.',
+		);
+		this.addSetting(
+			"Properties used as labels",
+			'Tags always follow this choice. The other properties become labels only when "Taxonomy terms as labels" is on.',
+		);
 		for (const field of LABEL_FIELDS) {
-			new Setting(containerEl)
-				.setName(field)
-				.setClass("setting-item-nested")
-				.addToggle((toggle) =>
-					toggle.setValue(this.plugin.settings.labelSources[field]).onChange(async (value) => {
-						this.plugin.settings.labelSources = { ...this.plugin.settings.labelSources, [field]: value };
-						await this.plugin.saveSettings();
-					}),
-				);
-		}
-
-		new Setting(containerEl)
-			.setName("Label vocabulary file")
-			.setDesc(
-				'A YAML file in the vault that lists the allowed terms, in one list or several. Other terms do not become labels, and "Check Confluence links and titles" lists them. Leave empty to allow every term.',
-			)
-			.addText((text) =>
-				text
-					.setPlaceholder("Knowledge/corpus-governance/tag-vocabulary.yaml")
-					.setValue(this.plugin.settings.labelAllowlistFile)
-					.onChange(async (value) => {
-						this.plugin.settings.labelAllowlistFile = value.trim();
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		this.addJsonMapSetting(
-			containerEl,
-			"Label prefixes",
-			"JSON map of a frontmatter field to the prefix of its labels. With the prefix type-, the note type hub becomes type-hub, and stays apart from the tag hub. Tags never get a prefix.",
-			'{\n  "type": "type-"\n}',
-			() => this.plugin.settings.labelPrefixes,
-			(value) => {
-				this.plugin.settings.labelPrefixes = value;
-			},
-		);
-
-		this.addNumberSetting(
-			containerEl,
-			"Maximum labels per page",
-			"Cap on how many labels one page receives. 0 means no cap.",
-			"0",
-			() => this.plugin.settings.labelMaxPerPage,
-			(value) => {
-				this.plugin.settings.labelMaxPerPage = value;
-			},
-		);
-
-		containerEl.createEl("h2", { text: "Navigation: maths rendering" });
-
-		new Setting(containerEl)
-			.setName("LaTeX rendering")
-			.setDesc(
-				"How maths is published. Appfire macros needs the LaTeX Math add-on installed, so check your Confluence macro browser first. The readable fallback publishes the TeX source in a code block instead, which is legible everywhere.",
-			)
-			.addDropdown((dropdown) => {
-				dropdown
-					.addOptions({
-						appfire: "Appfire LaTeX macros (default)",
-						fallback: "Readable code-block fallback",
-					})
-					.setValue(this.plugin.settings.latexRendering)
-					.onChange(async (value) => {
-						// @ts-expect-error narrowed by addOptions
-						this.plugin.settings.latexRendering = value;
-						await this.plugin.saveSettings();
-					});
-			});
-
-		containerEl.createEl("h2", { text: "Large-vault tuning" });
-
-		new Setting(containerEl)
-			.setName("Batch size")
-			.setDesc(
-				"How many files to publish concurrently per batch. The bundled library fans out without a limit on its own, so this caps fan-out. Default 20.",
-			)
-			.addText((text) =>
-				text
-					.setPlaceholder("20")
-					.setValue(String(this.plugin.settings.batchSize))
-					.onChange(async (value) => {
-						const n = parseInt(value, 10);
-						if (!Number.isFinite(n) || n < 1 || n > 100) return;
-						this.plugin.settings.batchSize = n;
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName("Delay between batches (ms)")
-			.setDesc("Pause between batches. Increase if your Confluence instance rate-limits. Default 0.")
-			.addText((text) =>
-				text
-					.setPlaceholder("0")
-					.setValue(String(this.plugin.settings.batchDelayMs))
-					.onChange(async (value) => {
-						const n = parseInt(value, 10);
-						if (!Number.isFinite(n) || n < 0) return;
-						this.plugin.settings.batchDelayMs = n;
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		this.addNumberSetting(
-			containerEl,
-			"Request retries",
-			"How many times to send a request again after a rate limit (429), a gateway error (502, 503 or 504) or no answer. An attachment upload is only sent again after a rate limit. Default 3.",
-			"3",
-			() => this.plugin.settings.retryMax,
-			(value) => {
-				this.plugin.settings.retryMax = value;
-			},
-		);
-
-		this.addNumberSetting(
-			containerEl,
-			"Retry backoff (ms)",
-			"Base delay before the first retry, doubled for each further retry. If Confluence asks for a longer wait, that is used instead, up to one minute. Default 1000.",
-			"1000",
-			() => this.plugin.settings.retryBaseMs,
-			(value) => {
-				this.plugin.settings.retryBaseMs = value;
-			},
-		);
-
-		this.addNumberSetting(
-			containerEl,
-			"Request timeout (ms)",
-			"Stop waiting for an answer to a request after this long. 0 waits for ever. Default 60000.",
-			"60000",
-			() => this.plugin.settings.requestTimeoutMs,
-			(value) => {
-				this.plugin.settings.requestTimeoutMs = value;
-			},
-		);
-
-		new Setting(containerEl)
-			.setName("Debug logging")
-			.setDesc(
-				"Log every API request, response, and ADF conversion to the developer console. Off by default — keep off for large publishes.",
-			)
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.debugLogging).onChange(async (value) => {
-					this.plugin.settings.debugLogging = value;
+			const { labelSources } = this.plugin.settings;
+			const setting = this.addSetting(field, "").addToggle((toggle) =>
+				toggle.setValue(labelSources[field]).onChange(async (value) => {
+					labelSources[field] = value;
 					await this.plugin.saveSettings();
 				}),
 			);
+			setting.settingEl.style.paddingLeft = "2em";
+		}
+		this.addText(
+			"labelAllowlistFile",
+			"Label vocabulary file",
+			'A YAML file in the vault that lists the allowed terms, in one list or several. Other terms do not become labels, and "Check Confluence links and titles" lists them. Leave empty to allow every term.',
+			"Governance/tag-vocabulary.yaml",
+		);
+		this.addJsonMap(
+			"labelPrefixes",
+			"Label prefixes",
+			"JSON that gives the labels of a property a prefix. With the prefix type-, the note type hub becomes type-hub, and stays apart from the tag hub. Tags never get a prefix.",
+			'{\n  "type": "type-"\n}',
+		);
+		this.addNumber("labelMaxPerPage", "Maximum labels per page", "0 means no maximum.");
+	}
 
-		new Setting(containerEl)
-			.setName("Mermaid cache")
-			.setDesc(
-				"Rendered Mermaid PNGs are cached on disk so unchanged diagrams aren't re-rendered. Clear this if a diagram looks wrong after editing.",
-			)
-			.addButton((btn) =>
-				btn.setButtonText("Clear cache").onClick(async () => {
-					const removed = await this.plugin.clearMermaidCache();
-					new Notice(`Cleared ${removed} cached diagram(s).`);
+	private showSpeedAndErrors(): void {
+		this.addHeading("Speed and errors");
+		this.addNumber("batchSize", "Batch size", "How many notes to publish at the same time.", 1, 100);
+		this.addNumber(
+			"batchDelayMs",
+			"Delay between batches (ms)",
+			"Raise this if Confluence limits how many requests you can send.",
+		);
+		this.addNumber(
+			"retryMax",
+			"Request retries",
+			"How many times to send a request again after a rate limit (429), a gateway error (502, 503 or 504) or no answer. An attachment is only sent again after a rate limit.",
+		);
+		this.addNumber(
+			"retryBaseMs",
+			"Retry backoff (ms)",
+			"Wait before the first retry. It doubles for each further one. If Confluence asks for a longer wait, that is used instead, up to one minute.",
+		);
+		this.addNumber(
+			"requestTimeoutMs",
+			"Request timeout (ms)",
+			"Stop waiting for an answer to a request after this long. 0 waits for ever.",
+		);
+		this.addToggle(
+			"debugLogging",
+			"Debug logging",
+			"Write every request, answer and converted page to the developer console. Leave this off for a large publish.",
+		);
+		this.addSetting(
+			"Mermaid cache",
+			'Diagrams are drawn once and kept. Clear them if they look wrong after an Obsidian update, then run "Force republish all".',
+		).addButton((button) =>
+			button.setButtonText("Clear cache").onClick(async () => {
+				await this.reportFailure("clear the Mermaid cache", async () => {
+					new Notice(`Cleared ${await this.plugin.clearMermaidCache()} cached diagram(s).`);
+				});
+			}),
+		);
+		this.addSetting(
+			"Publish cache",
+			"What was published from each note, which tells unchanged and deleted notes apart. Without it, the next publish sends everything again, and pages that have already lost their note are no longer found.",
+		).addButton((button) =>
+			button.setButtonText("Reset publish cache").onClick(async () => {
+				await this.reportFailure("reset the publish cache", async () => {
+					this.plugin.settings.publishedPages = {};
+					await this.plugin.saveSettings();
+					new Notice("Publish cache reset. The next publish sends everything again.");
+				});
+			}),
+		);
+	}
+
+	private async reportFailure(what: string, action: () => Promise<void>): Promise<void> {
+		try {
+			await action();
+		} catch (error) {
+			console.error(`[Confluence] Could not ${what}:`, error);
+			new Notice(`Could not ${what}: ${errorText(error)}`);
+		}
+	}
+
+	// -- Controls ---------------------------------------------------------------
+
+	private addHeading(text: string): void {
+		new Setting(this.containerEl).setName(text).setHeading();
+	}
+
+	private addSetting(name: string, description: string): Setting {
+		return new Setting(this.containerEl).setName(name).setDesc(description);
+	}
+
+	private async save<K extends keyof ObsidianPluginSettings>(key: K, value: ObsidianPluginSettings[K]): Promise<void> {
+		this.plugin.settings[key] = value;
+		await this.plugin.saveSettings();
+	}
+
+	private addToggle(key: KeysOf<boolean>, name: string, description: string, afterChange?: () => void): void {
+		this.addSetting(name, description).addToggle((toggle) =>
+			toggle.setValue(this.plugin.settings[key]).onChange(async (value) => {
+				await this.save(key, value);
+				afterChange?.();
+			}),
+		);
+	}
+
+	private addChoice<K extends ChoiceKey>(
+		key: K,
+		name: string,
+		description: string,
+		options: Record<ObsidianPluginSettings[K], string>,
+		afterChange?: () => void,
+	): void {
+		this.addSetting(name, description).addDropdown((dropdown) =>
+			dropdown
+				.addOptions(options)
+				.setValue(this.plugin.settings[key])
+				.onChange(async (value) => {
+					await this.save(key, value as ObsidianPluginSettings[K]);
+					afterChange?.();
 				}),
-			);
+		);
+	}
 
-		new Setting(containerEl)
-			.setName("Publish cache")
-			.setDesc(
-				"Per-note record of what was published (drives skip-unchanged and deletion detection). Reset it to force a full republish; deletion tracking re-seeds from the next publish (so nothing is treated as orphaned until then).",
-			)
-			.addButton((btn) =>
-				btn.setButtonText("Reset publish cache").onClick(async () => {
+	private addText(
+		key: Exclude<KeysOf<string>, ChoiceKey>,
+		name: string,
+		description: string,
+		placeholder: string,
+	): HTMLInputElement {
+		let inputEl!: HTMLInputElement;
+		this.addSetting(name, description).addText((text) => {
+			inputEl = text.inputEl;
+			text
+				.setPlaceholder(placeholder)
+				.setValue(this.plugin.settings[key])
+				.onChange((value) => this.save(key, value));
+		});
+		return inputEl;
+	}
+
+	/** A whole number. One that is not valid is not saved, and the reason is shown. */
+	private addNumber(key: KeysOf<number>, name: string, description: string, min = 0, max = Infinity): void {
+		const setting = this.addSetting(name, `${description} Default ${DEFAULT_SETTINGS[key]}.`);
+		const showError = errorLine(setting);
+		setting.addText((text) =>
+			text.setValue(String(this.plugin.settings[key])).onChange(async (value) => {
+				const number = /^\s*\d+\s*$/.test(value) ? Number(value) : NaN;
+				if (number >= min && number <= max) {
+					showError("");
+					await this.save(key, number);
+					return;
+				}
+				const range = max === Infinity ? `of ${min} or more` : `from ${min} to ${max}`;
+				showError(`This must be a whole number ${range}. The plugin still uses ${this.plugin.settings[key]}.`);
+			}),
+		);
+	}
+
+	private addLines(
+		key: KeysOf<string[]>,
+		name: string,
+		description: string,
+		placeholder: string,
+		tidy = (lines: string[]) => lines,
+	): void {
+		this.addSetting(name, description).addTextArea((area) => {
+			area.inputEl.rows = 5;
+			area.inputEl.style.width = "100%";
+			area
+				.setPlaceholder(placeholder)
+				.setValue(this.plugin.settings[key].join("\n"))
+				.onChange((value) => this.save(key, tidy(value.split("\n"))));
+		});
+	}
+
+	/** JSON that maps texts to texts. While it is not valid it is not saved, and the reason is shown. */
+	private addJsonMap(
+		key: "folderDisplayNames" | "labelPrefixes",
+		name: string,
+		description: string,
+		placeholder: string,
+	): void {
+		const setting = this.addSetting(name, description);
+		const showError = errorLine(setting);
+		setting.addTextArea((area) => {
+			area.inputEl.rows = 6;
+			area.inputEl.style.width = "100%";
+			area
+				.setPlaceholder(placeholder)
+				.setValue(JSON.stringify(this.plugin.settings[key], null, 2))
+				.onChange(async (value) => {
 					try {
-						this.plugin.settings.publishedPages = {};
-						await this.plugin.saveSettings();
-						new Notice("Publish cache reset — the next publish will re-send everything.");
-					} catch (err) {
-						console.error("[Confluence] Failed to reset publish cache:", err);
-						new Notice(`Failed to reset publish cache: ${err instanceof Error ? err.message : String(err)}`);
+						const map = parseTextMap(value);
+						showError("");
+						await this.save(key, map);
+					} catch (error) {
+						showError(`This was not saved. ${errorText(error)}`);
 					}
-				}),
-			);
+				});
+		});
 	}
+}
 
-	/**
-	 * A multi-line text area whose value is a list of strings, one per line.
-	 * Blank lines and `#` comments are dropped, so a user can annotate a glob
-	 * list in place.
-	 */
-	private addLinesSetting(
-		containerEl: HTMLElement,
-		name: string,
-		desc: string,
-		placeholder: string,
-		get: () => string[],
-		set: (value: string[]) => void,
-	): void {
-		new Setting(containerEl)
-			.setName(name)
-			.setDesc(desc)
-			.addTextArea((area) => {
-				area.inputEl.rows = 5;
-				area.inputEl.style.width = "100%";
-				area
-					.setPlaceholder(placeholder)
-					.setValue(get().join("\n"))
-					.onChange(async (value) => {
-						set(value.split("\n"));
-						await this.plugin.saveSettings();
-					});
-			});
-	}
-
-	/**
-	 * A multi-line text area holding a JSON object. Invalid JSON is left in the
-	 * box and NOT saved — silently discarding a half-typed map would lose a long
-	 * display-name list one keystroke at a time — and the reason is shown below
-	 * the field.
-	 */
-	private addJsonMapSetting(
-		containerEl: HTMLElement,
-		name: string,
-		desc: string,
-		placeholder: string,
-		get: () => Record<string, string>,
-		set: (value: Record<string, string>) => void,
-	): void {
-		let errorEl: HTMLElement | null = null;
-		const setting = new Setting(containerEl)
-			.setName(name)
-			.setDesc(desc)
-			.addTextArea((area) => {
-				area.inputEl.rows = 6;
-				area.inputEl.style.width = "100%";
-				area
-					.setPlaceholder(placeholder)
-					.setValue(JSON.stringify(get() ?? {}, null, 2))
-					.onChange(async (value) => {
-						const text = value.trim();
-						errorEl?.setText("");
-						if (text === "") {
-							set({});
-							await this.plugin.saveSettings();
-							return;
-						}
-						let parsed: unknown;
-						try {
-							parsed = JSON.parse(text);
-						} catch (e) {
-							errorEl?.setText(`Not valid JSON, so nothing was saved. ${e instanceof Error ? e.message : ""}`);
-							return;
-						}
-						if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-							errorEl?.setText("Expected a JSON object of key/title pairs, so nothing was saved.");
-							return;
-						}
-						const out: Record<string, string> = {};
-						for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
-							if (typeof val === "string") out[key] = val;
-						}
-						set(out);
-						await this.plugin.saveSettings();
-					});
-			});
-		errorEl = setting.descEl.createDiv({ cls: "setting-item-description" });
-		errorEl.style.color = "var(--text-error)";
-	}
-
-	/** Non-negative integer text field. Out-of-range input is ignored, not saved. */
-	private addNumberSetting(
-		containerEl: HTMLElement,
-		name: string,
-		desc: string,
-		placeholder: string,
-		get: () => number,
-		set: (value: number) => void,
-		min = 0,
-	): void {
-		new Setting(containerEl)
-			.setName(name)
-			.setDesc(desc)
-			.addText((text) =>
-				text
-					.setPlaceholder(placeholder)
-					.setValue(String(get()))
-					.onChange(async (value) => {
-						const n = parseInt(value, 10);
-						if (!Number.isFinite(n) || n < min) return;
-						set(n);
-						await this.plugin.saveSettings();
-					}),
-			);
-	}
+/** A line below a setting's description, for what is wrong with its value. */
+function errorLine(setting: Setting): (message: string) => void {
+	const line = setting.descEl.createDiv();
+	line.style.color = "var(--text-error)";
+	return (message) => line.setText(message);
 }

@@ -57,7 +57,7 @@ themselves change. After that, unchanged notes really are skipped.
   published, show plain text and report it. Before, the link went to whichever came first.
 * Show plain text and report it when a relative link leads nowhere. Before, it became a
   link to `#`.
-* Treat `[[file.pdf]]` like a Markdown link to that file, following "Asset link handling".
+* Treat `[[file.pdf]]` like a Markdown link to that file, following "Links to other files".
 * Two notes with the same `connie-title` are both published, each with a suffix. Before, one
   of them failed. If "Deduplicate page titles" is off, both are reported.
 * Do not add a suffix to the title of a root README, or of any landing note.
@@ -145,6 +145,32 @@ such a folder is renamed or emptied, its old page stays in Confluence.
   and layout until Obsidian was restarted.
 * Draw every diagram again once, because the cache could still hold images from an older
   version of the plugin.
+
+### Settings, results and checks
+
+* Group the settings by what they do, and correct descriptions that were wrong. These have a
+  new name:
+
+  | Before | Now |
+  |---|---|
+  | Authentication method | Use a Personal Access Token |
+  | Link and title check report | Report of the link and title check |
+  | Remove the body's first heading | Remove the first heading |
+  | Children Display macro on folder pages | List of child pages on folder pages |
+  | Asset link handling | Links to other files |
+  | Asset base URL | Address of the files |
+  | Asset file extensions | File extensions |
+  | Frontmatter fields used as labels | Properties used as labels |
+
+* Refuse a number that is not valid, and say which value is in force. Before, a half-typed
+  number was saved.
+* "Update Confluence Page Settings": open on a note without properties or with values of an
+  unexpected type, keep every edit, save `false`, and remove a property when its text is
+  emptied. Say so when the note cannot be changed.
+* Results: show every page that has a problem. Remove the "Images" row, which counted every
+  page as updated. Do not say that there was nothing to publish when all notes were unchanged.
+* "Check Confluence links and titles": report notes that cannot be converted, and name the
+  note that would replace the text of the parent page.
 
 ### Connection and errors
 

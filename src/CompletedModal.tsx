@@ -1,379 +1,290 @@
-import { Modal, App } from "obsidian";
-import { createRoot, Root } from "react-dom/client";
-import React, { useState } from "react";
-import type { OrphanSummary, UploadResults } from "./publishResults";
+import { Modal, type App } from "obsidian";
+import { createRoot, type Root } from "react-dom/client";
+import React, { useState, type ReactNode } from "react";
 import { DIAGNOSTICS, DIAGNOSTIC_KINDS, rankPagesByDiagnostics, summariseDiagnostics } from "./linkDiagnostics";
+import type { LinkDiagnostic, PageDiagnosticCount } from "./linkDiagnostics";
+import type { TitleRename } from "./publishIndex";
+import type { FailedFile, OrphanSummary, UploadResults } from "./publishResults";
 
-export interface UploadResultsProps {
-	uploadResults: UploadResults;
-}
+// -- Building blocks ------------------------------------------------------------
 
-function orphanHeading(summary: OrphanSummary): string {
-	if (summary.blockedByLimit !== undefined) {
-		return `${summary.ids.length - summary.alreadyGone.length} page(s) have lost their note — none were trashed`;
-	}
-	if (summary.action === "report") {
-		return `${summary.ids.length - summary.alreadyGone.length} page(s) have lost their note — not removed`;
-	}
-	return `${summary.removed.length} page(s) trashed because their note is gone`;
+const RED = "231, 76, 60";
+const ORANGE = "230, 126, 34";
+const PURPLE = "155, 89, 182";
+const BLUE = "52, 152, 219";
+const GREEN = "39, 174, 96";
+
+const SMALL = { fontSize: "12px" };
+const CODE = { fontFamily: "monospace", fontSize: "12px" };
+const LIST = { listStyle: "none", padding: 0, ...SMALL };
+
+/** @param colour red, green and blue. */
+const Box: React.FC<{ colour: string; title: string; children?: ReactNode }> = ({ colour, title, children }) => (
+	<div
+		style={{
+			border: `1px solid rgb(${colour})`,
+			padding: "12px",
+			borderRadius: "4px",
+			marginBottom: "12px",
+			backgroundColor: `rgba(${colour}, 0.08)`,
+		}}
+	>
+		<h3 style={{ color: `rgb(${colour})`, marginTop: 0 }}>{title}</h3>
+		{children}
+	</div>
+);
+
+/** A button that shows and hides what is below it. */
+const Expandable: React.FC<{ label: string; children: ReactNode }> = ({ label, children }) => {
+	const [isOpen, setOpen] = useState(false);
+	return (
+		<>
+			<button aria-expanded={isOpen} onClick={() => setOpen(!isOpen)} style={{ marginBottom: "4px" }}>
+				{isOpen ? "▾" : "▸"} {label}
+			</button>
+			{isOpen && children}
+		</>
+	);
+};
+
+// -- Parts of the results ---------------------------------------------------------
+
+const Failures: React.FC<{ files: FailedFile[]; published: number }> = ({ files, published }) => (
+	<Box
+		colour={RED}
+		title={
+			published > 0
+				? `${files.length} of ${files.length + published} note(s) failed`
+				: `All ${files.length} note(s) failed to publish`
+		}
+	>
+		<ul style={LIST}>
+			{files.map(({ fileName, reason }) => (
+				<li key={fileName} style={{ marginBottom: "8px" }}>
+					<strong>{fileName}</strong>
+					<div style={{ ...CODE, whiteSpace: "pre-wrap" }}>{reason}</div>
+				</li>
+			))}
+		</ul>
+		<p style={SMALL}>The developer console has more details.</p>
+	</Box>
+);
+
+function orphanHeading({ action, alreadyGone, blockedByLimit, ids, removed }: OrphanSummary): string {
+	const present = ids.length - alreadyGone.length;
+	if (blockedByLimit !== undefined) return `${present} page(s) have lost their note — none were trashed`;
+	if (action === "report") return `${present} page(s) have lost their note — not removed`;
+	return `${removed.length} page(s) trashed because their note is gone`;
 }
 
 /** Pages whose source note is gone, and what this publish did about them. */
 const OrphanedPages: React.FC<{ summary: OrphanSummary }> = ({ summary }) => {
+	const { alreadyGone, blockedByLimit, failed, ids, removed } = summary;
+	const handled = new Set([...removed, ...failed, ...alreadyGone]);
 	const lists: [string, string[]][] = [
-		["Trashed", summary.removed],
-		["Could not be trashed (tried again next time)", summary.failed],
-		["Already missing from Confluence, no longer tracked", summary.alreadyGone],
+		["Still in Confluence", ids.filter((id) => !handled.has(id))],
+		["Trashed", removed],
+		["Could not be trashed (tried again next time)", failed],
+		["Already missing from Confluence, no longer tracked", alreadyGone],
 	];
-	const handled = new Set(lists.flatMap(([, ids]) => ids));
-	lists.unshift(["Still in Confluence", summary.ids.filter((id) => !handled.has(id))]);
-
 	return (
-		<div
-			className="orphaned-pages"
-			style={{
-				border: "1px solid #e67e22",
-				padding: "12px",
-				borderRadius: "4px",
-				marginBottom: "12px",
-				backgroundColor: "rgba(230, 126, 34, 0.08)",
-			}}
-		>
-			<h3 style={{ color: "#e67e22", marginTop: 0 }}>{orphanHeading(summary)}</h3>
-			{summary.blockedByLimit !== undefined && (
-				<p style={{ fontSize: "12px" }}>
-					That is over the safety limit of {summary.blockedByLimit}. Check that &quot;Folder to publish&quot; is right.
-					If the pages should go, raise &quot;Max pages to remove per publish&quot; and publish again.
+		<Box colour={ORANGE} title={orphanHeading(summary)}>
+			{blockedByLimit !== undefined && (
+				<p style={SMALL}>
+					That is over the safety limit of {blockedByLimit}. Check that &quot;Folder to publish&quot; is right. If the
+					pages should go, raise &quot;Max pages to remove per publish&quot; and publish again.
 				</p>
 			)}
 			{lists
-				.filter(([, ids]) => ids.length > 0)
-				.map(([label, ids]) => (
-					<p key={label} style={{ fontSize: "12px", opacity: 0.8 }}>
-						{label}: <span style={{ fontFamily: "monospace" }}>{ids.join(", ")}</span>
+				.filter(([, pageIds]) => pageIds.length > 0)
+				.map(([label, pageIds]) => (
+					<p key={label} style={SMALL}>
+						{label}: <span style={CODE}>{pageIds.join(", ")}</span>
 					</p>
 				))}
-		</div>
+		</Box>
 	);
 };
 
-export const CompletedView: React.FC<UploadResultsProps> = ({ uploadResults }) => {
-	const { errorMessage, failedFiles, filesUploadResult, renamedFiles, skipped, orphansHandled, warning } =
-		uploadResults;
-	const [expanded, setExpanded] = useState(false);
-	const [renamesExpanded, setRenamesExpanded] = useState(false);
-	const [openPage, setOpenPage] = useState<string | null>(null);
+const PageDiagnostics: React.FC<{ page: PageDiagnosticCount }> = ({ page }) => (
+	<li>
+		<Expandable label={`${page.sourcePath || "(unknown page)"} — ✗${page.errors} ⚠${page.warnings}`}>
+			<ul style={{ ...LIST, paddingLeft: "16px" }}>
+				{page.diagnostics.map(({ display, kind, severity, target }, index) => (
+					<li key={index}>
+						{severity === "error" ? "✗" : "⚠"} {DIAGNOSTICS[kind].label}: <span style={CODE}>{target}</span>
+						{display && display !== target ? ` (${display})` : ""}
+					</li>
+				))}
+			</ul>
+		</Expandable>
+	</li>
+);
 
-	// F5 — link/title problems found while rendering. These never fail a publish;
-	// they are a to-do list, and the dry run is where they are meant to be fixed.
-	const diagnostics = uploadResults.diagnostics ?? [];
-	const diagnosticSummary = summariseDiagnostics(diagnostics);
-	const worstPages = rankPagesByDiagnostics(diagnostics).slice(0, 10);
-	const diagnosticErrors = diagnostics.filter((d) => d.severity === "error").length;
+const PAGES_SHOWN = 10;
 
-	const countResults = {
-		content: { same: 0, updated: 0 },
-		images: { same: 0, updated: 0 },
-		labels: { same: 0, updated: 0 },
-	};
-
-	filesUploadResult.forEach((result) => {
-		countResults.content[result.contentResult]++;
-		countResults.images[result.imageResult]++;
-		countResults.labels[result.labelResult]++;
-	});
-
-	const renderUpdatedFiles = (type: "content" | "image" | "label") => {
-		return filesUploadResult
-			.filter((result) => result[`${type}Result`] === "updated")
-			.map((result, index) => (
-				<li key={index}>
-					<a href={result.adfFile.pageUrl}>{result.adfFile.absoluteFilePath}</a>
-				</li>
-			));
-	};
-
-	const hasFailures = failedFiles.length > 0;
-	const hasSuccesses = filesUploadResult.length > 0;
-	const totalFiles = filesUploadResult.length + failedFiles.length;
-
+/** Problems in the text of the pages. They never fail a publish. */
+const Diagnostics: React.FC<{ diagnostics: LinkDiagnostic[] }> = ({ diagnostics }) => {
+	const summary = summariseDiagnostics(diagnostics);
+	const pages = rankPagesByDiagnostics(diagnostics);
+	const errors = diagnostics.filter(({ severity }) => severity === "error").length;
 	return (
-		<div className="upload-results">
-			<div>
-				<h1>Confluence Publish</h1>
-			</div>
-			{warning && <p style={{ color: "#e67e22" }}>{warning}</p>}
-			{errorMessage ? (
-				<div
-					className="error-message"
-					style={{
-						border: "1px solid #e74c3c",
-						padding: "12px",
-						borderRadius: "4px",
-						marginBottom: "12px",
-						backgroundColor: "rgba(231, 76, 60, 0.1)",
-					}}
-				>
-					<h3 style={{ color: "#e74c3c", marginTop: 0 }}>Publish Failed</h3>
-					<p style={{ whiteSpace: "pre-wrap", fontFamily: "monospace", fontSize: "12px" }}>{errorMessage}</p>
-					<p style={{ fontSize: "12px", opacity: 0.7 }}>
-						Check the developer console (Ctrl+Shift+I) for detailed logs.
-					</p>
-				</div>
-			) : (
-				<>
-					{/* Show failures first and prominently if any exist */}
-					{hasFailures && (
-						<div
-							className="failed-uploads"
-							style={{
-								border: "1px solid #e74c3c",
-								padding: "12px",
-								borderRadius: "4px",
-								marginBottom: "12px",
-								backgroundColor: "rgba(231, 76, 60, 0.1)",
-							}}
-						>
-							<h3 style={{ color: "#e74c3c", marginTop: 0 }}>
-								{hasSuccesses
-									? `${failedFiles.length} of ${totalFiles} file(s) failed`
-									: `All ${failedFiles.length} file(s) failed to publish`}
-							</h3>
-							<ul style={{ listStyle: "none", padding: 0 }}>
-								{failedFiles.map((file, index) => (
-									<li
-										key={index}
-										style={{
-											marginBottom: "8px",
-											padding: "8px",
-											backgroundColor: "rgba(0,0,0,0.05)",
-											borderRadius: "4px",
-										}}
-									>
-										<strong>{file.fileName}</strong>
-										<p
-											style={{ margin: "4px 0 0 0", whiteSpace: "pre-wrap", fontFamily: "monospace", fontSize: "11px" }}
-										>
-											{file.reason}
-										</p>
-									</li>
-								))}
-							</ul>
-							<p style={{ fontSize: "12px", opacity: 0.7 }}>
-								Check the developer console (Ctrl+Shift+I) for detailed API logs.
-							</p>
-						</div>
-					)}
-
-					{hasSuccesses && (
-						<div className="successful-uploads" style={{ marginBottom: "12px" }}>
-							<h3 style={{ color: hasFailures ? undefined : "#27ae60" }}>
-								{filesUploadResult.length} file(s) published successfully
-							</h3>
-						</div>
-					)}
-
-					{(skipped ?? 0) > 0 && (
-						<div className="skipped-uploads" style={{ marginBottom: "12px", opacity: 0.85 }}>
-							<h3 style={{ marginTop: 0 }}>{skipped} note(s) unchanged — skipped</h3>
-						</div>
-					)}
-
-					{orphansHandled && <OrphanedPages summary={orphansHandled} />}
-
-					{diagnostics.length > 0 && (
-						<div
-							className="link-diagnostics"
-							style={{
-								border: "1px solid #9b59b6",
-								padding: "12px",
-								borderRadius: "4px",
-								marginBottom: "12px",
-								backgroundColor: "rgba(155, 89, 182, 0.08)",
-							}}
-						>
-							<h3 style={{ color: "#9b59b6", marginTop: 0 }}>
-								{diagnostics.length} link/title issue(s) — {diagnosticErrors} error(s)
-							</h3>
-							<p style={{ fontSize: "12px", marginBottom: "8px", opacity: 0.8 }}>
-								These did not fail the publish. Run "Check Confluence links and titles" for the full report.
-							</p>
-							<table className="result-table" style={{ fontSize: "12px", marginBottom: "8px" }}>
-								<tbody>
-									{DIAGNOSTIC_KINDS.filter((kind) => diagnosticSummary[kind] > 0).map((kind) => (
-										<tr key={kind}>
-											<td>{DIAGNOSTICS[kind].label}</td>
-											<td style={{ textAlign: "right" }}>{diagnosticSummary[kind]}</td>
-										</tr>
-									))}
-								</tbody>
-							</table>
-							<ul style={{ listStyle: "none", padding: 0, fontSize: "12px" }}>
-								{worstPages.map((page) => (
-									<li key={page.sourcePath} style={{ marginBottom: "4px" }}>
-										<button
-											onClick={() => setOpenPage(openPage === page.sourcePath ? null : page.sourcePath)}
-											style={{ fontFamily: "monospace", textAlign: "left", width: "100%" }}
-										>
-											{openPage === page.sourcePath ? "▾" : "▸"} {page.sourcePath || "(unknown page)"} — ✗{page.errors}{" "}
-											⚠{page.warnings}
-										</button>
-										{openPage === page.sourcePath && (
-											<ul style={{ listStyle: "none", padding: "4px 0 4px 16px", fontFamily: "monospace" }}>
-												{page.diagnostics.map((d, index) => (
-													<li key={index} style={{ marginBottom: "2px" }}>
-														<span style={{ color: d.severity === "error" ? "#e74c3c" : "#f39c12" }}>
-															{d.severity === "error" ? "✗" : "⚠"}
-														</span>{" "}
-														{DIAGNOSTICS[d.kind].label}: {d.target}
-														{d.display && d.display !== d.target ? ` (${d.display})` : ""}
-													</li>
-												))}
-											</ul>
-										)}
-									</li>
-								))}
-							</ul>
-						</div>
-					)}
-
-					{renamedFiles && renamedFiles.length > 0 && (
-						<div
-							className="renamed-files"
-							style={{
-								border: "1px solid #3498db",
-								padding: "12px",
-								borderRadius: "4px",
-								marginBottom: "12px",
-								backgroundColor: "rgba(52, 152, 219, 0.08)",
-							}}
-						>
-							<h3 style={{ color: "#3498db", marginTop: 0 }}>
-								{renamedFiles.length} file(s) renamed to avoid title collisions
-							</h3>
-							<p style={{ fontSize: "12px", marginBottom: "8px", opacity: 0.8 }}>
-								Multiple notes mapped to the same Confluence page title. Each was given a short hash suffix derived from
-								its vault path.
-							</p>
-							<button onClick={() => setRenamesExpanded(!renamesExpanded)} style={{ marginBottom: "8px" }}>
-								{renamesExpanded ? "Hide" : "Show"} renames
-							</button>
-							{renamesExpanded && (
-								<ul style={{ listStyle: "none", padding: 0, fontSize: "12px", fontFamily: "monospace" }}>
-									{renamedFiles.map((r, index) => (
-										<li
-											key={index}
-											style={{
-												marginBottom: "6px",
-												padding: "4px 8px",
-												backgroundColor: "rgba(0,0,0,0.04)",
-												borderRadius: "3px",
-											}}
-										>
-											<div>{r.filePath}</div>
-											<div style={{ marginLeft: "12px", opacity: 0.85 }}>
-												{r.originalTitle} → <strong>{r.renamedTitle}</strong>
-											</div>
-										</li>
-									))}
-								</ul>
-							)}
-						</div>
-					)}
-
-					{!hasSuccesses && !hasFailures && (
-						<div
-							style={{
-								padding: "12px",
-								border: "1px solid #f39c12",
-								borderRadius: "4px",
-								backgroundColor: "rgba(243, 156, 18, 0.1)",
-							}}
-						>
-							<h3 style={{ color: "#f39c12", marginTop: 0 }}>No files found to publish</h3>
-							<p>
-								Check that your "Folder to Publish" setting is correct and that files have{" "}
-								<code>connie-publish: true</code> in frontmatter or are in the configured folder.
-							</p>
-						</div>
-					)}
-
-					{hasSuccesses && (
-						<>
-							<table className="result-table">
-								<thead>
-									<tr>
-										<th>Type</th>
-										<th>Same</th>
-										<th>Updated</th>
-									</tr>
-								</thead>
-								<tbody>
-									<tr>
-										<td>Content</td>
-										<td>{countResults.content.same}</td>
-										<td>{countResults.content.updated}</td>
-									</tr>
-									<tr>
-										<td>Images</td>
-										<td>{countResults.images.same}</td>
-										<td>{countResults.images.updated}</td>
-									</tr>
-									<tr>
-										<td>Labels</td>
-										<td>{countResults.labels.same}</td>
-										<td>{countResults.labels.updated}</td>
-									</tr>
-								</tbody>
-							</table>
-							<div className="expandable-section">
-								<button onClick={() => setExpanded(!expanded)}>{expanded ? "Collapse" : "Expand"} Updated Files</button>
-								{expanded && (
-									<div className="updated-files">
-										<div className="updated-content">
-											<h4>Updated Content</h4>
-											<ul>{renderUpdatedFiles("content")}</ul>
-										</div>
-										<div className="updated-images">
-											<h4>Updated Images</h4>
-											<ul>{renderUpdatedFiles("image")}</ul>
-										</div>
-										<div className="updated-labels">
-											<h4>Updated Labels</h4>
-											<ul>{renderUpdatedFiles("label")}</ul>
-										</div>
-									</div>
-								)}
-							</div>
-						</>
-					)}
-				</>
+		<Box colour={PURPLE} title={`${diagnostics.length} problem(s) on published pages — ${errors} error(s)`}>
+			<p style={SMALL}>
+				The pages were published. &quot;Check Confluence links and titles&quot; finds most of these before a publish.
+			</p>
+			<table style={{ ...SMALL, marginBottom: "8px" }}>
+				<tbody>
+					{DIAGNOSTIC_KINDS.filter((kind) => summary[kind] > 0).map((kind) => (
+						<tr key={kind}>
+							<td>{DIAGNOSTICS[kind].label}</td>
+							<td style={{ textAlign: "right" }}>{summary[kind]}</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+			<ul style={LIST}>
+				{pages.slice(0, PAGES_SHOWN).map((page) => (
+					<PageDiagnostics key={page.sourcePath} page={page} />
+				))}
+			</ul>
+			{pages.length > PAGES_SHOWN && (
+				<Expandable label={`${pages.length - PAGES_SHOWN} more page(s)`}>
+					<ul style={LIST}>
+						{pages.slice(PAGES_SHOWN).map((page) => (
+							<PageDiagnostics key={page.sourcePath} page={page} />
+						))}
+					</ul>
+				</Expandable>
 			)}
-		</div>
+		</Box>
+	);
+};
+
+const Renames: React.FC<{ renames: TitleRename[] }> = ({ renames }) => (
+	<Box colour={BLUE} title={`${renames.length} page(s) renamed, because titles must be unique`}>
+		<p style={SMALL}>Several notes have the same title. Each got a short code that is made from its path.</p>
+		<Expandable label="Renamed pages">
+			<ul style={LIST}>
+				{renames.map(({ filePath, originalTitle, renamedTitle }) => (
+					<li key={filePath} style={{ marginBottom: "6px" }}>
+						<div style={CODE}>{filePath}</div>
+						{originalTitle} → <strong>{renamedTitle}</strong>
+					</li>
+				))}
+			</ul>
+		</Expandable>
+	</Box>
+);
+
+type Published = UploadResults["filesUploadResult"];
+
+/** What was sent. The library calls the images of every page updated, so they are left out. */
+const Updates: React.FC<{ published: Published }> = ({ published }) => {
+	const updated = (type: "contentResult" | "labelResult") => published.filter((page) => page[type] === "updated");
+	const rows = [
+		["Content", updated("contentResult")],
+		["Labels", updated("labelResult")],
+	] as const;
+	return (
+		<>
+			<table>
+				<thead>
+					<tr>
+						<th>Type</th>
+						<th>Same</th>
+						<th>Updated</th>
+					</tr>
+				</thead>
+				<tbody>
+					{rows.map(([label, pages]) => (
+						<tr key={label}>
+							<td>{label}</td>
+							<td>{published.length - pages.length}</td>
+							<td>{pages.length}</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+			<Expandable label="Updated pages">
+				{rows
+					.filter(([, pages]) => pages.length > 0)
+					.map(([label, pages]) => (
+						<div key={label}>
+							<h4>{label}</h4>
+							<ul>
+								{pages.map(({ adfFile }) => (
+									<li key={adfFile.absoluteFilePath}>
+										<a href={adfFile.pageUrl}>{adfFile.absoluteFilePath}</a>
+									</li>
+								))}
+							</ul>
+						</div>
+					))}
+			</Expandable>
+		</>
+	);
+};
+
+// -- The modal --------------------------------------------------------------------
+
+export const CompletedView: React.FC<{ results: UploadResults }> = ({ results }) => {
+	const { diagnostics = [], errorMessage, failedFiles, filesUploadResult, orphansHandled, renamedFiles } = results;
+	const { skipped = 0, warning } = results;
+	const published = filesUploadResult.length;
+	if (errorMessage) {
+		return (
+			<>
+				<h1>Confluence Publish</h1>
+				<Box colour={RED} title="Publish failed">
+					<p style={{ ...CODE, whiteSpace: "pre-wrap" }}>{errorMessage}</p>
+					<p style={SMALL}>The developer console has more details.</p>
+				</Box>
+			</>
+		);
+	}
+	return (
+		<>
+			<h1>Confluence Publish</h1>
+			{warning && <p style={{ color: `rgb(${ORANGE})` }}>{warning}</p>}
+			{failedFiles.length > 0 && <Failures files={failedFiles} published={published} />}
+			{published > 0 && (
+				<h3 style={failedFiles.length > 0 ? {} : { color: `rgb(${GREEN})` }}>{published} note(s) published</h3>
+			)}
+			{skipped > 0 && <h3>{skipped} note(s) unchanged — skipped</h3>}
+			{orphansHandled && <OrphanedPages summary={orphansHandled} />}
+			{diagnostics.length > 0 && <Diagnostics diagnostics={diagnostics} />}
+			{renamedFiles.length > 0 && <Renames renames={renamedFiles} />}
+			{published + failedFiles.length + skipped === 0 && !warning && (
+				<Box colour={ORANGE} title="No notes to publish">
+					<p>
+						Check the &quot;Folder to publish&quot; setting and the exclusion patterns. A note outside the folder needs{" "}
+						<code>connie-publish: true</code> in its properties.
+					</p>
+				</Box>
+			)}
+			{published > 0 && <Updates published={filesUploadResult} />}
+		</>
 	);
 };
 
 export class CompletedModal extends Modal {
-	uploadResults: UploadResultsProps;
-	root: Root | null = null;
+	private root: Root | undefined;
 
-	constructor(app: App, uploadResults: UploadResultsProps) {
+	constructor(
+		app: App,
+		readonly results: UploadResults,
+	) {
 		super(app);
-		this.uploadResults = uploadResults;
 	}
 
 	override onOpen() {
-		const { contentEl } = this;
-		this.root = createRoot(contentEl);
-		this.root.render(React.createElement(CompletedView, this.uploadResults));
+		this.root = createRoot(this.contentEl);
+		this.root.render(<CompletedView results={this.results} />);
 	}
 
 	override onClose() {
-		if (this.root) {
-			this.root.unmount();
-			this.root = null;
-		}
-		const { contentEl } = this;
-		contentEl.empty();
+		this.root?.unmount();
+		this.contentEl.empty();
 	}
 }

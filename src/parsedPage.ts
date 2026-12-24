@@ -9,11 +9,16 @@ import { errorText } from "./text";
 
 /** A note that the library cannot make a page of. */
 export class NoteNotConverted extends Error {
+	/** Why. The message also names the note. */
+	readonly reason: string;
+
 	constructor(
 		readonly path: string,
-		reason: unknown,
+		cause: unknown,
 	) {
-		super(`${path} could not be converted. ${errorText(reason)}`);
+		const reason = errorText(cause);
+		super(`${path} could not be converted. ${reason}`);
+		this.reason = reason;
 	}
 }
 

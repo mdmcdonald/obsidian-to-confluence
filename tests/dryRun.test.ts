@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { DRY_RUN_SECTIONS, formatDryRunReport, type DryRunInput } from "../src/dryRun";
+import { formatDryRunReport, type DryRunInput } from "../src/dryRun";
 import { makeDiagnostic } from "../src/linkDiagnostics";
 import { compileExcludes } from "../src/publishFilter";
 
@@ -63,13 +63,18 @@ const FULL: DryRunInput = {
 test("the report contains every section, in order, even when empty", () => {
 	for (const input of [EMPTY, FULL]) {
 		const report = formatDryRunReport(input);
-		let cursor = -1;
-		for (const section of DRY_RUN_SECTIONS) {
-			const at = report.indexOf(`## ${section}`);
-			assert.ok(at >= 0, `missing section "${section}"`);
-			assert.ok(at > cursor, `section "${section}" is out of order`);
-			cursor = at;
-		}
+		assert.deepEqual(
+			[...report.matchAll(/^## (.+)$/gm)].map(([, title]) => title),
+			[
+				"Summary",
+				"Exclusions overruled by a note",
+				"Title renames",
+				"Landing conflicts",
+				"Folder titles",
+				"Diagnostics",
+				"Label preview",
+			],
+		);
 	}
 });
 
