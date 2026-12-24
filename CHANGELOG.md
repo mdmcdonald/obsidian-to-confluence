@@ -279,6 +279,7 @@ Known limitations:
   had an invisible image and the publish counted as a success.
 * Leave Obsidian's own Mermaid previews as they were. After a publish, they had another font
   and layout until Obsidian was restarted.
+* Draw sequence, pie, Gantt and entity relationship diagrams that have a no-break space in them.
 * Draw every diagram again once, because the cache could still hold images from an older
   version of the plugin.
 

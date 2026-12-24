@@ -49,3 +49,8 @@ test("an SVG gets its size in pixels on its own tag only", () => {
 	assert.match(svg, /<svg viewBox="0 0 50\.5 20" width="101" height="40"><rect width="5" height="5"\/>/);
 	assert.equal(sizeSvg("<svg></svg>", 1).width, 800);
 });
+
+test("a no-break space is written as XML knows it, or the image would not load", () => {
+	const { svg } = sizeSvg('<svg viewBox="0 0 1 1"><text>10&nbsp;kHz&nbsp;&amp;nbsp;</text></svg>', 1);
+	assert.match(svg, /<text>10&#160;kHz&#160;&amp;nbsp;<\/text>/);
+});
