@@ -435,23 +435,24 @@ test("a generated landing gets the macro appended after its own body", () => {
 	assert.equal(guide2.file.contents.content.length, 1);
 });
 
-test("container-only replaces the Page Tree placeholder on a landing-less folder", () => {
-	const ALL = ["r/Bare/x.md", "r/other.md"];
-	const s = deriveStructure(ALL);
-	const tree: any = buildTree(ALL.map(mk), {
-		commonPath: s.commonPath,
-		folderTitle: computeFolderTitles(s.folders, []).titles,
-		indexFileByFolder: s.indexFileByFolder,
-		folderFileAdf,
-		convertFile,
-		childrenMacro: "container-only",
+for (const childrenMacro of ["container-only", "all"] as const) {
+	test(`${childrenMacro} lists the child pages on a folder page without a landing note`, () => {
+		const ALL = ["r/Bare/x.md", "r/other.md"];
+		const s = deriveStructure(ALL);
+		const tree: any = buildTree(ALL.map(mk), {
+			commonPath: s.commonPath,
+			folderTitle: computeFolderTitles(s.folders, []).titles,
+			indexFileByFolder: s.indexFileByFolder,
+			folderFileAdf,
+			convertFile,
+			childrenMacro,
+		});
+		const bare = tree.children.find((c: any) => c.name === "Bare");
+		assert.equal(bare.file.contents.content[0].content[0].attrs.extensionKey, "children");
 	});
-	const bare = tree.children.find((c: any) => c.name === "Bare");
-	assert.notDeepEqual(bare.file.contents, folderFileAdf);
-	assert.equal(bare.file.contents.content[0].content[0].attrs.extensionKey, "children");
-});
+}
 
-test("the off mode leaves every folder page exactly as it is today", () => {
+test("off leaves every folder page as it is", () => {
 	const ALL = ["r/Bare/x.md", "r/Guide/index.md", "r/other.md"];
 	const s = deriveStructure(ALL);
 	const tree: any = buildTree(ALL.map(mk), {

@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { decodeHtmlEntities, extractLabelLines, replaceForeignObjects, escapeXmlText } from "../src/mermaidSvg";
+import {
+	decodeHtmlEntities,
+	escapeXmlText,
+	extractLabelLines,
+	replaceForeignObjects,
+	stripBackgroundStyles,
+} from "../src/mermaidSvg";
 
 test("decodeHtmlEntities decodes &amp; last (so &amp;lt; → &lt;)", () => {
 	assert.equal(decodeHtmlEntities("R &amp; D"), "R & D");
@@ -52,4 +58,11 @@ test("SVGs without foreignObject are returned unchanged", () => {
 
 test("escapeXmlText escapes &/</> for the SVG text node", () => {
 	assert.equal(escapeXmlText("a & b < c > d"), "a &amp; b &lt; c &gt; d");
+});
+
+test("the background is taken out of a diagram's styles, and the rest stays", () => {
+	assert.equal(
+		stripBackgroundStyles('<svg style="max-width: 9px; background: white;">'),
+		'<svg style="max-width: 9px">',
+	);
 });

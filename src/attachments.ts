@@ -1,10 +1,8 @@
 /**
- * Non-image attachment links (F4c).
- *
- * A knowledge corpus links to files a reader is meant to open — a MATLAB
- * script, a notebook, a schema, a CSV. Today those become dead relative hrefs.
- * With `assetLinkMode: "attach"` the file is uploaded to the page that links to
- * it and the link becomes `<ac:link><ri:attachment .../></ac:link>`.
+ * Links to files that are neither notes nor images (F4c), such as a script, a
+ * schema or a CSV. A relative link to one leads nowhere in Confluence. With
+ * `assetLinkMode: "attach"` the file is uploaded to the page that links to it and
+ * the link becomes `<ac:link><ri:attachment .../></ac:link>`.
  *
  * This module holds the pure parts: which extensions count as assets, and the
  * per-page attachment naming (Confluence attachment names are unique within a

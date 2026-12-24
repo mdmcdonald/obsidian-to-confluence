@@ -61,6 +61,15 @@ test("a page that has gone from Confluence is made again", async () => {
 	assert.deepEqual(outcome(tree), { A: "new" });
 });
 
+test("a folder's landing note is refused by name, with the notes below it", async () => {
+	const { context } = space([outside("9", "Radar")]);
+	const { refused } = await checkPages(root(page("radar/index.md", "Radar", [page("radar/x.md", "X")])), context);
+	assert.deepEqual(
+		refused.map(({ path }) => path),
+		["radar/index.md", "radar/x.md"],
+	);
+});
+
 test("a title held outside the parent page takes out its own branch and nothing else", async () => {
 	const { context } = space([outside("9", "Radar")]);
 	const { tree, refused } = await checkPages(

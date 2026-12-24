@@ -36,7 +36,6 @@
         "mermaid": "^11.10.0",
         "obsidian": "1.8.7",
         "prettier": "^3.4.2",
-        "tslib": "^2.8.1",
         "typescript": "^5.9.2"
     },
     "dependencies": {

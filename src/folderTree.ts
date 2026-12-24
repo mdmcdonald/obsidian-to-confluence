@@ -1,23 +1,18 @@
 /**
- * Folder-structure-preserving tree builder.
+ * Builds the page tree of a batch of notes, with or without folder pages.
  *
- * The bundled @markdown-confluence/lib builds its Confluence page tree from
- * `findCommonPath()` of whatever file set a single `publisher.publish()` call
- * sees. Because we batch (and skip unchanged files), each call sees a SUBSET,
- * so the common prefix is deeper per call and the real folder hierarchy
- * collapses (see the user-reported bug). The library also titles folder
- * placeholder pages by their bare path segment, so same-named folders
- * (`architecture`, `knowledge`, `README`…) collide across the corpus.
+ * The library builds its tree from the common path of the notes it is given. A
+ * batch is only a part of the publish set, so its common path can be deeper, and
+ * folders would go missing. The library also titles a folder page by its bare name,
+ * which many folders share. This tree has:
  *
- * This module rebuilds the tree with:
- *   - a STABLE root = the common path of the WHOLE publishable set (so every
- *     batch nests identically), and
- *   - globally-unique folder titles taken from each folder's landing file (or a
- *     display-name map), parent-qualified only when they would collide, and
- *   - README / index / eponymous file promotion to the folder's landing page.
+ *   - the common path of the whole publish set as its root, in every batch;
+ *   - a unique title for every folder page, taken from its landing note or a
+ *     display name, and preceded by the parent folder's only when it has to be;
+ *   - a README, an index note or a note named like its folder as the folder's page.
  *
- * Pure and dependency-injected (the markdown→ADF conversion is passed in) so it
- * can be unit-tested without the library or Obsidian.
+ * The conversion of a note is passed in, so this needs neither the library nor
+ * Obsidian.
  */
 
 import { shortHash } from "./text";
@@ -414,8 +409,8 @@ export interface BuildTreeContext {
 	childrenMacro?: ChildrenMacroMode;
 	/**
 	 * The publish root's landing file, promoted into the root carrier so its
-	 * content becomes the configured parent page's body (F7). Undefined keeps
-	 * today's behaviour: the root file is published as an ordinary child page.
+	 * content becomes the configured parent page's body (F7). When undefined, the
+	 * root file is published as an ordinary child page.
 	 */
 	rootLandingFile?: string;
 	/** The configured parent page's current title; the root is never renamed. */
