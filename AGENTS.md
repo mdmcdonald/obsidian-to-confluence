@@ -21,13 +21,17 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 - `src/publishIndex.ts`: the title of every note and folder page, worked out from the whole publish set. `src/linkResolver.ts` decides where each link goes, `src/metadataPanel.ts` renders frontmatter, and `src/publishHash.ts` decides whether a note has changed.
 - `src/StructuredPublisher.ts`: publishes one batch and keeps the folder hierarchy, which `src/folderTree.ts` builds. `src/pagePreflight.ts` looks every page up first, so that one bad page cannot fail its batch.
 - `src/DataCenterClient.ts`: the Data Center HTTP client, with retries from `src/retry.ts` and errors from `src/httpError.ts`. `src/dataCenterRequest.ts` and `src/dataCenterResponse.ts` translate between Data Center and the Cloud shapes the library uses, and `src/connection.ts` checks the address and the credentials. `src/AdfToStorageFormat.ts` converts the library's ADF into storage format.
-- `src/obsidianPreprocess.ts`: rewrites Obsidian syntax (comments, wikilinks, relative links) before the library parses the Markdown.
+- `src/obsidianPreprocess.ts`: the order of the passes that turn Obsidian syntax into Markdown the library reads correctly. The passes are in `src/quoteBlocks.ts` (quotes and callouts), `src/maths.ts`, `src/linkSyntax.ts` (links and embeds) and `src/nestedBlocks.ts` (tables, and headings and rules in lists).
+- `src/sentinels.ts`: how those passes tell `src/AdfToStorageFormat.ts` about links, images, maths and quotes, as marks in the text that the library lets through. `src/parsedPage.ts` completes the page after the library has parsed it, and `src/missingText.ts` finds text that the library lost.
+- `src/markdownBlocks.ts`: the block structure of a note, read with the same parser as the library.
 - `src/ConfluenceSettingTab.ts`, `src/CompletedModal.tsx` and `src/ConfluencePerPageForm.tsx`: the user interface.
 - Modules without an `obsidian` import, such as `titleResolution.ts`, `publishFilter.ts` and `dryRun.ts`, hold the logic that `tests/` covers.
 
 ## Conventions
 
 - Do not modify `@markdown-confluence/lib`. All behaviour lives in `src/`.
+- Keep `markdown-it` at the exact version that `@markdown-confluence/lib` depends on. Other versions see different blocks in the same note.
+- Test what a page looks like through `render` in `tests/support/pipeline.ts`, which runs a note through every step up to storage format.
 - Put new logic in a module under `src/` that does not import `obsidian`, and test it in `tests/<module>.test.ts` with `node:test` and `node:assert/strict`, as `tests/folderTree.test.ts` does. Keep Obsidian-dependent code thin.
 - Test what a publish does to Confluence through `tests/support/pluginHarness.ts`, which runs the real plugin against an in-memory vault and a mock Data Center, as `tests/deletedNotes.test.ts` does.
 - Give every new setting a default in `DEFAULT_SETTINGS` in `src/settings.ts` that keeps the current behaviour, and expose it in `src/ConfluenceSettingTab.ts`. If it changes pages without changing their Markdown, add it to `RENDER_SETTINGS` in `src/publishHash.ts`.

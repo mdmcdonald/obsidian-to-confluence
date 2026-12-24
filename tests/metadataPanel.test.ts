@@ -20,6 +20,7 @@ function panelOf(notes: Record<string, Frontmatter>) {
 		targetOf: (link) => paths.find((path) => basename(path) === link),
 		kindOf: () => undefined,
 		isHeldBack: () => false,
+		headingsOf: () => undefined,
 	};
 	const linksOn = (path: string) => new LinkResolver(path, index, vault, DEFAULT_SETTINGS);
 	const relationships = new Relationships(index);

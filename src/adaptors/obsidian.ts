@@ -20,18 +20,12 @@ import {
 	type FolderTreeNode,
 	type LandingConflict,
 } from "../folderTree";
-import { preprocessLatex } from "../LatexPreprocessor";
 import { makeDiagnostic, type LinkDiagnostic } from "../linkDiagnostics";
 import { LinkResolver, type VaultLinks } from "../linkResolver";
+import { isImage, type ReportLink } from "../linkSyntax";
 import { Relationships } from "../metadataPanel";
-import {
-	encodeMetadataBlock,
-	preprocessComments,
-	preprocessMarkdownLinks,
-	preprocessTableCells,
-	preprocessWikilinks,
-	type ReportLink,
-} from "../obsidianPreprocess";
+import { preprocessMarkdown } from "../obsidianPreprocess";
+import { completePage } from "../parsedPage";
 import {
 	compileExcludes,
 	excludeFileFormat,
@@ -44,9 +38,10 @@ import {
 } from "../publishFilter";
 import { publishHash } from "../publishHash";
 import { PublishIndex, type FolderTitle, type NoteSource, type TitleRename } from "../publishIndex";
+import { encodeBlock, METADATA_LANGUAGE } from "../sentinels";
 import { DEFAULT_SETTINGS, type ObsidianPluginSettings } from "../settings";
 import { derivePageLabels, parseLabelAllowlist } from "../taxonomyLabels";
-import { errorText, noteBody } from "../text";
+import { errorText, excerpt, noteBody } from "../text";
 import { consumeFirstHeading } from "../titleResolution";
 
 type Frontmatter = Readonly<Record<string, unknown>>;
@@ -68,28 +63,6 @@ function countBy(values: Iterable<string>): Map<string, number> {
 	for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
 	return counts;
 }
-
-const SUPPORTED_IMAGE_EXTENSIONS = [
-	"bmp",
-	"cur",
-	"dds",
-	"gif",
-	"heif",
-	"icns",
-	"ico",
-	"jpeg",
-	"jpg",
-	"j2c",
-	"jp2",
-	"ktx",
-	"png",
-	"pnm",
-	"psd",
-	"svg",
-	"tga",
-	"tiff",
-	"webp",
-];
 
 export default class ObsidianAdaptor implements LoaderAdaptor {
 	/** If set, getMarkdownFilesToUpload restricts to paths in this set. */
@@ -123,6 +96,10 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 			return file instanceof TFile ? "file" : "folder";
 		},
 		isHeldBack: (path) => ["opted-out", "excluded"].includes(this.publishStatus(path)),
+		headingsOf: (path) => {
+			const cache = this.metadataCache.getCache(path);
+			return cache ? (cache.headings ?? []).map(({ heading }) => heading) : undefined;
+		},
 	};
 
 	/** @param settings as returned by `runSettings`. */
@@ -401,10 +378,24 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 			folderTitle: this.index.folderTitleMap(),
 			indexFileByFolder: structure.indexFileByFolder,
 			folderFileAdf: folderFile,
-			convertFile: (mf) => convertMDtoADF(mf, settings),
+			convertFile: (file) => this.convert(file, settings),
 			childrenMacro: this.settings.childrenMacro,
 			...(rootLanding ? { rootLandingFile: rootLanding, rootPageTitle: this.index.titleOf(rootLanding) } : {}),
 		});
+	}
+
+	/** Parse a rendered note, and report text that the library lost on the way. */
+	private convert(file: MarkdownFile, settings: ConfluenceUploadSettings.ConfluenceSettings) {
+		const page = convertMDtoADF(file, settings);
+		for (const text of completePage(page.contents, file.contents, settings.confluenceBaseUrl)) {
+			this.recordDiagnostic(makeDiagnostic("content-dropped", file.absoluteFilePath, excerpt(text)));
+		}
+		return page;
+	}
+
+	/** Render and convert a note without publishing it, to find what is wrong with it. */
+	async checkNote(path: string): Promise<void> {
+		this.convert(await this.loadMarkdownFile(path), this.settings);
 	}
 
 	// -- hashing / loading ---------------------------------------------------
@@ -470,18 +461,11 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 			plainTitle,
 			this.settings.consumeFirstHeading,
 		);
-		// Obsidian-specific syntax the library's CommonMark parser can't handle.
-		// Order matters: strip comments first (so commented-out links/math are
-		// not processed), resolve links, then LaTeX. Each pass protects code.
-		contents = preprocessComments(contents);
-		contents = preprocessWikilinks(contents, links, report);
-		contents = preprocessMarkdownLinks(contents, links, report);
-		contents = preprocessTableCells(contents);
-		contents = preprocessLatex(contents);
+		contents = preprocessMarkdown(contents, links, report);
 
 		if (this.settings.showMetadataPanel) {
 			const fields = this.relationships.panelFor(path, frontmatter, links, report);
-			if (fields.length > 0) contents = `${encodeMetadataBlock(fields)}\n\n${contents}`;
+			if (fields.length > 0) contents = `${encodeBlock(METADATA_LANGUAGE, fields)}\n\n${contents}`;
 		}
 		// The library removes a frontmatter block, and would take a horizontal rule
 		// at the start of the text for one. Give it an empty block to remove.
@@ -516,7 +500,7 @@ export default class ObsidianAdaptor implements LoaderAdaptor {
 	async readBinary(path: string, referencedFromFilePath: string): Promise<BinaryFile | false> {
 		const testing = this.metadataCache.getFirstLinkpathDest(path, referencedFromFilePath);
 		if (testing) {
-			if (!SUPPORTED_IMAGE_EXTENSIONS.includes(testing.extension.toLowerCase())) {
+			if (!isImage(testing.path)) {
 				return false;
 			}
 			const files = await this.vault.readBinary(testing);

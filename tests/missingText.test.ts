@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { missingText } from "../src/missingText";
+import { encodeMark } from "../src/sentinels";
+
+const page = (...texts: string[]) => ({ content: texts.map((text) => ({ content: [{ text }] })) });
+
+test("text that is not on the page is found, in the order of the note", () => {
+	assert.deepEqual(missingText("a\n\n- b\n- c\n\nd", page("a", "c")), ["b", "d"]);
+	assert.deepEqual(missingText("same\n\nsame", page("same")), ["same"], "one of two equal paragraphs is missing");
+});
+
+test("a short text that is missing does not hide or cause another", () => {
+	assert.deepEqual(missingText("a\n\n1\n\n2\n\n1 or 2\n\nend", page("1 or 2", "end")), ["a", "1", "2"]);
+	assert.deepEqual(missingText("i\n\nin it\n\nend", page("in it", "end")), ["i"]);
+});
+
+test("text that an image splits, and text only the page has, are not losses", () => {
+	assert.deepEqual(missingText("before ![](a.png) after\n\nend", page("before", "after", "end")), []);
+	assert.deepEqual(missingText("a\n\nb", page("Invalid Image Path", "a", "b")), []);
+});
+
+test("a missing link is named by its text", () => {
+	const link = encodeMark({ link: { kind: "page", title: "Page", display: "the page" } });
+	assert.deepEqual(missingText(`see ${link} and ${encodeMark({ maths: "x^2" })}`, page()), ["see the page and x^2"]);
+	assert.deepEqual(missingText(encodeMark({ quote: { kind: "end" } }), page()), []);
+});
+
+test("a table is compared row by row, however the library divides its rows", () => {
+	const table = "| a | b |\n|---|---|\n| x `|y|`; z | https://example.com/a|\n| [x] | 1 | 2 |";
+	assert.deepEqual(missingText(table, page("a", "b", "x |y|; z", "https://example.com/a", "[x]", "1", "2")), []);
+	assert.deepEqual(missingText(table, page("a", "b", "x", "1", "2")), ["| x |y|; z | https://example.com/a|"]);
+});
+
+test("a change of form is not a loss", () => {
+	assert.deepEqual(missingText("- [x] done", page("✅ done")), []);
+	assert.deepEqual(missingText("a **b**\nc -- d", page("a ", "b", " c – d")), []);
+	assert.deepEqual(missingText("see https://example.com/a now", page("see ", " now")), []);
+	assert.deepEqual(missingText("[[mention:12|Ann]]", page("@Ann Other")), []);
+	assert.deepEqual(missingText("```adf\n{}\n```", page()), []);
+});

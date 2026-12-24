@@ -9,7 +9,7 @@
 import { attachmentNameFor, isAssetExtension, joinBaseUrl, type AttachmentRequest } from "./attachments";
 import { isLandingFileName, resolveRelativePath, splitPath } from "./folderTree";
 import type { LinkDiagnosticKind } from "./linkDiagnostics";
-import type { LinkDestination, LinkProblem, PageLinks } from "./obsidianPreprocess";
+import type { LinkDestination, LinkProblem, PageLinks } from "./linkSyntax";
 import type { PublishIndex } from "./publishIndex";
 import type { ObsidianPluginSettings } from "./settings";
 
@@ -20,6 +20,8 @@ export interface VaultLinks {
 	kindOf(path: string): "file" | "folder" | undefined;
 	/** The author chose not to publish this note. */
 	isHeldBack(path: string): boolean;
+	/** The headings in a note, as written, or undefined when they are not known. */
+	headingsOf(path: string): readonly string[] | undefined;
 }
 
 type LinkSettings = Pick<
@@ -54,6 +56,15 @@ export class LinkResolver implements PageLinks {
 	/** The files this page needs as attachments. Complete once its links have been resolved. */
 	get attachments(): AttachmentRequest[] {
 		return [...this.attachmentNames].map(([filename, vaultPath]) => ({ vaultPath, filename }));
+	}
+
+	get headings(): readonly string[] | undefined {
+		return this.vault.headingsOf(this.sourcePath);
+	}
+
+	image(target: string): string | undefined {
+		const path = resolveRelativePath(this.sourcePath, target);
+		return this.vault.kindOf(path) === "file" ? path : this.vault.targetOf(target, this.sourcePath);
 	}
 
 	wikilink(target: string): LinkDestination {
@@ -114,7 +125,7 @@ export class LinkResolver implements PageLinks {
 
 	private published(path: string, problem?: LinkProblem): (LinkDestination & { kind: "page" }) | undefined {
 		const title = this.index.titleOf(path);
-		return title === undefined ? undefined : { kind: "page", title, problem };
+		return title === undefined ? undefined : { kind: "page", title, headings: this.vault.headingsOf(path), problem };
 	}
 
 	private whyNotPublished(path: string | undefined): LinkDiagnosticKind {

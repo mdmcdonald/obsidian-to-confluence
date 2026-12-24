@@ -105,6 +105,33 @@ themselves change. After that, unchanged notes really are skipped.
 Known limitation: the page of a folder without a README or index note is not tracked. When
 such a folder is renamed or emptied, its old page stays in Confluence.
 
+### What a page looks like
+
+* Keep content that used to disappear without a word:
+  * a quote or callout with a table, code, a heading or a rule in it;
+  * a list item with a table, a heading or a rule in it;
+  * the paragraph of a second image, when the first one had text next to it.
+* Report text that is still missing from a page in the results and in the dry run.
+* A callout with an image in it no longer stops Obsidian from responding.
+* Read the text after a table like any other text. Before, every line of it became its own
+  paragraph, and lists and bold text that went on in the next line were broken up.
+* Do not publish HTML comments (`<!-- ... -->`). Obsidian does not show them either.
+* Callouts: use the closest Confluence macro for every Obsidian type, so that `danger` is a
+  warning and `success` is a tip. Show a link in a callout's title as a link.
+* Images: follow a width such as `![[a.png|300]]`, and keep an image inside its paragraph,
+  list item or table cell. An image that is also a link is published without the link.
+* Links: keep bold and other formatting around them, link to headings by their text or by
+  a GitHub-style slug, and show the plain text of a label with code or formatting in it.
+* Report a link to a heading that does not exist, an image that is not in the vault, and an
+  embedded note, which is published as a link.
+* Show a file name such as `README.md` as text. It became a link to a website in Moldova.
+* Maths: leave amounts of money such as `$5k-$10k` alone, and handle maths in lists,
+  quotes and tables.
+* Table cells: show `> 3`, `2. Test`, `- none` and `# 1` as written.
+* Highlights and tags such as `<sub>` work around links, and only in pairs. A tag without
+  a partner is shown as text, because Confluence refuses a page with one.
+* Leave out control characters, which made Confluence refuse the whole page.
+
 ### Connection and errors
 
 * Say what Confluence answered, such as "HTTP 403: You may not edit this page", instead of

@@ -1,0 +1,258 @@
+/**
+ * Rewrites the links and embeds of a note. Obsidian's `[[links]]` mean nothing to
+ * the library, and it turns a relative link into a dead "#".
+ *
+ * Each pass works on text whose code is masked (see MaskedMarkdown). Where a link
+ * leads is decided by linkResolver.ts.
+ */
+import type { LinkDiagnosticKind } from "./linkDiagnostics";
+import { escapeMarkdown, plainText } from "./plainText";
+import { encodeMark } from "./sentinels";
+import { decodeAddress } from "./text";
+
+export interface LinkProblem {
+	kind: LinkDiagnosticKind;
+	/** What the author needs to know beyond the target, such as the candidates. */
+	detail?: string;
+}
+
+/** Where a link goes once the page is published. */
+export type LinkDestination =
+	/** A Confluence page. It can still have a problem, such as an ambiguous target. */
+	| { kind: "page"; title: string; headings?: readonly string[]; problem?: LinkProblem }
+	/** A file attached to the page the link is on. */
+	| { kind: "attachment"; filename: string; problem?: undefined }
+	| { kind: "url"; href: string; problem?: undefined }
+	/** Nowhere: only the link's text is published. */
+	| { kind: "text"; problem: LinkProblem };
+
+/** Decides where the links on one page go (see linkResolver.ts). */
+export interface PageLinks {
+	/** `[[target]]`, without its #heading and |alias. */
+	wikilink(target: string): LinkDestination;
+	/** `[text](target)` with a path as its target, decoded and without its #heading. */
+	relativeLink(target: string): LinkDestination;
+	/** Vault path of an embedded image, or undefined when there is no such file. */
+	image(target: string): string | undefined;
+	/** The headings of this page, as written, or undefined when they are not known. */
+	readonly headings: readonly string[] | undefined;
+}
+
+/** Called for every link that does not lead where the author pointed it. */
+export type ReportLink = (kind: LinkDiagnosticKind, target: string, detail?: string) => void;
+
+export interface LinkPass {
+	links: PageLinks;
+	report: ReportLink;
+	/** What a reader sees of a link's text. */
+	read(label: string): string;
+}
+
+// -- Parsing ----------------------------------------------------------------
+
+export interface ParsedWikilink {
+	/** "" for a link to a heading on the same page. */
+	pageName: string;
+	/** Heading text as written. */
+	anchor?: string;
+	/** `[[Page#^block]]`, which Confluence has no equivalent for. */
+	isBlockRef: boolean;
+	alias?: string;
+}
+
+/** Split the inside of a wikilink into its page, heading and alias. */
+export function parseWikilink(inner: string): ParsedWikilink {
+	// In a table the "|" before an alias has to be escaped.
+	const [, target, aliasText] = /^([\s\S]*?)(?:\\?\|([\s\S]*))?$/.exec(inner)!;
+	const hash = target.indexOf("#");
+	const pageName = (hash < 0 ? target : target.slice(0, hash)).trim();
+	// `[[Page#Chapter#Section]]` leads to the section.
+	const fragment = hash < 0 ? "" : (target.slice(hash).split("#").pop() ?? "").trim();
+	const isBlockRef = fragment.startsWith("^");
+	return {
+		pageName,
+		anchor: isBlockRef ? undefined : fragment || undefined,
+		isBlockRef,
+		alias: aliasText?.trim() || undefined,
+	};
+}
+
+// -- Headings ---------------------------------------------------------------
+
+/** The form of a heading in an address on GitHub, which Markdown editors also write. */
+function slugOf(heading: string): string {
+	return heading
+		.toLowerCase()
+		.replace(/[^\p{L}\p{N}\s_-]/gu, "")
+		.replace(/[\s-]+/g, "-")
+		.replace(/^-|-$/g, "");
+}
+
+/** The text of the heading that a link names, by its text or its slug. */
+function findHeading(name: string, headings: readonly string[] | undefined): string | undefined {
+	if (!headings) return plainText(name); // nothing to check it against
+	const slug = slugOf(plainText(name));
+	return headings.map(plainText).find((heading) => slugOf(heading) === slug);
+}
+
+// -- Output -----------------------------------------------------------------
+
+/** @param label the link's text, as Markdown. */
+function renderLink(
+	destination: LinkDestination,
+	label: string,
+	anchor: string | undefined,
+	{ report, read }: LinkPass,
+): string {
+	const display = read(label);
+	switch (destination.kind) {
+		case "page": {
+			const heading = anchor === undefined ? undefined : findHeading(anchor, destination.headings);
+			if (anchor !== undefined && heading === undefined) report("heading-not-found", anchor, destination.title);
+			return encodeMark({ link: { kind: "page", title: destination.title, anchor: heading, display } });
+		}
+		case "attachment":
+			return encodeMark({ link: { kind: "attachment", filename: destination.filename, display } });
+		case "url":
+			return `[${escapeMarkdown(display)}](<${destination.href}>)`;
+		case "text":
+			return label;
+	}
+}
+
+/** A link to a heading on the same page. */
+function renderAnchor(anchor: string, label: string, { links, report, read }: LinkPass): string {
+	const heading = findHeading(anchor, links.headings);
+	if (heading !== undefined) {
+		return encodeMark({ link: { kind: "anchor", anchor: heading, display: read(label) } });
+	}
+	report("heading-not-found", anchor, read(label));
+	return label;
+}
+
+// -- Wikilinks --------------------------------------------------------------
+
+function defaultLabel({ pageName, anchor, alias }: ParsedWikilink): string {
+	return alias ?? [pageName, anchor].filter(Boolean).join(" > ");
+}
+
+/** In a note with short lines, a link can go on in the next line. */
+const WIKILINK = /(?<![!\\])\[\[((?:(?!\[\[|\]\]|\n[ \t]*\n)[\s\S])*)\]\]/g;
+/** `[[[1, 2]]]`, of which the library would show parts twice. */
+const NOT_A_WIKILINK = /(?<!\\)\[{3,}/g;
+
+export function rewriteWikilinks(text: string, pass: LinkPass): string {
+	const escaped = text.replace(NOT_A_WIKILINK, (brackets) => "\\[".repeat(brackets.length));
+	return escaped.replace(WIKILINK, (whole, inner: string) => {
+		const target = inner.trim().replace(/\s*\n\s*/g, " ");
+		// The library turns `[[mention:...]]` into a mention.
+		if (target === "" || target.startsWith("mention:")) return whole;
+		return rewriteWikilink(target, pass);
+	});
+}
+
+function rewriteWikilink(target: string, pass: LinkPass): string {
+	const { links, report } = pass;
+	const parsed = parseWikilink(target);
+	const label = defaultLabel(parsed) || target;
+	if (parsed.pageName === "") {
+		if (parsed.anchor !== undefined) return renderAnchor(parsed.anchor, label, pass);
+		report("block-ref-dropped", target, label);
+		return label;
+	}
+	const destination = links.wikilink(parsed.pageName);
+	if (destination.problem) report(destination.problem.kind, target, destination.problem.detail ?? label);
+	if (parsed.isBlockRef && destination.kind === "page") report("block-ref-dropped", target, label);
+	return renderLink(destination, label, parsed.anchor, pass);
+}
+
+// -- Embeds -----------------------------------------------------------------
+
+/** The image formats that the library can upload. */
+const IMAGE = /\.(?:bmp|cur|dds|gif|heif|icns|ico|j2c|jp2|jpe?g|ktx|png|pnm|psd|svg|tga|tiff|webp)$/i;
+
+export function isImage(path: string): boolean {
+	return IMAGE.test(path);
+}
+
+const EMBED = /!\[\[([^\n]*?)\]\]/g;
+
+/** `![[image.png|text|300]]` and `![text|300x200](image.png)`: the number is a width, not a text. */
+const SIZE = /(?:^|\|)\s*(\d+)(?:x\d+)?\s*$/;
+
+/** @param label the alternative text and the size, as written. */
+function renderImage(target: string, label: string, { links, report }: LinkPass): string {
+	const size = SIZE.exec(label);
+	const width = size ? Number(size[1]) : undefined;
+	if (isExternal(target)) return encodeMark({ image: { url: target, width } });
+	const path = links.image(target);
+	if (path !== undefined) return encodeMark({ image: { path, width } });
+	const alternative = (size ? label.slice(0, size.index) : label).trim();
+	report("image-not-found", target, alternative || undefined);
+	return alternative || escapeMarkdown(target);
+}
+
+export function rewriteEmbeds(text: string, pass: LinkPass): string {
+	return text.replace(EMBED, (whole, inner: string) => {
+		const target = inner.trim();
+		if (target === "") return whole;
+		const { pageName, alias } = parseWikilink(target);
+		if (isImage(pageName)) return renderImage(pageName, alias ?? "", pass);
+		const isLink = pageName === "" || !pass.links.wikilink(pageName).problem;
+		if (isLink) pass.report("embed-not-supported", target);
+		return rewriteWikilink(target, pass);
+	});
+}
+
+// -- Markdown links and images ------------------------------------------------
+
+const LABEL = String.raw`((?:\\.|[^\][\\\n]|\n(?![ \t]*\n)|\[[^\]\n]*\])*)`;
+const ADDRESS = String.raw`(?:<([^<>\n]*)>|((?:[^\s()<]|\([^\s()]*\))+))`;
+const TITLE = String.raw`(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?`;
+const LINK_OR_IMAGE = new RegExp(String.raw`(?<!\\)(!?)\[${LABEL}\]\([ \t]*${ADDRESS}${TITLE}[ \t]*\)`, "g");
+
+/** An address outside the vault: it has a scheme or names a server. */
+function isExternal(address: string): boolean {
+	return /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(address);
+}
+
+export function rewriteMarkdownLinks(text: string, pass: LinkPass): string {
+	return text.replace(
+		LINK_OR_IMAGE,
+		(whole, bang: string, label: string, bracketed: string | undefined, plain: string | undefined) => {
+			const address = (bracketed ?? plain ?? "").trim();
+			if (address === "" || (!bang && label.trim() === "")) return whole;
+			if (bang) return rewriteImage(label, address, pass);
+			// A link with an image in it. Only the image can be kept.
+			if (label.includes("![")) return rewriteMarkdownLinks(label, pass);
+			if (isExternal(address)) {
+				// The library loses the link of a text with code in it.
+				return /\p{Co}/u.test(label) ? `[${escapeMarkdown(pass.read(label))}](<${address}>)` : whole;
+			}
+			return rewriteLink(label, address, pass);
+		},
+	);
+}
+
+function rewriteLink(label: string, address: string, pass: LinkPass): string {
+	const hash = address.indexOf("#");
+	const target = decodeAddress(hash < 0 ? address : address.slice(0, hash));
+	const fragment = hash < 0 ? "" : decodeAddress(address.slice(hash + 1)).trim();
+	// Confluence has no equivalent for a block reference.
+	const anchor = fragment === "" || fragment.startsWith("^") ? undefined : fragment;
+	if (target === "") return anchor === undefined ? label : renderAnchor(anchor, label, pass);
+
+	const destination = pass.links.relativeLink(target);
+	if (destination.problem) {
+		pass.report(destination.problem.kind, address, destination.problem.detail ?? pass.read(label));
+	}
+	return renderLink(destination, label, anchor, pass);
+}
+
+function rewriteImage(label: string, address: string, pass: LinkPass): string {
+	if (isExternal(address)) return renderImage(address, label, pass);
+	const target = decodeAddress(address);
+	if (isImage(target)) return renderImage(target, label, pass);
+	if (!pass.links.relativeLink(target).problem) pass.report("embed-not-supported", address);
+	return rewriteLink(label || escapeMarkdown(target), address, pass);
+}

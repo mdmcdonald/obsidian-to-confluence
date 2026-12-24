@@ -69,7 +69,7 @@ export default class ConfluencePlugin extends Plugin {
 		// finding in its own right rather than a reason to abandon the report.
 		for (const path of paths) {
 			try {
-				await adaptor.loadMarkdownFile(path);
+				await adaptor.checkNote(path);
 			} catch (e) {
 				console.warn(`[Confluence] Dry run could not render ${path}:`, e);
 			}

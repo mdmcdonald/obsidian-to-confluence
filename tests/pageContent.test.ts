@@ -74,3 +74,33 @@ test("a publish of one note from an empty folder says what is wrong", async () =
 	const { failedFiles } = await h.publish("Docs/a.md");
 	assert.match(failedFiles[0].reason, /connie-publish: false/);
 });
+
+test("an image in a callout is uploaded and shown there, whatever its name", async () => {
+	const h = await startPlugin({
+		"Docs/a.md": "> [!note] Plan\n> before ![[my plan (1).svg|300]] after\n\n![](img/my%20plan%20(1).svg)",
+		"Docs/b.md": "B",
+		"Docs/img/my plan (1).svg": `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"></svg>`,
+	});
+	const results = await h.publish();
+	assert.deepEqual([results.failedFiles, kinds(results)], [[], []]);
+	const { body } = h.dc.page("a");
+	const image = (width: number) =>
+		`<ac:image ac:width="${width}"><ri:attachment ri:filename="hash-my plan (1).svg" /></ac:image>`;
+	assert.equal(
+		body.replace(/[0-9a-f]{32}/g, "hash"),
+		`<ac:structured-macro ac:name="note"><ac:parameter ac:name="title">Plan</ac:parameter><ac:rich-text-body>` +
+			`<p>before ${image(300)} after</p></ac:rich-text-body></ac:structured-macro><p>${image(40)}</p>`,
+	);
+});
+
+test("what a page loses is reported by a dry run and by a publish", async () => {
+	const h = await startPlugin({
+		"Docs/a.md": "![[b]] [[b#Gone]] ![[gone.png]]",
+		"Docs/b.md": "# There\n\nB",
+	});
+	const problems = (report: { diagnostics?: { kind: string; target: string }[] }) =>
+		(report.diagnostics ?? []).map(({ kind, target }) => `${kind}: ${target}`).sort();
+	const expected = ["embed-not-supported: b", "heading-not-found: Gone", "image-not-found: gone.png"];
+	assert.deepEqual(problems(await h.dryRun()), expected);
+	assert.deepEqual(problems(await h.publish()), expected);
+});

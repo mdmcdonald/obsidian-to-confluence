@@ -3,14 +3,9 @@
  * for taxonomy terms, links for relationships to other published notes (F12).
  */
 import type { LinkResolver } from "./linkResolver";
-import {
-	parseWikilink,
-	type LinkDestination,
-	type MetaField,
-	type MetaValue,
-	type ReportLink,
-} from "./obsidianPreprocess";
+import { parseWikilink, type LinkDestination, type ReportLink } from "./linkSyntax";
 import type { PublishIndex } from "./publishIndex";
+import type { MetaField, MetaValue } from "./sentinels";
 import { stringList, stripQuotes } from "./text";
 
 type Frontmatter = Readonly<Record<string, unknown>>;
