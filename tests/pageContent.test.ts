@@ -96,7 +96,7 @@ test("exclusion patterns leave out notes, and not a file that a published note l
 		["run.py"],
 	);
 	assert.deepEqual(
-		diagnostics?.map(({ kind, subject }) => [kind, subject]),
+		diagnostics.map(({ kind, subject }) => [kind, subject]),
 		[
 			["target-excluded", "notes"],
 			["target-excluded", "mine"],
@@ -128,8 +128,8 @@ test("what a page loses is reported by a dry run and by a publish", async () => 
 		"Docs/a.md": "![[b]] [[b#Gone]] ![[gone.png]]",
 		"Docs/b.md": "# There\n\nB",
 	});
-	const problems = (report: { diagnostics?: { kind: string; subject: string }[] }) =>
-		(report.diagnostics ?? []).map(({ kind, subject }) => `${kind}: ${subject}`).sort();
+	const problems = ({ diagnostics }: { diagnostics: { kind: string; subject: string }[] }) =>
+		diagnostics.map(({ kind, subject }) => `${kind}: ${subject}`).sort();
 	const expected = ["embed-not-supported: b", "heading-not-found: Gone", "image-not-found: gone.png"];
 	assert.deepEqual(problems(await h.dryRun()), expected);
 	assert.deepEqual(problems(await h.publish()), expected);

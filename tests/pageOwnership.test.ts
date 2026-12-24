@@ -93,7 +93,7 @@ test("a note with unreadable properties is reported, and neither published nor a
 test("a frontmatter block without properties is not an error", async () => {
 	const h = await startPlugin({ "Docs/a.md": "---\n# nothing yet\n---\nA", "Docs/b.md": "B" });
 	const results = await h.publish();
-	assert.equal(results.filesUploadResult.length, 2);
+	assert.equal(results.published.length, 2);
 	assert.deepEqual(results.diagnostics, []);
 });
 
@@ -338,7 +338,7 @@ test("a blog post from an earlier version is left alone, also when its note beco
 
 	const refused = await h.publish();
 	assert.deepEqual(
-		refused.diagnostics?.map(({ kind, sourcePath, subject }) => [kind, sourcePath, subject]),
+		refused.diagnostics.map(({ kind, sourcePath, subject }) => [kind, sourcePath, subject]),
 		[["note-not-a-page", "Docs/news.md", "blogpost"]],
 	);
 	assert.deepEqual([refused.failedFiles, refused.orphansHandled], [[], null]);

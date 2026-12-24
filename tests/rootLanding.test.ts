@@ -32,7 +32,7 @@ test("an empty parent page that someone else made is filled, once per publish", 
 	assert.deepEqual(results.failedFiles, []);
 	assert.match(h.dc.page("Home").body, /Welcome/);
 	assert.equal(h.dc.bodyWrites("100"), 1);
-	assert.equal(results.filesUploadResult.length, 4);
+	assert.equal(results.published.length, 4);
 
 	h.edit("Docs/a.md", "A again");
 	await h.publish();
@@ -49,7 +49,7 @@ test("a parent page that someone edited since the last publish is left alone, an
 
 	assert.equal(h.dc.page("Home").body, "<p>By hand</p>");
 	assert.deepEqual(
-		results.diagnostics?.map(({ kind, subject }) => [kind, subject]),
+		results.diagnostics.map(({ kind, subject }) => [kind, subject]),
 		[["root-landing-refused", "the parent page has content last edited by alice"]],
 	);
 	assert.match(h.dc.page("README").body, /Welcome again/, "the note gets a page of its own instead");

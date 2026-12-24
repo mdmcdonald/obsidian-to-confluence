@@ -225,7 +225,9 @@ test("only one publish runs at a time, and an error that ends it is shown", asyn
 
 	await h.configure({ confluenceParentId: "999" });
 	await quietly(() => ribbonAction());
-	assert.equal(shown.modals.length, 2);
+	const { outcome } = shown.modals[1] as { outcome?: unknown };
+	assert.ok(outcome instanceof Error);
+	assert.match(outcome.message, /Could not read the parent page \(999\)/);
 });
 
 test("a folder page that is not finished is tried again on the next publish", async () => {
@@ -259,10 +261,10 @@ test("a landing note that gets another name makes room for its folder's page", a
 		const { id } = h.dc.page("Sub");
 		h.move("Docs/Sub/README.md", "Docs/Sub/overview.md");
 
-		const { failedFiles, filesUploadResult } = await h.publish();
+		const results = await h.publish();
 
-		assert.deepEqual(failedFiles, []);
-		assert.equal(new Set(filesUploadResult.map((r) => r.adfFile.absoluteFilePath)).size, filesUploadResult.length);
+		assert.deepEqual(results.failedFiles, []);
+		assert.equal(new Set(publishedPaths(results)).size, results.published.length);
 		assert.equal(h.dc.page("overview").id, id);
 		assert.deepEqual(h.dc.breadcrumb("overview"), ["Home", "Sub", "overview"]);
 		assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "Deep", "b"]);
@@ -330,13 +332,4 @@ test("a pinned landing page stays where it is when its note cannot be converted"
 	h.edit("Docs/Sub/a.md", "A again");
 	await h.publish();
 	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "z", "Sub", "a"]);
-});
-
-test("the results of a publish do not keep the text of its pages", async () => {
-	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
-	const { filesUploadResult } = await h.publish();
-	assert.deepEqual(
-		filesUploadResult.map(({ adfFile }) => adfFile.contents.content),
-		[[], []],
-	);
 });

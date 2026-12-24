@@ -91,7 +91,7 @@ test("a note that cannot be read is held back, and the others are published", as
 		h.unreadable.add("Docs/Sub/README.md");
 		const results = await h.publish();
 		assert.deepEqual(publishedPaths(results).sort(), ["Docs/Sub/c.md", "Docs/a.md"]);
-		const reported = [...failedPaths(results), ...(results.diagnostics ?? []).map(({ sourcePath }) => sourcePath)];
+		const reported = [...failedPaths(results), ...results.diagnostics.map(({ sourcePath }) => sourcePath)];
 		assert.deepEqual(reported.sort(), ["Docs/Sub/README.md", "Docs/b.md"]);
 		assert.deepEqual(h.dc.breadcrumb("c"), ["Home", "Sub", "c"]);
 	}
@@ -101,7 +101,7 @@ test("a page id that cannot be written into its note is reported, and written ne
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
 	h.readOnly.add("Docs/b.md");
 	const results = await h.publish();
-	assert.equal(results.filesUploadResult.length, 2);
+	assert.equal(results.published.length, 2);
 	assert.deepEqual(problemsOf(results), ["page-id-not-saved: Docs/b.md"]);
 	h.readOnly.clear();
 	assert.deepEqual(publishedPaths(await h.publish()), ["Docs/b.md"]);

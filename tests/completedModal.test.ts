@@ -7,10 +7,19 @@ import { CompletedView, PublishedPages } from "../src/CompletedModal";
 import { makeDiagnostic } from "../src/diagnostics";
 import type { OrphanSummary, UploadResults } from "../src/publishResults";
 
+const NOTHING: UploadResults = {
+	published: [],
+	failedFiles: [],
+	renamedFiles: [],
+	skipped: 0,
+	orphansHandled: null,
+	diagnostics: [],
+};
+
 /** The modal's text, without markup. */
-function text(results: Partial<UploadResults>): string {
-	const complete = { errorMessage: null, failedFiles: [], filesUploadResult: [], renamedFiles: [], ...results };
-	return renderToStaticMarkup(createElement(CompletedView, { results: complete }))
+function text(outcome: Partial<UploadResults> | Error): string {
+	const complete = outcome instanceof Error ? outcome : { ...NOTHING, ...outcome };
+	return renderToStaticMarkup(createElement(CompletedView, { outcome: complete }))
 		.replace(/<[^>]*>/g, " ")
 		.replace(/&quot;/g, '"')
 		.replace(/\s+/g, " ");
@@ -54,11 +63,17 @@ test("a publish in which nothing had changed does not question the settings", ()
 	assert.match(text({}), /No notes to publish/);
 });
 
+test("an error that ended the publish is shown, also one without a message", () => {
+	assert.match(text(new Error("HTTP 401: Bad credentials")), /Publish failed HTTP 401: Bad credentials/);
+	assert.match(text(new Error("")), /Publish failed/);
+});
+
 test("the published pages are listed, with a remark at the ones whose labels changed", () => {
-	const page = (name: string, labelResult: "same" | "updated") =>
-		({ adfFile: { absoluteFilePath: name, pageUrl: "u" }, labelResult }) as UploadResults["filesUploadResult"][number];
-	const pages = [page("a.md", "same"), page("b.md", "updated")];
-	const html = renderToStaticMarkup(createElement(PublishedPages, { pages }));
+	const notes = [
+		{ path: "a.md", url: "u", labelsChanged: false },
+		{ path: "b.md", url: "u", labelsChanged: true },
+	];
+	const html = renderToStaticMarkup(createElement(PublishedPages, { notes }));
 	assert.match(html, /<a href="u">a\.md<\/a><\/li>/);
 	assert.match(html, /<a href="u">b\.md<\/a> \(labels changed\)<\/li>/);
 });
