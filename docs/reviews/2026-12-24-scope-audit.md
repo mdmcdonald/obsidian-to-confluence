@@ -40,7 +40,7 @@ React is there for two windows. One of them goes (section 2). Writing the result
 |---|---|---|
 | The window "Update Confluence Page Settings" (227 lines) | Obsidian edits properties itself since 1.4, and the plugin needs 1.5 | Remove |
 | Blog posts | Not used. The date has no effect, and a wrong one stops the note | Remove. Report a note that asks for one |
-| "Preserve folder structure" off | The main corpus needs the tree. This mode caused the worst fault of the tidy-up (`8a5b13f`), and every change has to be checked in it | Remove. This supersedes part of the [decision](../decisions/2026-12-24-one-publisher.md) that kept it |
+| "Preserve folder structure" off | The main corpus needs the tree. This mode caused the worst fault of the tidy-up (`8a5b13f`), and every change has to be checked in it | Remove. Done: [the new decision](../decisions/2026-12-24-always-the-folder-tree.md) takes the place of the one that kept it |
 | List of child pages on folder pages, with four choices | Folders without a landing note have a page tree already | Remove |
 | Folder display names, as JSON | Only 5 of 227 folders have no landing note to take a title from | Remove. A landing note does the same |
 | Links to files at another address | Attaching the file covers it | Remove, with the address setting |

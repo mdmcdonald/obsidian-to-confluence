@@ -12,7 +12,7 @@ import { lookup } from "mime-types";
 import SparkMD5 from "spark-md5";
 import { convertAdfToStorageFormat } from "../AdfToStorageFormat";
 import type { AttachmentRequest } from "../attachments";
-import { buildFlatTree, buildTree, type FolderTreeNode } from "../folderTree";
+import { buildTree, type FolderTreeNode } from "../folderTree";
 import { makeDiagnostic, type Diagnostic } from "../diagnostics";
 import { librarySettings } from "../librarySettings";
 import { LinkResolver, type VaultLinks } from "../linkResolver";
@@ -303,7 +303,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 		const paths = notes.map(({ path }) => path);
 		this.index = new PublishIndex(notes, this.settings, parentPageTitle);
 		this.runDiagnostics.push(...this.index.diagnostics);
-		if (this.settings.publishRootLanding && paths.length > 0 && !this.index.structure?.rootLandingFile) {
+		if (this.settings.publishRootLanding && paths.length > 0 && !this.index.structure.rootLandingFile) {
 			this.recordDiagnostic(makeDiagnostic("root-landing-refused", "(publish root)", this.whyNoRootLanding(paths)));
 		}
 		this.relationships = new Relationships(this.index);
@@ -374,13 +374,6 @@ export default class ObsidianAdaptor implements NoteLoader {
 	 *   of a folder still gives the notes below it their place.
 	 */
 	async buildPageTree(notes: MarkdownFile[], notConverted: ReadonlySet<string>): Promise<FolderTreeNode> {
-		const { structure, rootLanding } = this.index;
-		const conversion = {
-			folderFileAdf: folderFile,
-			convertFile: (note: MarkdownFile) => this.convert(note),
-		};
-		if (!structure) return buildFlatTree(notes, conversion);
-
 		// The page of a folder is that of its landing note. Load the landing notes
 		// this batch leaves out as well, or their folders would look as if they had
 		// none. The publisher decides whether their content is written.
@@ -392,9 +385,10 @@ export default class ObsidianAdaptor implements NoteLoader {
 			around.push(notConverted.has(path) ? this.withoutContent(path) : await this.loadMarkdownFile(path));
 		}
 		return buildTree([...notes, ...around], {
-			...conversion,
-			structure,
-			rootLanding,
+			folderFileAdf: folderFile,
+			convertFile: (note) => this.convert(note),
+			structure: this.index.structure,
+			rootLanding: this.index.rootLanding,
 			folderTitle: this.index.folderTitleMap(),
 		});
 	}

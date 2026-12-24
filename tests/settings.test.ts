@@ -37,6 +37,12 @@ test("files that were attached still are, and files that are kept elsewhere are 
 	assert.equal(attaches({ assetLinkMode: "attach", attachLinkedFiles: false }), false, "the present setting wins");
 });
 
+test("a root landing note that had no effect, because folders had no pages, does not get one", () => {
+	const stored = { publishRootLanding: true, preserveFolderStructure: false };
+	assert.equal(settingsFrom(stored).publishRootLanding, false);
+	assert.equal(settingsFrom({ ...stored, preserveFolderStructure: true }).publishRootLanding, true);
+});
+
 test("the unsupported archive action becomes a report", () => {
 	assert.equal(settingsFrom({ onDeletedNote: "archive" }).onDeletedNote, "report");
 	assert.equal(settingsFrom({ onDeletedNote: "trash" }).onDeletedNote, "trash");

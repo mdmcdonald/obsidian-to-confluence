@@ -61,13 +61,6 @@ test("landing notes carry their folder's title and are never renamed", () => {
 	assert.equal(index.titleOf("r/A/README.md"), "A");
 });
 
-test("without folder pages, landing notes are ordinary notes", () => {
-	const index = indexOf({ "r/A/README.md": {}, "r/B/README.md": {} }, { preserveFolderStructure: false });
-	assert.equal(index.renames.length, 2);
-	assert.deepEqual(index.folderTitles(), []);
-	assert.equal(index.titleOfFolder("r/A"), undefined);
-});
-
 test("a folder is titled from its landing note, unless that is only titled from its file name", () => {
 	const index = indexOf(
 		{
