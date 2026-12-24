@@ -13,6 +13,7 @@ import {
 	type Diagnostic,
 	type DiagnosticKind,
 } from "./diagnostics";
+import { NOT_PUBLISHED_REASON } from "./publishFilter";
 import type { FolderTitle, TitleRename } from "./publishIndex";
 import type { ObsidianPluginSettings } from "./settings";
 import { errorText } from "./text";
@@ -77,6 +78,9 @@ export async function checkNotes(adaptor: ObsidianAdaptor, settings: ObsidianPlu
 	// Whether the root landing note may be written into the parent page takes the network to
 	// find out, and so does the title of that page.
 	const paths = await adaptor.computePublishContext(settings.publishRootLanding ? "the parent page" : undefined);
+	for (const path of adaptor.notIndexed()) {
+		adaptor.recordDiagnostic(makeDiagnostic("note-unreadable", path, NOT_PUBLISHED_REASON["not-indexed"]));
+	}
 	for (const path of paths) {
 		try {
 			await adaptor.checkNote(path);

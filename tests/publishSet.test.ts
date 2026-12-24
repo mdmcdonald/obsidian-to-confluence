@@ -58,6 +58,17 @@ test("a note Obsidian has not indexed yet keeps its page", async () => {
 	assert.ok(h.plugin.settings.publishedPages["Docs/b.md"]);
 });
 
+test("the check names the notes that Obsidian has not indexed yet", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/_drafts/d.md": "D" },
+		{ excludeGlobs: ["_drafts/"] },
+	);
+	for (const path of ["Docs/b.md", "Docs/_drafts/d.md"]) h.unindexed.add(path);
+	assert.deepEqual(problemsOf(await h.dryRun()), ["note-unreadable: Docs/b.md"]);
+	const { failedFiles, diagnostics } = await h.publish();
+	assert.deepEqual([failedFiles.map(({ fileName }) => fileName), diagnostics], [["Docs/b.md"], []]);
+});
+
 test("nothing is published when the exclusion list file cannot be used", async () => {
 	for (const list of [undefined, "drafts:\n  - _drafts/"]) {
 		const h = await startPlugin({ "Docs/a.md": "A" }, { excludeListFile: "exclude.yaml" });

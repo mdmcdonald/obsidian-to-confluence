@@ -169,9 +169,8 @@ export class PublishRun {
 
 	/** Nothing is known about these notes yet, not even whether they are to be published. */
 	private reportNotIndexed(): void {
-		const { adaptor } = this.parts;
-		for (const path of adaptor.notesWithStatus("not-indexed")) {
-			if (!adaptor.needsOptIn(path)) this.failures.set(path, { path, reason: NOT_PUBLISHED_REASON["not-indexed"] });
+		for (const path of this.parts.adaptor.notIndexed()) {
+			this.failures.set(path, { path, reason: NOT_PUBLISHED_REASON["not-indexed"] });
 		}
 	}
 

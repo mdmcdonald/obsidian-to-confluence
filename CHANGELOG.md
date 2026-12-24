@@ -145,7 +145,8 @@
 * Never publish Excalidraw drawings. The old check could not match a `.excalidraw.md` file.
   Pages already made from drawings are treated like those of a deleted note.
 * Say why, when a note published on its own is held back.
-* Report the notes that Obsidian has not indexed yet. "Publish All" left them out without a word.
+* Report the notes that Obsidian has not indexed yet. "Publish All" left them out without a word, and
+  so did "Check Confluence links and titles".
 * "Enable publishing" now works on a note that an exclusion pattern matches.
 * Keep comments typed into the exclusion pattern box.
 

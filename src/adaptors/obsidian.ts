@@ -158,6 +158,11 @@ export default class ObsidianAdaptor implements NoteLoader {
 		return this.notesWithStatus("out-of-scope", "not-indexed", "unreadable", "not-a-page");
 	}
 
+	/** Notes that would be published, as far as anyone can tell before Obsidian has indexed them. */
+	notIndexed(): string[] {
+		return this.notesWithStatus("not-indexed").filter((path) => !this.needsOptIn(path));
+	}
+
 	getAllPublishableFilePaths(): string[] {
 		return this.notesWithStatus("published");
 	}
