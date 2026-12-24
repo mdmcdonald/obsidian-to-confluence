@@ -245,6 +245,7 @@ Known limitations:
   item, quote or note, and is reported. A `%%` in code or maths is text.
 * Callouts: use the closest Confluence macro for every Obsidian type, so that `danger` is a
   warning and `success` is a tip. Show a link in a callout's title as a link.
+* Keep a quote or callout in its list item, also when the list marker has a line of its own.
 * Images: follow a width such as `![[a.png|300]]`, and keep an image inside its paragraph,
   list item or table cell. An image that is also a link is published without the link.
 * Links: keep bold and other formatting around them, link to headings by their text or by
