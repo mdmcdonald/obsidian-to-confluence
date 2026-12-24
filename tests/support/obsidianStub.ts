@@ -148,6 +148,7 @@ export class Plugin {
 	registerInterval(id: number): void {
 		clearInterval(id);
 	}
+	registerEvent(): void {}
 	addSettingTab(tab: { display(): void }): void {
 		this.settingTab = tab;
 	}

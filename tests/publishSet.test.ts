@@ -28,6 +28,15 @@ test("the patterns in the settings and those in the list file are used together"
 	assert.deepEqual(h.dc.titles(), ["Home", "a"]);
 });
 
+test("the enable and disable commands follow the list file when it changes", async () => {
+	const h = await startPlugin({ "Docs/_drafts/d.md": "D", "exclude.txt": "old/" }, { excludeListFile: "/exclude.txt" });
+	h.write("exclude.txt", "_drafts/");
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(await h.command("disable-publishing", "Docs/_drafts/d.md"), false);
+	assert.equal(await h.command("enable-publishing", "Docs/_drafts/d.md"), true);
+	assert.equal(h.frontmatter("Docs/_drafts/d.md")?.["connie-publish"], true);
+});
+
 test("pages of notes outside a changed publish folder are left alone and stay tracked", async () => {
 	const h = await startPlugin({ "Docs/One/a.md": "A", "Docs/Two/b.md": "B" }, { onDeletedNote: "trash" });
 	await h.publish();

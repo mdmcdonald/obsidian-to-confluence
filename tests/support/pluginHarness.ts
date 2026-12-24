@@ -54,6 +54,8 @@ export class Harness {
 	private readonly files = new Map<string, VaultFile>();
 	/** File name, with and without its extension → the files called that, oldest first. */
 	private readonly named = new Map<string, Set<VaultFile>>();
+	/** What the plugin does when a file is created or modified. */
+	private readonly listeners: ((file: TFile) => void)[] = [];
 
 	constructor(readonly dc: MockDataCenter) {}
 
@@ -67,6 +69,7 @@ export class Harness {
 		const file = this.files.get(path) ?? this.newFile(path);
 		file.raw = raw;
 		file.cache = undefined;
+		for (const listener of this.listeners) listener(file);
 	}
 
 	private newFile(path: string): VaultFile {
@@ -186,6 +189,7 @@ export class Harness {
 				readBinary: async (f: VaultFile) => new TextEncoder().encode(f.raw).buffer,
 				modify: async (f: VaultFile, raw: string) => this.put(f.path, raw),
 				create: async (path: string, raw: string) => this.put(path, raw),
+				on: (_event: string, listener: (file: TFile) => void) => void this.listeners.push(listener),
 				adapter: {
 					exists: async (path: string) => [...this.pluginFiles].some((file) => `${file}/`.startsWith(`${path}/`)),
 					list: async (folder: string) => ({
