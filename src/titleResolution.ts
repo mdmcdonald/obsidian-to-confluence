@@ -9,7 +9,9 @@
  *
  * Pure (no Obsidian, no library) so it can be unit-tested.
  */
+import { withoutComments } from "./comments";
 import { firstHeading } from "./markdownBlocks";
+import { plainText } from "./plainText";
 import { stripQuotes } from "./text";
 
 /** Where a page's title comes from, before `connie-title` overrides. */
@@ -79,6 +81,11 @@ export function withTitleSuffix(title: string, suffix: string): string {
 	return (title.length <= room ? title : `${title.slice(0, room - 3)}...`) + suffix;
 }
 
+/** What a reader sees of a heading. */
+function headingText(markdown: string): string {
+	return collapseWhitespace(stripLeadingSymbols(plainText(withoutComments(markdown))));
+}
+
 /**
  * Resolve a note's page title, before anything is added to make it unique.
  *
@@ -107,7 +114,7 @@ export function resolveTitle(
 	}
 
 	if (titleSource !== "filename") {
-		const heading = collapseWhitespace(stripLeadingSymbols(firstHeading(body)?.text ?? ""));
+		const heading = headingText(firstHeading(body)?.text ?? "");
 		if (heading) return finish(heading, "first-heading");
 	}
 
@@ -147,7 +154,7 @@ export function consumeFirstHeading(body: string, title: string, mode: ConsumeFi
 	if (!heading) return body;
 
 	if (mode === "when-matching") {
-		const shared = normaliseForHeadingMatch(heading.text);
+		const shared = normaliseForHeadingMatch(headingText(heading.text));
 		if (!shared || shared !== normaliseForHeadingMatch(title)) return body;
 	}
 

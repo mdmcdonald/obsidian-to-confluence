@@ -7,6 +7,7 @@ test("formatting goes and its text stays", () => {
 	assert.equal(plainText("***both*** and __this__"), "both and this");
 	assert.equal(plainText("`x*y*z` and $\\alpha$"), "x*y*z and \\alpha");
 	assert.equal(plainText("[a](b.md) [[c]] [[d|e]] ![[f.png]]"), "a c e f.png");
+	assert.equal(plainText("H<sub>2</sub>O<br>&amp; &#8594; <x>"), "H2O & → <x>");
 });
 
 test("a character that only looks like formatting stays", () => {

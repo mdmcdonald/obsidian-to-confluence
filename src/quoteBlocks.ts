@@ -8,6 +8,8 @@
  * marks its end. The storage format converter puts them back together.
  */
 import { containerPrefix, indentLike, missingFence, outermostQuotes } from "./markdownBlocks";
+import { outsideCode } from "./maskedMarkdown";
+import { markBlockMaths } from "./maths";
 import { plainText } from "./plainText";
 import { encodeMark, type QuoteMark } from "./sentinels";
 
@@ -24,27 +26,30 @@ export function calloutMacro(type: string): string {
 }
 
 /** `[!type|metadata]- title`, where a "+" or "-" makes the callout foldable. */
-const CALLOUT = /^[ \t]*\[!([^\]|]+)(?:\|[^\]]*)?\]([+-]?)[ \t]*(.*?)[ \t]*$/;
+const CALLOUT = /^[ \t]*\[!([^\]|[]+)(?:\|[^\]]*)?\]([+-]?)[ \t]*(.*?)[ \t]*$/;
 const LINK = /\]\(|\[\[/;
 
 export function unwrapQuotes(markdown: string): string {
-	const quotes = outermostQuotes(markdown);
-	if (quotes.length === 0) return markdown;
-	const lines = markdown.split("\n");
+	if (!markdown.includes(">")) return markdown;
+	// A line of maths can start with ">".
+	const text = outsideCode(markdown, markBlockMaths);
+	const lines = text.split("\n");
 	const out: string[] = [];
 	let next = 0;
-	for (const { start, end } of quotes) {
-		out.push(...lines.slice(next, start), ...unwrapQuote(lines.slice(start, end)));
+	for (const { start, end, listIndent } of outermostQuotes(text)) {
+		out.push(...lines.slice(next, start), ...unwrapQuote(lines.slice(start, end), listIndent));
 		next = end;
 	}
 	return [...out, ...lines.slice(next)].join("\n");
 }
 
-function unwrapQuote([first, ...rest]: string[]): string[] {
-	// Only list markers can come before the ">" of an outermost quote.
-	const prefix = containerPrefix(first);
+function unwrapQuote([first, ...rest]: string[], listIndent: number): string[] {
+	// Only list markers can come before the ">" of an outermost quote. Without one, keep no
+	// more spaces than the list needs: with those of the quotes in it, they would make code.
+	const before = containerPrefix(first);
+	const prefix = before.trim() === "" ? before.slice(0, listIndent) : before;
 	const indent = indentLike(prefix);
-	const { mark, body } = readQuote([first.slice(prefix.length), ...rest].map(withoutQuoteMarker));
+	const { mark, body } = readQuote([first.slice(before.length), ...rest].map(withoutQuoteMarker));
 	const content = unwrapQuotes(body.join("\n")).split("\n");
 	// The end of the quote also ends the code in it.
 	const fence = missingFence(content.join("\n"));

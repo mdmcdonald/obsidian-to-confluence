@@ -6,8 +6,9 @@
  * leads is decided by linkResolver.ts.
  */
 import type { LinkDiagnosticKind } from "./linkDiagnostics";
+import { linkReferences, normaliseReference } from "./markdownBlocks";
 import { escapeMarkdown, plainText } from "./plainText";
-import { encodeMark } from "./sentinels";
+import { decodeMark, encodeMark, splitAtMarks } from "./sentinels";
 import { decodeAddress } from "./text";
 
 export interface LinkProblem {
@@ -90,9 +91,11 @@ function slugOf(heading: string): string {
 
 /** The text of the heading that a link names, by its text or its slug. */
 function findHeading(name: string, headings: readonly string[] | undefined): string | undefined {
-	if (!headings) return plainText(name); // nothing to check it against
-	const slug = slugOf(plainText(name));
-	return headings.map(plainText).find((heading) => slugOf(heading) === slug);
+	const wanted = plainText(name);
+	if (!headings) return wanted; // nothing to check it against
+	const texts = headings.map(plainText);
+	// "C" and "C++" have the same slug.
+	return texts.find((heading) => heading === wanted) ?? texts.find((heading) => slugOf(heading) === slugOf(wanted));
 }
 
 // -- Output -----------------------------------------------------------------
@@ -140,15 +143,22 @@ function defaultLabel({ pageName, anchor, alias }: ParsedWikilink): string {
 const WIKILINK = /(?<![!\\])\[\[((?:(?!\[\[|\]\]|\n[ \t]*\n)[\s\S])*)\]\]/g;
 /** `[[[1, 2]]]`, of which the library would show parts twice. */
 const NOT_A_WIKILINK = /(?<!\\)\[{3,}/g;
+/**
+ * Brackets with nothing in them, or around a link that has been rewritten. The library
+ * would take them for a link, and fail at a "%" in it.
+ */
+const LEFTOVER = /(?<!\\)\[\[(?!mention:)(?=(?:(?!\n[ \t]*\n)[\s\S])*?\]\])/g;
 
 export function rewriteWikilinks(text: string, pass: LinkPass): string {
 	const escaped = text.replace(NOT_A_WIKILINK, (brackets) => "\\[".repeat(brackets.length));
-	return escaped.replace(WIKILINK, (whole, inner: string) => {
-		const target = inner.trim().replace(/\s*\n\s*/g, " ");
-		// The library turns `[[mention:...]]` into a mention.
-		if (target === "" || target.startsWith("mention:")) return whole;
-		return rewriteWikilink(target, pass);
-	});
+	return escaped
+		.replace(WIKILINK, (whole, inner: string) => {
+			const target = inner.trim().replace(/\s*\n\s*/g, " ");
+			// The library turns `[[mention:...]]` into a mention.
+			if (target === "" || target.startsWith("mention:")) return whole;
+			return rewriteWikilink(target, pass);
+		})
+		.replace(LEFTOVER, "\\[\\[");
 }
 
 function rewriteWikilink(target: string, pass: LinkPass): string {
@@ -216,6 +226,20 @@ function isExternal(address: string): boolean {
 	return /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(address);
 }
 
+/** `[text][name]`, `[name][]` and `[name]`, for an address that is on a line `[name]: address`. */
+const REFERENCE = new RegExp(String.raw`(?<!\\)(!?)\[${LABEL}\](?:\[([^\]\n]*)\])?(?![(:[])`, "g");
+
+/** Write the address into each link to a note and each image. The library knows what to do with other links. */
+export function resolveReferences(text: string): string {
+	const addresses = linkReferences(text);
+	if (addresses.size === 0) return text;
+	return text.replace(REFERENCE, (whole, bang: string, label: string, name: string | undefined) => {
+		const address = addresses.get(normaliseReference(name || label));
+		if (address === undefined || (!bang && isExternal(address))) return whole;
+		return `${bang}[${label}](<${address}>)`;
+	});
+}
+
 export function rewriteMarkdownLinks(text: string, pass: LinkPass): string {
 	return text.replace(
 		LINK_OR_IMAGE,
@@ -223,11 +247,12 @@ export function rewriteMarkdownLinks(text: string, pass: LinkPass): string {
 			const address = (bracketed ?? plain ?? "").trim();
 			if (address === "" || (!bang && label.trim() === "")) return whole;
 			if (bang) return rewriteImage(label, address, pass);
+			const marks = splitAtMarks(label).flatMap((part) => decodeMark(part) ?? []);
 			// A link with an image in it. Only the image can be kept.
-			if (label.includes("![")) return rewriteMarkdownLinks(label, pass);
+			if (label.includes("![") || marks.some(({ image }) => image)) return rewriteMarkdownLinks(label, pass);
 			if (isExternal(address)) {
-				// The library loses the link of a text with code in it.
-				return /\p{Co}/u.test(label) ? `[${escapeMarkdown(pass.read(label))}](<${address}>)` : whole;
+				// Neither a page link nor a macro can be in a link.
+				return marks.length > 0 ? `[${escapeMarkdown(pass.read(label))}](<${address}>)` : whole;
 			}
 			return rewriteLink(label, address, pass);
 		},

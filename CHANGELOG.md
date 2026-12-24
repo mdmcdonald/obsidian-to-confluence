@@ -94,7 +94,8 @@ themselves change. After that, unchanged notes really are skipped.
 * Folder display names: a path starts at "Folder to publish", as the setting says. It started
   at the deepest folder that holds every published note.
 * Take titles from headings in notes with Windows line endings, and ignore `#` lines inside
-  code blocks.
+  code blocks. A title taken from a heading no longer shows its formatting, links and comments
+  as they are written, such as `` `npm` install ``.
 * Metadata panel: show and check links in every relationship, and look up graph ids in
   "Decomposed into".
 * Merge "First header page name" into "Page title source". An existing choice is carried over.
@@ -181,14 +182,21 @@ Known limitations:
   list item or table cell. An image that is also a link is published without the link.
 * Links: keep bold and other formatting around them, link to headings by their text or by
   a GitHub-style slug, and show the plain text of a label with code or formatting in it.
+  Links and images with the address on another line, `[text][name]`, work for notes and files too.
+* Bold, italic and struck-through text goes on after a piece of code, as in
+  ``**see `x` now**``. It ended at the code.
+* Leave code in a list as it is. A `[ ]` or `[x]` in it became 🔲 or ✅.
 * Report a link to a heading that does not exist, an image that is not in the vault, and an
   embedded note, which is published as a link.
 * Show a file name such as `README.md` as text. It became a link to a website in Moldova.
-* Maths: leave amounts of money such as `$5k-$10k` alone, and handle maths in lists,
-  quotes and tables.
-* Table cells: show `> 3`, `2. Test`, `- none` and `# 1` as written.
+* Maths: leave amounts of money such as `$5k-$10k`, signs such as `$, $$ or $$$`, and addresses
+  with a dollar sign alone. Handle maths in lists, quotes and tables, and `\$` in a formula.
+* Table cells: show `> 3`, `2. Test`, `- none` and `# 1` as written, and `\|` in code and maths
+  as `|`. A cell with nothing but `1)` stopped Obsidian from responding.
+* Keep the first letter of a table row that does not start with a `|`.
 * Highlights and tags such as `<sub>` work around links, and only in pairs. A tag without
-  a partner is shown as text, because Confluence refuses a page with one.
+  a partner is shown as text, because Confluence refuses a page with one. So are escaped ones,
+  such as `\<b>` and `\==`.
 * Leave out control characters, which made Confluence refuse the whole page.
 
 ### Diagrams

@@ -2,9 +2,9 @@
  * What the preprocessing passes tell the storage format converter about a page.
  *
  * The library's parser is in between, and knows neither page links, macros nor
- * maths. So each of these travels as a mark in the text, in hexadecimal digits
- * between two private-use characters, which no Markdown rule touches. Whole blocks
- * travel as a code block with a language of its own.
+ * maths, and ends bold text at a piece of code. So each of these travels as a mark in
+ * the text, in hexadecimal digits between two private-use characters, which no Markdown
+ * rule touches. Whole blocks travel as a code block with a language of its own.
  */
 
 /** Where a link on the page goes. */
@@ -39,6 +39,8 @@ export type QuoteMark = { kind: "quote" } | { kind: "macro"; macro: string; titl
 export interface Mark {
 	link?: PageLink;
 	image?: PageImage;
+	/** A code span. */
+	code?: string;
 	/** TeX. */
 	maths?: string;
 	/** TeX that is shown on lines of its own. */
@@ -61,15 +63,19 @@ function decode<T>(encoded: string): T | undefined {
 	}
 }
 
-const MARK = /(\uE010[0-9a-f]+\uE011)/;
+/**
+ * The private-use characters are in rare brackets, because Markdown looks at whether
+ * there is punctuation next to the asterisks of `**See:**[[Page]]`.
+ */
+const MARK = /(\u2E28\uE010[0-9a-f]+\uE011\u2E29)/;
 
 export function encodeMark(mark: Mark): string {
-	return `\uE010${encode(mark)}\uE011`;
+	return `\u2E28\uE010${encode(mark)}\uE011\u2E29`;
 }
 
 /** What a text stands for, when it is one mark and nothing else. */
 export function decodeMark(text: string): Mark | undefined {
-	return MARK.exec(text)?.[0] === text ? decode(text.slice(1, -1)) : undefined;
+	return MARK.exec(text)?.[0] === text ? decode(text.slice(2, -2)) : undefined;
 }
 
 /** Split a text into its marks and what is between them. */
@@ -115,7 +121,9 @@ export function readable(text: string): string {
 		.map((part) => {
 			const mark = decodeMark(part);
 			if (!mark) return part;
-			return mark.link?.display ?? mark.maths ?? mark.mathsBlock ?? mark.image?.path ?? mark.image?.url ?? "";
+			return (
+				mark.link?.display ?? mark.code ?? mark.maths ?? mark.mathsBlock ?? mark.image?.path ?? mark.image?.url ?? ""
+			);
 		})
 		.join("")
 		.split(INVISIBLE)

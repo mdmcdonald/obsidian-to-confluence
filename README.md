@@ -152,7 +152,7 @@ The plugin never overwrites these pages. It reports the note instead:
 | In Obsidian | In Confluence |
 |---|---|
 | Headings, lists, tables, quotes, code, rules, bold, italic, strike-through | The same. A numbered list always starts at 1. |
-| `[[Note]]`, `[[Note#Heading]]`, `[text](note.md)` | A link to the page or its heading. A link to a note that is not published becomes plain text, and is reported. |
+| `[[Note]]`, `[[Note#Heading]]`, `[text](note.md)`, `[text][name]` | A link to the page or its heading. A link to a note that is not published becomes plain text, and is reported. |
 | `![[image.png\|300]]` | An attached image, 300 pixels wide. |
 | `![[Note]]` | A link to the page. The text is not embedded. |
 | Callouts | An info, note, tip or warning macro. A callout that folds becomes an Expand macro. |
@@ -162,7 +162,6 @@ The plugin never overwrites these pages. It reports the note instead:
 | Task lists | A list with 🔲 and ✅. The boxes cannot be ticked. |
 | `%% comments %%` and `<!-- comments -->` | Not published. |
 | Footnotes | Not supported. The marks and the notes appear as text. |
-| Links of the form `[text][name]` | Work for web addresses only. One to a note leads nowhere. |
 | Frontmatter | A Page Properties table, if **Metadata panel** is on. |
 
 ## Development
