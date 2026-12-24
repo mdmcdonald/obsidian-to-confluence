@@ -13,7 +13,9 @@ tests, dependencies, documentation, and redundant code.
 > kept as they were written. The code has moved since: `MyBaseClient.ts` is now
 > `DataCenterClient.ts`, `dataCenterRequest.ts` and `dataCenterResponse.ts`, and
 > `DataCenterSettingsLoader.ts` is now `connection.ts`. `main.ts` handed the publish itself to
-> `publishRun.ts`.
+> `publishRun.ts`. Signing in with a username and a password is gone, so everything below about
+> Basic auth and passwords is history. So are the "archive" choice for deleted notes, blog posts,
+> and the publishing mode without a page for every folder.
 >
 > | Finding | Now |
 > | --- | --- |
@@ -23,7 +25,7 @@ tests, dependencies, documentation, and redundant code.
 > | P1 Folder pages | Partly done. The root is that of the whole publish set, and every folder page is written once. Still open: a folder page without a README or index note is not tracked, so it stays when its folder is renamed or emptied. |
 > | P1 Network | Done, except for stopping a request that is under way: timeouts, limited retries, `Retry-After`, and a saved record after every batch. There is no rollback. |
 > | P1 ADF layer | Open. Its replacement is `md2conf`. |
-> | P1 Credentials | Open. |
+> | P1 Credentials | Partly done. Only a Personal Access Token is used, and a stored username and password go when the settings are next saved. Still open: the token is in the plugin's ordinary data file, and an address with `http` is accepted. |
 > | P2 Labels | Done. Only labels that the plugin added are removed. |
 > | P2 Mermaid | Mostly done. A diagram that cannot be drawn is shown as code and reported. Still open: the size of a diagram has no upper limit. |
 > | P2 User interface | Mostly done. Still open: the settings are saved, and the exclusion rules read again, at every keystroke; and a move that Confluence accepted counts as done when the check after it gets no answer. |

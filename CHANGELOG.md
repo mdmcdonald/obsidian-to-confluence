@@ -2,70 +2,88 @@
 
 ## Unreleased
 
-### Fewer settings, any properties
+### After you update
 
-* Sign in with a Personal Access Token only. If you used a username and password, make a token in
-  your Confluence profile and enter it in the settings. The plugin removes the stored password
-  the next time it saves its settings.
-* Remove the command "Update Confluence Page Settings" and its window. Edit the properties of the
-  note in Obsidian instead. They work as before.
-* Publish pages only. A note with `connie-content-type: blogpost` is reported and not published. To
-  publish it as a page, remove `connie-content-type` and `connie-page-id` from it. Its blog post
-  stays in Confluence, also in "trash" mode. `connie-blog-post-date` has no effect any more.
-* Remove the setting for a list of child pages on folder pages. A folder without a landing note
-  has a page tree, as before. A landing note can say itself what its folder holds.
-* Remove the setting that gave folders another title. Put a README or index note in the folder,
-  with the title you want.
-* "Links to other files", "Address of the files" and "File extensions" are one switch now, "Attach
-  linked files". It applies to every linked file that is not a note. A vault that linked to the
-  files at another address shows only the text of these links.
-* Always publish the folders as pages. If "Preserve folder structure" was off, the next publish
-  makes a page for every folder and moves the notes below it. "Publish the root landing note into
-  the parent page" is turned off then, because it had no effect before.
+* **If you signed in with a username and password**, make a Personal Access Token in your Confluence
+  profile and enter it in the settings. The plugin removes the stored password the next time it
+  saves its settings.
+* **Look through the settings.** There are 18 rows instead of 44. Your choices are carried over, but
+  some mean something else now, as described below.
+* **Run "Check Confluence links and titles"** before you publish.
+* **The first publish writes every page once more**, because the pages themselves change. After that,
+  unchanged notes really are skipped.
+
+### Settings
+
 * Settings that only had one sensible value are gone. The plugin always works as it did by default:
   * Titles that several notes share get a short code, and unchanged notes are skipped.
   * Mermaid diagrams are drawn at twice their size.
   * A failed request is sent again up to 3 times, and an answer may take a minute.
   * There is no pause between batches, and no limit on the labels of a page.
   * The report of the check is `_confluence-check.md`.
-* The page of a folder always has the title of its landing note, if it has one. Before, that was a
-  choice, and the default was the name of the folder.
-* "Remove the first heading" is a switch now. It removes the heading only when that says no more
-  than the title, whatever the case, an emoji in front, or a colon or dash between words. A
-  heading with an identifier that the title does not have stays. The choice "Always" is gone,
-  because it also removed other headings.
-* The metadata panel is a list of properties now, "Properties in the metadata panel". It can show any
-  property, under any name, and list the notes that name this one in a property of theirs. It starts
-  with the properties that the panel had. If "Metadata panel" was off, the list is empty.
-* Every property in the panel can be a link: a `[[wikilink]]`, a web address, or the file name or
-  `id` of another published note. Before, only the relationships were, so `subject` links to the
-  page on that subject now, if there is one.
+* Every folder is a page. If "Preserve folder structure" was off, the next publish makes a page for
+  every folder and moves the notes below it. "Publish the root landing note into the parent page" is
+  turned off then, because it had no effect before.
+* The page of a folder has the title of its landing note, if it has one. Before, that was a choice, and
+  the default was the name of the folder. The setting that gave folders another title is gone: put a
+  README or index note in the folder, with the title you want.
+* The setting for a list of child pages on folder pages is gone. A folder without a landing note has
+  a page tree, as before.
+* "Remove a first heading that repeats the title" is a switch. The heading goes when it says no more
+  than the title, whatever the case, an emoji in front, or a colon or dash between words. One with
+  an identifier that the title does not have stays. The choice "Always" is gone, because it also
+  removed other headings.
+* "Attach linked files" is a switch that takes the place of three settings. It applies to every linked
+  file that is not a note. A vault that linked to the files at another address shows only the text
+  of these links.
+* "Max pages to remove per publish" is only shown when pages of deleted notes go to the trash.
+* A new vault takes titles from the `title` property, or else the first heading or the file name, and
+  leaves out a first heading that repeats the title.
+* "Clear the cache of Mermaid diagrams" and "Forget what has been published to Confluence" are commands.
+  They were buttons in the settings.
+* Refuse a number that is not valid, and say which value is in force. Before, a half-typed
+  number was saved.
+
+### Properties of a note
+
+* "Properties in the metadata panel" is a list. It can show any property, under any name, and list the
+  notes that name this one in a property of theirs. It starts with the properties that the panel had,
+  or empty if "Metadata panel" was off.
+* Every value in the panel can be a link: a `[[wikilink]]`, a web address, or the file name or `id` of
+  another published note. So `subject` links to the page on that subject, if there is one.
 * The panel only removes hyphens from ids such as `topic:machine-learning` and from terms such as
-  `in-progress`. Before, `REQ-012` was shown as "REQ 012".
-* "Taxonomy terms as labels", "Properties used as labels" and "Label prefixes" are one list now, with
-  any properties. Your choices are carried over.
+  `in-progress`. Before, `REQ-012` was shown as "REQ 012", and the start of a value such as
+  `Radar: an overview` was left out.
+* "Properties used as labels" is a list too, with any properties and the text in front of their labels.
+  It takes the place of eight switches and a field with JSON.
 * The vocabulary file limits the labels from `tags` only. Before, a vocabulary without the types of
-  notes removed all labels made from `type` without a word. If you see labels that you do not want,
-  take their property out of "Properties used as labels".
-* A new vault takes titles from the `title` property, or else the first heading or the file name,
-  and leaves out a first heading that repeats the title. A vault that has used the plugin keeps
-  what it has.
-* The settings are in six groups, and "Max pages to remove per publish" is only shown when pages of
-  deleted notes go to the trash.
-* The buttons "Clear cache" and "Reset publish cache" are commands now: "Clear the cache of Mermaid
-  diagrams" and "Forget what has been published to Confluence".
-* A publish of thousands of notes needs hundreds of megabytes less memory.
-* Show an `adf` code block, which put Confluence Cloud's page format into a page, as code.
-* Leave Atlassian's client for feature flags out of the plugin. It was never set up and never
-  connected to anything, but the file held the addresses of Atlassian's services.
+  notes removed all labels made from `type` without a word. If you get labels that you do not want,
+  take their property out of the list.
+* A note with several values under `type` gets a label for each. Before, they were joined into one,
+  such as `concept-hub`.
+* Ignore an empty item in a list. It became the label `null`, and was shown as "null" in the panel.
+* Read the vocabulary file with Obsidian's own YAML parser. Before, the terms of a list in square
+  brackets were lost when it went on over several lines. A file that is missing, is not valid YAML or
+  lists no terms is reported, and labels are then not filtered.
+
+### Removed
+
+* Signing in with a username and password.
+* The command "Update Confluence Page Settings" and its window. Edit the properties of the note in
+  Obsidian instead. They work as before.
+* Blog posts. A note with `connie-content-type: blogpost` is reported and not published. To publish it
+  as a page, remove `connie-content-type` and `connie-page-id` from it. Its blog post stays in
+  Confluence, also in "trash" mode. `connie-blog-post-date` has no effect any more.
+* `adf` code blocks, which put Confluence Cloud's page format into a page. They are shown as code.
+* Atlassian's client for feature flags. It was never set up and never connected to anything, but the
+  plugin file held the addresses of Atlassian's services.
 
 ### New since 5.8.0
 
-* Folder pages: publish the folder hierarchy as nested pages, with the README or index note as
-  the text of its folder's page. Optionally write the top one into the parent page, take
-  folder titles from these notes.
-* Titles from the file name, the first heading or the `title` property, a short code for notes
-  that share a title, and the option to leave out a first heading that repeats the title.
+* Folder pages: the folder hierarchy becomes nested pages, with the README or index note as the title
+  and text of its folder's page. The top one can be written into the parent page.
+* Titles from the `title` property, the first heading or the file name, and a short code for notes
+  that share a title.
 * Exclusion patterns, typed into the settings or kept in a file in the vault.
 * Links: `[[wikilinks]]`, links to headings and to folders, and links to other files, which can
   be attached to the page.
@@ -73,9 +91,8 @@
 * Skip unchanged notes, publish in batches, and send a request again after a rate limit or a
   gateway error.
 * List, or move to the trash, the pages of deleted notes, up to a limit.
-* A metadata panel with the note's properties and relationships.
-* Labels from `subject`, `type` and other properties, with a vocabulary and prefixes. Labels
-  that people add in Confluence are kept.
+* A metadata panel and labels from any property of a note, and a vocabulary for tags. Labels that
+  people add in Confluence are kept.
 * Highlights, callouts as Confluence macros, LaTeX as Appfire macros or as code, and simple
   inline HTML. Obsidian comments are left out.
 * A status bar item, and a button that tests the connection.
@@ -109,7 +126,7 @@
   published. Its page is left alone, not reported or trashed.
 * Publish nothing when the exclusion list file is missing or cannot be read, or when a pattern
   makes no sense, such as `[z-a]*`. Before, the notes that it should have left out were
-  published. Report a missing label vocabulary file in the results.
+  published.
 * Keep a note published when its page was deleted in Confluence. Before, it was set to
   `connie-publish: false`. The page is created again.
 * Exclusion patterns: `drafts/` now matches at any depth, `/drafts` matches only at the top
@@ -123,9 +140,6 @@
 * Keep comments typed into the exclusion pattern box.
 
 ### Titles, links and republishing
-
-The first publish after this update writes every page once more, because the pages
-themselves change. After that, unchanged notes really are skipped.
 
 * Skip notes that have not changed. Before, a published note was sent again on every run,
   because publishing changed its frontmatter. Reordering frontmatter keys no longer counts
@@ -143,7 +157,7 @@ themselves change. After that, unchanged notes really are skipped.
   link to `#`.
 * Treat `[[file.pdf]]` like a Markdown link to that file.
 * Two notes with the same `connie-title` are both published, each with a suffix. Before, one
-  of them failed. If "Deduplicate page titles" is off, both are reported.
+  of them failed.
 * Do not add a suffix to the title of a root README, or of any landing note.
 * Treat titles that differ only in case, such as "Radar" and "radar", as the same. So does
   Confluence, which refused the second page.
@@ -152,10 +166,6 @@ themselves change. After that, unchanged notes really are skipped.
   code blocks and comments. A title taken from a heading no longer shows its formatting, links
   and comments as they are written, such as `` `npm` install ``. It keeps a sign that is part of
   the text, as in `$HOME`, `+1` or `~/.zshrc`.
-* Metadata panel: show and check links in every relationship, and look up graph ids in
-  "Decomposed into". Show a link under `subject` and the like by its text. Keep the start of
-  a value such as `Radar: an overview`, which was taken for the namespace of a graph id. The same
-  applies to labels.
 * Merge "First header page name" into "Page title source". An existing choice is carried over.
 
 ### Pages, folders and labels
@@ -167,8 +177,6 @@ themselves change. After that, unchanged notes really are skipped.
 * A note never takes over another note's page:
   * a new note under the old name of a renamed one gets a page of its own;
   * a copied note that still has the original's `connie-page-id` is refused, with advice;
-  * two notes with the same title no longer overwrite each other when "Deduplicate page
-    titles" is off;
   * a note no longer replaces the page of a note that is held back, such as one with
     invalid properties.
 * Refuse a `connie-page-id` that leads to the parent page, to a page above it, or to a page with
@@ -194,23 +202,13 @@ themselves change. After that, unchanged notes really are skipped.
   landing note where the page tree starts.
 * Report files that could not be attached and pages that could not be moved, and try them
   again on the next publish. Do the same for the page of a folder.
-* A note with several values under `type` gets a label for each. Before, they were joined
-  into one, such as `concept-hub`.
-* Ignore an empty item in a frontmatter list. It became the label `null`, and was shown as
-  "null" in the metadata panel.
-* Check each label against the vocabulary with its own field's prefix only. Before, a tag
-  `type-hub` passed when the vocabulary listed `hub`.
 * Leave a page where it is when its note has `connie-dont-change-parent-page: true`, unless
   it sits directly under the parent page, where new pages start.
 * Do not write a page when its labels cannot be read, because labels people added would be lost.
   Remove a label the plugin added even if the note has moved since.
 * Disabling the plugin stops a publish after the current batch.
 * Stop at once, with one message, when the parent page or the account cannot be read.
-* Accept stray slashes and backslashes in the folder and file settings, and report a label
-  vocabulary file that lists no terms.
-* Read the label vocabulary file with Obsidian's own YAML parser. Before, the terms of a list in
-  square brackets were lost when it went on over several lines. A file that is not valid YAML
-  is now reported, and labels are then not filtered.
+* Accept stray slashes and backslashes in the folder and file settings.
 
 Known limitations:
 
@@ -274,19 +272,8 @@ Known limitations:
 * Draw every diagram again once, because the cache could still hold images from an older
   version of the plugin.
 
-### Settings, results and checks
+### Results and checks
 
-* Group the settings by what they do, and correct descriptions that were wrong. These have a
-  new name:
-
-  | Before | Now |
-  |---|---|
-  | Link and title check report | Report of the link and title check |
-  | Remove the body's first heading | Remove the first heading |
-  | Frontmatter fields used as labels | Properties used as labels |
-
-* Refuse a number that is not valid, and say which value is in force. Before, a half-typed
-  number was saved.
 * Results: show every page that has a problem. List the published pages, instead of a table that
   counted every page as updated. Do not say that there was nothing to publish when all notes
   were unchanged. Give a folder page that failed the name of its folder.
@@ -316,7 +303,7 @@ Known limitations:
 ### Data Center 9.2 audit and hardening
 
 * Declare Confluence Data Center 9.2 LTS as the compatibility baseline.
-* Validate PAT and Basic authentication for Data Center, without the library's Cloud checks.
+* Validate the sign-in for Data Center, without the library's Cloud checks.
 * Convert both page creation and update payloads to storage format and fail closed when
   local conversion fails.
 * Use documented Data Center trash behavior; remove the unsupported page-archive path.
