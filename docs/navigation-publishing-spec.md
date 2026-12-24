@@ -247,7 +247,7 @@ requestTimeoutMs: number; // default 60000
 
 In `sendRequest`, wrap the transport call: on HTTP 429, 502, 503, 504, or a network error, wait `max(retryBaseMs × 2^attempt, min(Retry-After, 60 s)) + jitter(0..250ms)` and retry up to `retryMax` times; never retry 4xx other than 429; never retry a request whose body is an attachment upload after the server may have accepted it (treat 5xx on `/child/attachment` POST as non-retryable and let the existing duplicate handling recover on the next run). Apply `requestTimeoutMs` through a race with a timer, because `requestUrl` cannot be aborted.
 
-In `doPublish`, after each batch, merge that batch's successful results into `settings.publishedPages` and save, instead of only at the end. Orphan reconciliation still runs once at the end of a full publish.
+In `doPublish`, after each batch, merge that batch's successful results into `publishedPages` and save, instead of only at the end. Orphan reconciliation still runs once at the end of a full publish.
 
 **Tests** (`tests/retry.test.ts`): pure `retryDelay(attempt, base, retryAfter)`; classification of retryable statuses; a fake transport that fails twice then succeeds is called three times; a 400 is not retried.
 

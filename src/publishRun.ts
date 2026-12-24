@@ -25,18 +25,12 @@ import {
 	pageOwners,
 	recordPublished,
 	separateReplacedNotes,
-	type PublishRecord,
+	type PublishHistory,
 } from "./publishState";
 import { rootLandingRefusal, type ParentPage } from "./rootLanding";
 import type { ObsidianPluginSettings } from "./settings";
 import { isWritten, StructuredPublisher, type WrittenPage } from "./StructuredPublisher";
 import { errorText, excerpt } from "./text";
-
-/** Where the publish records are kept between runs. */
-export interface PublishStore {
-	records: Record<string, PublishRecord>;
-	save(): Promise<void>;
-}
 
 export interface PublishRunParts {
 	/** As returned by `runSettings`. */
@@ -44,7 +38,9 @@ export interface PublishRunParts {
 	adaptor: ObsidianAdaptor;
 	client: DataCenterClient;
 	diagrams: Pick<MermaidPngRenderer, "captureMermaidCharts" | "failures">;
-	store: PublishStore;
+	/** Changed in place as pages are written. */
+	history: PublishHistory;
+	saveHistory(): Promise<void>;
 	/** Called with a short text while the publish goes on. */
 	onProgress(message: string): void;
 	/** Asked before each step. A run stops after the batch it is working on. */
@@ -76,7 +72,7 @@ export class PublishRun {
 	 * @param force publish notes that have not changed as well.
 	 */
 	async publish(onlyPath?: string, force = false): Promise<UploadResults> {
-		const { adaptor, settings, store } = this.parts;
+		const { adaptor, settings } = this.parts;
 		const problem = publishProblem(settings);
 		if (problem) throw new Error(problem);
 		const { parentPage, accountId } = await this.connect();
@@ -113,7 +109,7 @@ export class PublishRun {
 		if (!onlyPath && !this.parts.isStopped()) {
 			try {
 				cleanUp = await this.removeDeletedNotes(allPaths, publisher);
-				await store.save();
+				await this.parts.saveHistory();
 			} catch (error) {
 				console.error("[Confluence] Could not check for pages whose note is gone:", error);
 			}
@@ -156,15 +152,15 @@ export class PublishRun {
 
 	/** Work out which note each known page belongs to: page id → path. */
 	private settleOwnership(allPaths: string[]): Map<string, string> {
-		const { adaptor, settings, store } = this.parts;
+		const { adaptor, history, settings } = this.parts;
 		const server = settings.confluenceBaseUrl;
 		const pageIdOf = (path: string) => adaptor.pageIdOf(path);
 		// Page ids from another Confluence can belong to any page on this one. Those
 		// notes' pages are found by title instead.
-		const foreign = notesWithForeignIds(adaptor.allNotes(), pageIdOf, store.records, server);
+		const foreign = notesWithForeignIds(adaptor.allNotes(), pageIdOf, history.publishedPages, server);
 		for (const path of foreign) adaptor.foreignPageIds.add(path);
-		store.records = separateReplacedNotes(store.records, pageIdOf, server);
-		return pageOwners([...allPaths, ...adaptor.heldBackNotes()], pageIdOf, store.records, server);
+		history.publishedPages = separateReplacedNotes(history.publishedPages, pageIdOf, server);
+		return pageOwners([...allPaths, ...adaptor.heldBackNotes()], pageIdOf, history.publishedPages, server);
 	}
 
 	/** Nothing is known about these notes yet, not even whether they are to be published. */
@@ -175,15 +171,15 @@ export class PublishRun {
 	}
 
 	private publisherFor(owners: Map<string, string>, parentPage: ParentPage, accountId: string): StructuredPublisher {
-		const { adaptor, client, diagrams, settings, store } = this.parts;
+		const { adaptor, client, diagrams, history, settings } = this.parts;
 		const plugins = [new MermaidRendererPlugin(diagrams)];
 		return new StructuredPublisher(adaptor, client, plugins, {
 			parentPage,
 			accountId,
 			owners,
-			ownedLabels: ownedLabels(store.records, settings.confluenceBaseUrl),
+			ownedLabels: ownedLabels(history.publishedPages, settings.confluenceBaseUrl),
 			isTakenCareOf: (path, pageId) => {
-				const record = store.records[path];
+				const record = history.publishedPages[path];
 				return this.due.has(path) || (record?.pageId === pageId && record.hash !== "");
 			},
 		});
@@ -191,7 +187,7 @@ export class PublishRun {
 
 	/** Whether the page this note was last published to still shows what it would show now. */
 	private async isUnchanged(path: string, owners: ReadonlyMap<string, string>): Promise<boolean> {
-		const record = this.parts.store.records[path];
+		const record = this.parts.history.publishedPages[path];
 		if (!record?.pageId || !record.hash) return false;
 		// The page can belong to another note by now, or the author has pointed this one
 		// at another page. The root landing note can still carry the id of a page of its own
@@ -230,9 +226,9 @@ export class PublishRun {
 	 * @param now publish them in this run. Otherwise the next full publish does it.
 	 */
 	private async followFolders(paths: string[], publisher: StructuredPublisher, now: boolean): Promise<void> {
-		const { store } = this.parts;
+		const { history } = this.parts;
 		const left = paths.filter((path) => {
-			const record = store.records[path];
+			const record = history.publishedPages[path];
 			const parentId = publisher.parentIdOf(path);
 			return record?.hash && parentId !== undefined && record.parentId !== parentId;
 		});
@@ -274,7 +270,7 @@ export class PublishRun {
 		for (const path of publisher.incomplete) this.publishAgain(path);
 		this.releaseFolderPages(publisher);
 		try {
-			await this.parts.store.save();
+			await this.parts.saveHistory();
 		} catch (error) {
 			console.warn("[Confluence] Could not save the publish records after a batch:", error);
 		}
@@ -285,15 +281,16 @@ export class PublishRun {
 	 * title. The page is in use again, so the clean-up must not find it in that note's record.
 	 */
 	private releaseFolderPages(publisher: StructuredPublisher): void {
-		const { settings, store } = this.parts;
+		const { history, settings } = this.parts;
 		const inUse = new Set(publisher.folderPages.values());
-		for (const [path, record] of Object.entries(store.records)) {
-			if (inUse.has(record.pageId) && isOnServer(record, settings.confluenceBaseUrl)) delete store.records[path];
+		for (const [path, record] of Object.entries(history.publishedPages)) {
+			if (inUse.has(record.pageId) && isOnServer(record, settings.confluenceBaseUrl))
+				delete history.publishedPages[path];
 		}
 	}
 
 	private record({ path, upload, ownLabels }: WrittenPage, publisher: StructuredPublisher): void {
-		const { adaptor, settings, store } = this.parts;
+		const { adaptor, history, settings } = this.parts;
 		this.failures.delete(path);
 		this.unchanged.delete(path);
 		// Nothing in the vault backs a folder page without a landing note, so a record
@@ -309,7 +306,7 @@ export class PublishRun {
 		const url = pageUrl(settings.confluenceBaseUrl, pageId);
 		this.published.set(path, { path, url, labelsChanged: labelResult === "updated" });
 		const isComplete = this.reportDiagrams(path, adfFile.contents);
-		recordPublished(store.records, path, {
+		recordPublished(history.publishedPages, path, {
 			pageId,
 			server: settings.confluenceBaseUrl,
 			// An empty hash never matches, so the note is published again next time.
@@ -347,7 +344,7 @@ export class PublishRun {
 
 	/** Let the next publish write this note, though it has not changed. It keeps its record, but without the hash. */
 	private publishAgain(path: string): void {
-		const record = this.parts.store.records[path];
+		const record = this.parts.history.publishedPages[path];
 		if (record) record.hash = "";
 	}
 
@@ -366,8 +363,8 @@ export class PublishRun {
 	 * forget the ones that are gone.
 	 */
 	private async removeDeletedNotes(livePaths: string[], publisher: StructuredPublisher): Promise<CleanUp> {
-		const { adaptor, client, settings, store } = this.parts;
-		const tracked = Object.keys(store.records).length;
+		const { adaptor, client, history, settings } = this.parts;
+		const tracked = Object.keys(history.publishedPages).length;
 		// Nothing to publish but pages tracked is far more likely to be a wrong
 		// "Folder to publish" than the deletion of every note.
 		if (livePaths.length === 0 && tracked > 0) {
@@ -376,7 +373,7 @@ export class PublishRun {
 		}
 
 		const paths = [...livePaths, ...adaptor.heldBackNotes()];
-		const { kept, orphaned } = detectOrphans(store.records, {
+		const { kept, orphaned } = detectOrphans(history.publishedPages, {
 			paths: new Set(paths),
 			pageIds: new Set([...paths.flatMap((path) => adaptor.pageIdOf(path) ?? []), ...publisher.pageIds.values()]),
 			parentPageId: settings.confluenceParentId,
@@ -389,7 +386,7 @@ export class PublishRun {
 		const action = settings.onDeletedNote;
 		const ids = [...new Set(Object.values(orphaned).map((record) => record.pageId))];
 		if (ids.length === 0 || action === "off") {
-			store.records = kept;
+			history.publishedPages = kept;
 			return { orphansHandled: null };
 		}
 
@@ -397,7 +394,7 @@ export class PublishRun {
 		// Keep tracking every other page that is still there, so it is reported or tried
 		// again next time.
 		const gone = new Set([...summary.removed, ...summary.alreadyGone, ...summary.blogPosts]);
-		store.records = {
+		history.publishedPages = {
 			...kept,
 			...Object.fromEntries(Object.entries(orphaned).filter(([, record]) => !gone.has(record.pageId))),
 		};

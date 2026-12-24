@@ -129,7 +129,7 @@ test("a label that a person added stays theirs when a property of the note gives
 
 	// Records from before September 2026 do not say which labels the plugin made.
 	await h.configure({ labelProperties: ["type"] });
-	const { publishedPages } = h.plugin.settings;
+	const { publishedPages } = h.plugin.history;
 	delete publishedPages["Docs/a.md"].labels;
 	await h.publish();
 	await h.configure({ labelProperties: [] });
@@ -189,7 +189,7 @@ test("a landing note that cannot be published now keeps its page, with its folde
 		assert.match(h.dc.page("Sub").body, /Landing/, why);
 		assert.match(h.dc.page("a").body, /again/, why);
 		assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"], why);
-		assert.ok(h.plugin.settings.publishedPages["Docs/Sub/README.md"], `still tracked: ${why}`);
+		assert.ok(h.plugin.history.publishedPages["Docs/Sub/README.md"], `still tracked: ${why}`);
 	}
 });
 
@@ -412,7 +412,7 @@ test("page ids from another server are not used, for a moved note or without pub
 		await h.publish();
 		const id = h.pageId("Docs/a.md");
 		if (change === "moved") h.move("Docs/a.md", "Docs/b.md");
-		else await h.configure({ publishedPages: {} });
+		else h.plugin.history.publishedPages = {};
 		const production = new MockDataCenter();
 		const theirs = production.addPage({ id, title: "Runbook", body: "Theirs", parent: null });
 		setTransport(production.transport);

@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import {
 	detectOrphans,
 	exceedsRemovalCap,
+	historyFrom,
 	labelsToOwn,
 	labelsToPreserve,
-	migrateRecords,
 	notesWithForeignIds,
 	ownedLabels,
 	pageOwners,
@@ -71,11 +71,23 @@ test("records of earlier versions: folder pages are dropped, and the parent page
 		"Docs/B.MD": rec("4"),
 		"Docs/README.md": rec("100"),
 	};
-	assert.deepEqual(migrateRecords(records, "100"), {
+	assert.deepEqual(historyFrom({ publishedPages: records }, "100").publishedPages, {
 		"Docs/a.md": rec("3"),
 		"Docs/B.MD": rec("4"),
 		"Docs/README.md": { ...rec("100"), isParentPage: true },
 	});
+});
+
+test("the history is taken from beside the settings, and starts empty", () => {
+	const history = {
+		publishedPages: { "a.md": rec("1") },
+		lastPublishedAt: 1,
+		lastPublishSucceeded: 2,
+		lastPublishFailed: 3,
+	};
+	const stored = { ...history, accessToken: "pat" };
+	assert.deepEqual(historyFrom(stored, "100"), history);
+	for (const none of [null, {}]) assert.partialDeepStrictEqual(historyFrom(none, "100"), { publishedPages: {} });
 });
 
 test("a record whose path was given to another note no longer has a note", () => {

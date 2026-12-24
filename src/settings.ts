@@ -2,7 +2,6 @@
 import type { LatexRendering } from "./AdfToStorageFormat";
 import { vaultPath } from "./paths";
 import type { DeletedNoteAction } from "./publishResults";
-import { migrateRecords, type PublishRecord } from "./publishState";
 import { DEFAULT_PANEL_PROPERTIES } from "./propertyLists";
 import type { TitleSource } from "./titleResolution";
 
@@ -27,11 +26,6 @@ export interface ObsidianPluginSettings {
 	 * "Folder to publish" orphaning the whole space). 0 = no limit.
 	 */
 	maxDeletePerPublish: number;
-	/**
-	 * Per-path publish record (Confluence pageId + content hash) used by
-	 * skip-unchanged and deletion detection. Keyed by vault path.
-	 */
-	publishedPages: Record<string, PublishRecord>;
 	// -- Navigation publishing (see docs/navigation-publishing-spec.md) ------
 	/** Where a page's title comes from before `connie-title` overrides it. */
 	titleSource: TitleSource;
@@ -49,10 +43,6 @@ export interface ObsidianPluginSettings {
 	publishRootLanding: boolean;
 	/** LaTeX rendering strategy (Appfire macros, or a readable code fallback). */
 	latexRendering: LatexRendering;
-	/** Epoch ms of last publish completion. Status-bar uses for "X min ago". */
-	lastPublishedAt?: number;
-	lastPublishSucceeded?: number;
-	lastPublishFailed?: number;
 }
 
 /** What a new vault starts with. */
@@ -67,7 +57,6 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	labelProperties: ["tags"],
 	onDeletedNote: "off",
 	maxDeletePerPublish: 25,
-	publishedPages: {},
 	titleSource: "frontmatter",
 	removeRepeatedHeading: true,
 	excludeGlobs: [],
@@ -77,14 +66,6 @@ export const DEFAULT_SETTINGS: ObsidianPluginSettings = {
 	publishRootLanding: false,
 	latexRendering: "appfire",
 };
-
-/** What is kept from the settings file: every setting, and what has no value until the first publish. */
-const KNOWN = new Set([
-	...Object.keys(DEFAULT_SETTINGS),
-	"lastPublishedAt",
-	"lastPublishSucceeded",
-	"lastPublishFailed",
-]);
 
 /** The words that a setting can be, for those that take one of a few. */
 const CHOICES = new Map<string, readonly unknown[]>([
@@ -127,7 +108,7 @@ function labelLines({ labelSources, mapTaxonomyToLabels, labelPrefixes }: Stored
 
 /** Whether a stored setting still exists, and has a value. An earlier version stored null for "not set". */
 function isCurrent([key, value]: [string, unknown]): boolean {
-	return KNOWN.has(key) && value != null && (CHOICES.get(key)?.includes(value) ?? true);
+	return Object.keys(DEFAULT_SETTINGS).includes(key) && value != null && (CHOICES.get(key)?.includes(value) ?? true);
 }
 
 /**
@@ -141,7 +122,6 @@ export function settingsFrom(stored: StoredSettings | null | undefined): Obsidia
 		...carriedOver(stored ?? {}),
 		...Object.fromEntries(Object.entries(stored ?? {}).filter(isCurrent)),
 	};
-	settings.publishedPages = migrateRecords(settings.publishedPages, settings.confluenceParentId.trim());
 
 	// Without folder pages it had no effect, and must not start to replace the parent page.
 	if (stored?.preserveFolderStructure === false) settings.publishRootLanding = false;

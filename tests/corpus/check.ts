@@ -38,7 +38,7 @@ function countKinds({ diagnostics }: UploadResults): Record<string, number> {
 }
 
 function pagesOf({ dc, plugin }: Harness): PublishedPage[] {
-	const records = Object.entries(plugin.settings.publishedPages);
+	const records = Object.entries(plugin.history.publishedPages);
 	const notes = new Map(records.map(([path, { pageId }]) => [pageId, path]));
 	return dc.live().map(({ id, title, labels, attachments, body }) => {
 		const place = dc.breadcrumb(title).slice(0, -1).join(" > ");

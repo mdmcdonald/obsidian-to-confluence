@@ -20,7 +20,7 @@ test("a deleted note's page is trashed and forgotten", async () => {
 
 	assert.deepEqual(h.dc.trashedTitles(), ["b"]);
 	assert.deepEqual(results.orphansHandled?.removed, [id]);
-	assert.deepEqual(Object.keys(h.plugin.settings.publishedPages), ["Docs/a.md"]);
+	assert.deepEqual(Object.keys(h.plugin.history.publishedPages), ["Docs/a.md"]);
 });
 
 test("folder pages with no landing note survive every publish", async () => {
@@ -39,27 +39,25 @@ test("folder pages recorded by an earlier version are dropped on load, not trash
 	await h.publish();
 	const folder = h.dc.page("Sub");
 	const stale = { pageId: folder.id, hash: "" };
-	await h.boot({
-		...h.plugin.settings,
-		publishedPages: { ...h.plugin.settings.publishedPages, "__folder__/Sub": stale, "Docs/Sub": stale },
-	});
+	const { publishedPages, ...stored } = h.stored;
+	await h.boot({ ...stored, publishedPages: { ...publishedPages, "__folder__/Sub": stale, "Docs/Sub": stale } });
 
 	await h.publish();
 
 	assert.equal(folder.trashed, false);
-	assert.deepEqual(Object.keys(h.plugin.settings.publishedPages).sort(), ["Docs/Sub/b.md", "Docs/a.md"]);
+	assert.deepEqual(Object.keys(h.plugin.history.publishedPages).sort(), ["Docs/Sub/b.md", "Docs/a.md"]);
 });
 
 test("publishing one child does not make its folder's landing note look changed", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/Sub/README.md": "Landing", "Docs/Sub/b.md": "B" });
 	await h.publish();
 	await h.publish();
-	const before = h.plugin.settings.publishedPages["Docs/Sub/README.md"];
+	const before = h.plugin.history.publishedPages["Docs/Sub/README.md"];
 
 	await h.publish("Docs/Sub/b.md");
 
 	assert.ok(before.hash);
-	assert.deepEqual(h.plugin.settings.publishedPages["Docs/Sub/README.md"], before);
+	assert.deepEqual(h.plugin.history.publishedPages["Docs/Sub/README.md"], before);
 });
 
 const ROOT_LANDING_CHANGES: Record<string, (h: Harness) => unknown> = {
@@ -106,7 +104,7 @@ test("a folder page survives losing its landing note", async () => {
 	assert.deepEqual(h.dc.trashedTitles(), []);
 	assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "b"]);
 	assert.doesNotMatch(h.dc.page("Sub").body, /Old landing text/);
-	assert.equal(h.plugin.settings.publishedPages["Docs/Sub/README.md"], undefined);
+	assert.equal(h.plugin.history.publishedPages["Docs/Sub/README.md"], undefined);
 });
 
 test("notes move with their folder page when it loses the landing note that titled it", async () => {
@@ -332,7 +330,7 @@ test("the page of a note that was replaced by a new one with another title is tr
 	const { orphansHandled } = await h.publish();
 	assert.deepEqual(orphansHandled?.removed, [old]);
 	assert.deepEqual(h.dc.titles(), ["Home", "Plan 2026", "z"]);
-	assert.deepEqual(Object.keys(h.plugin.settings.publishedPages).sort(), ["Docs/plan.md", "Docs/z.md"]);
+	assert.deepEqual(Object.keys(h.plugin.history.publishedPages).sort(), ["Docs/plan.md", "Docs/z.md"]);
 });
 
 test("when another note is given the name of a deleted one, the old page goes and the new one stays", async () => {
@@ -359,7 +357,7 @@ test("when another note is given the name of a deleted one, the old page goes an
 
 		assert.deepEqual((await h.publish()).failedFiles, [], title);
 		assert.equal(h.dc.page(title).id, newId);
-		assert.deepEqual(Object.keys(h.plugin.settings.publishedPages), ["Docs/guide.md"], title);
+		assert.deepEqual(Object.keys(h.plugin.history.publishedPages), ["Docs/guide.md"], title);
 	}
 });
 
@@ -367,7 +365,7 @@ test("a record whose page id is not a number trashes nothing, and is reported", 
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
 	await h.publish();
 	const id = `${h.pageId("Docs/b.md")}?x=1`;
-	h.plugin.settings.publishedPages["Docs/b.md"].pageId = id;
+	h.plugin.history.publishedPages["Docs/b.md"].pageId = id;
 	h.remove("Docs/b.md");
 	assert.deepEqual((await h.publish()).orphansHandled?.failed, [id]);
 	assert.deepEqual(h.dc.trashedTitles(), []);
