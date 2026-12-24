@@ -14,6 +14,7 @@ Each fact gives the date it was confirmed and where it shows. "The library" is `
 - **2026-12-24** It parses each body cell of a table as Markdown of its own. A cell `1)` makes it loop for ever, and `#`, `***` or three backticks lose their text. `protectCells` in `src/nestedBlocks.ts` puts an invisible character in front.
 - **2026-12-24** It collects the images of a page before any plugin's `load` runs. An image that a processing plugin adds later is never uploaded.
 - **2026-12-24** It reads the start of a numbered list from `order`, but `markdown-it` calls it `start`. Every list therefore starts at 1. In the corpus that affects 624 of 2,885 lists, in 41 notes.
+- **2026-12-24** (`b6a8551`) It looks for addresses after it has read the formatting, so the one in `~~https://example.com/a~~` counts. An address goes on across `|`, `*`, private-use characters and most other signs, and ends at a control character. `ADDRESS_END` in `src/sentinels.ts` is one.
 - **2026-12-24** (`package-lock.json`) Its parser is `markdown-it` 12.3.2. It does not declare that dependency and gets it through `@atlaskit/editor-common`. The dependency tree also holds versions 13.0.2, 14.1.0 and 14.4.0, so an `npm install` can move the library to another one unless `package.json` pins it.
 
 ## Obsidian
