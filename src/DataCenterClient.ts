@@ -77,7 +77,7 @@ export class DataCenterClient implements Client, RequiredConfluenceClient {
 	private toStorage(adf: unknown): string {
 		const { latexRendering } = this.settings;
 		try {
-			return convertAdfToStorageFormat(adf as never, this.attachmentFileNames, { latexRendering });
+			return convertAdfToStorageFormat(adf as never, { latexRendering, fileNames: this.attachmentFileNames });
 		} catch (error) {
 			throw new Error(`The page could not be converted to Confluence's storage format. ${errorText(error)}`);
 		}

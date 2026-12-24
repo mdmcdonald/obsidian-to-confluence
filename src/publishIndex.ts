@@ -17,7 +17,7 @@ import {
 	type FolderTitleOrigin,
 	type LandingConflict,
 } from "./folderTree";
-import { makeDiagnostic, type LinkDiagnostic } from "./linkDiagnostics";
+import { makeDiagnostic, type Diagnostic } from "./diagnostics";
 import { baseName, isPathInFolder, relativeTo, splitPath } from "./paths";
 import type { ObsidianPluginSettings } from "./settings";
 import { stripQuotes } from "./text";
@@ -66,7 +66,7 @@ export class PublishIndex {
 	/** Notes whose title was changed to make it unique. */
 	readonly renames: readonly TitleRename[];
 	/** Problems with titles and folders that no single page's rendering shows. */
-	readonly diagnostics: readonly LinkDiagnostic[];
+	readonly diagnostics: readonly Diagnostic[];
 
 	/** Note path → the title its page is published under. */
 	private readonly titles = new Map<string, string>();
@@ -85,7 +85,7 @@ export class PublishIndex {
 		private readonly settings: TitleSettings,
 		parentPageTitle?: string,
 	) {
-		const diagnostics: LinkDiagnostic[] = [];
+		const diagnostics: Diagnostic[] = [];
 		this.structure = settings.preserveFolderStructure ? deriveStructure(notes.map((note) => note.path)) : undefined;
 		this.rootLanding = parentPageTitle === undefined ? undefined : this.structure?.rootLandingFile;
 
@@ -124,7 +124,7 @@ export class PublishIndex {
 	 * unrelated note is added. Landing notes are never renamed: their page carries
 	 * the folder's title.
 	 */
-	private resolveDuplicates(notes: readonly NoteSource[], diagnostics: LinkDiagnostic[]): TitleRename[] {
+	private resolveDuplicates(notes: readonly NoteSource[], diagnostics: Diagnostic[]): TitleRename[] {
 		const landings = new Set(this.structure?.indexFileByFolder.values());
 		if (this.rootLanding) landings.add(this.rootLanding);
 		// A folder titled from its landing note claims that title, so an ordinary
@@ -161,7 +161,7 @@ export class PublishIndex {
 	private titleFolders(
 		structure: DerivedStructure,
 		resolved: ReadonlyMap<string, ResolvedTitle>,
-		diagnostics: LinkDiagnostic[],
+		diagnostics: Diagnostic[],
 	): void {
 		const preferred = (folder: string) =>
 			this.preferredFolderTitle(

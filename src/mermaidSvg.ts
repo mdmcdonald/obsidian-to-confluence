@@ -56,10 +56,8 @@ function getAttr(attrs: string, name: string): string | undefined {
  * uses it for HTML labels in most non-flowchart diagram types (sequence, class,
  * state, ER, gantt, ...).
  *
- * Uses string replacement rather than DOMParser+XMLSerializer because a prior
- * commit (b1f8021 → reverted in 50775b6) found that round-tripping the
- * mermaid SVG through the DOM corrupted it in ways that broke rasterization.
- * HTML styling inside labels is lost; textual content (incl. <br> line breaks
+ * This works on the text, because the attempt to pass the SVG through the DOM and
+ * XMLSerializer (b1f8021) was reverted the same day (50775b6). HTML styling inside labels is lost; textual content (incl. <br> line breaks
  * and HTML entities like &amp;) survives.
  */
 export function replaceForeignObjects(svg: string): string {

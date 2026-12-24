@@ -107,7 +107,7 @@ export class Relationships {
 			}
 			if (destination.kind !== "page") return { text: reference.fallback };
 			const display = reference.alias ?? (byId ? destination.title : reference.name);
-			return { text: display, link: { title: destination.title, anchor: reference.anchor, display } };
+			return { text: display, link: { kind: "page", title: destination.title, anchor: reference.anchor, display } };
 		};
 		const parts = [...(this.parts.get(this.index.titleOf(path) ?? "") ?? [])].sort((a, b) => a.localeCompare(b));
 
@@ -116,7 +116,10 @@ export class Relationships {
 			{ label: "Type", values: terms(type) },
 			...TERM_FIELDS.map(([key, label]) => ({ label, values: terms(frontmatter?.[key]) })),
 			...RELATIONSHIP_FIELDS.map(([key, label]) => ({ label, values: stringList(frontmatter?.[key]).map(related) })),
-			{ label: "Decomposed into", values: parts.map((title) => ({ text: title, link: { title, display: title } })) },
+			{
+				label: "Decomposed into",
+				values: parts.map((title) => ({ text: title, link: { kind: "page", title, display: title } })),
+			},
 		];
 		return fields.filter(({ values }) => values.length > 0);
 	}

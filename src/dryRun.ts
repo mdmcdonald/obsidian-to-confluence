@@ -10,9 +10,9 @@ import {
 	DIAGNOSTICS,
 	makeDiagnostic,
 	summariseDiagnostics,
-	type LinkDiagnostic,
-	type LinkDiagnosticKind,
-} from "./linkDiagnostics";
+	type Diagnostic,
+	type DiagnosticKind,
+} from "./diagnostics";
 import { NoteNotConverted } from "./parsedPage";
 import type { FolderTitle, TitleRename } from "./publishIndex";
 import type { ObsidianPluginSettings } from "./settings";
@@ -42,7 +42,7 @@ export interface DryRunInput {
 	renames: readonly TitleRename[];
 	landingConflicts: LandingConflict[];
 	folderTitles: Pick<FolderTitle, "relPath" | "title" | "origin">[];
-	diagnostics: LinkDiagnostic[];
+	diagnostics: Diagnostic[];
 	labels: {
 		/** Number of distinct labels over all pages. */
 		distinct: number;
@@ -118,7 +118,7 @@ function cell(value: string): string {
 	return value.replace(/\|/g, "\\|").replace(/\n+/g, " ");
 }
 
-function renderSummary(input: DryRunInput, summary: Record<LinkDiagnosticKind, number>): string[] {
+function renderSummary(input: DryRunInput, summary: Record<DiagnosticKind, number>): string[] {
 	const lines: string[] = ["## Summary", "", "| Measure | Count |", "| --- | ---: |"];
 	lines.push(`| Publishable pages | ${input.counts.publishablePages} |`);
 	lines.push(`| Folder pages | ${input.counts.folderPages} |`);
@@ -229,7 +229,7 @@ function renderDiagnostics(input: DryRunInput): string[] {
 		lines.push("None — every link and title resolved.", "");
 		return lines;
 	}
-	const byKind = new Map<LinkDiagnosticKind, LinkDiagnostic[]>();
+	const byKind = new Map<DiagnosticKind, Diagnostic[]>();
 	for (const d of input.diagnostics) {
 		const arr = byKind.get(d.kind) ?? [];
 		arr.push(d);
@@ -239,7 +239,7 @@ function renderDiagnostics(input: DryRunInput): string[] {
 		const items = byKind.get(kind);
 		if (!items || items.length === 0) continue;
 		lines.push(`### ${DIAGNOSTICS[kind].label} (${items.length})`, "");
-		const bySource = new Map<string, LinkDiagnostic[]>();
+		const bySource = new Map<string, Diagnostic[]>();
 		for (const d of items) {
 			const arr = bySource.get(d.sourcePath) ?? [];
 			arr.push(d);
@@ -247,9 +247,9 @@ function renderDiagnostics(input: DryRunInput): string[] {
 		}
 		for (const sourcePath of [...bySource.keys()].sort()) {
 			lines.push(`- \`${sourcePath || "(unknown page)"}\``);
-			for (const d of bySource.get(sourcePath) as LinkDiagnostic[]) {
-				const shown = d.display && d.display !== d.target ? ` (${d.display})` : "";
-				lines.push(`  - ${d.sourcePath || "?"} → ${d.target}${shown}`);
+			for (const d of bySource.get(sourcePath) as Diagnostic[]) {
+				const shown = d.detail && d.detail !== d.subject ? ` (${d.detail})` : "";
+				lines.push(`  - ${d.sourcePath || "?"} → ${d.subject}${shown}`);
 			}
 		}
 		lines.push("");

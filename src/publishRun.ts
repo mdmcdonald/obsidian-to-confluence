@@ -10,7 +10,7 @@ import type ObsidianAdaptor from "./adaptors/obsidian";
 import { publishProblem } from "./connection";
 import type { DataCenterClient } from "./DataCenterClient";
 import { folderPagePath, readablePath } from "./folderTree";
-import { makeDiagnostic } from "./linkDiagnostics";
+import { makeDiagnostic } from "./diagnostics";
 import type { MermaidElectronPNGRenderer } from "./MermaidElectronPNGRenderer";
 import { handleOrphanPages } from "./orphanPages";
 import { codeBlocks, NoteNotConverted, type AdfNode } from "./parsedPage";

@@ -13,7 +13,7 @@ import SparkMD5 from "spark-md5";
 import { convertAdfToStorageFormat } from "../AdfToStorageFormat";
 import type { AttachmentRequest } from "../attachments";
 import { buildFlatTree, buildTree, type FolderTreeNode } from "../folderTree";
-import { makeDiagnostic, type LinkDiagnostic } from "../linkDiagnostics";
+import { makeDiagnostic, type Diagnostic } from "../diagnostics";
 import { LinkResolver, type VaultLinks } from "../linkResolver";
 import { isImage, type ReportLink } from "../linkSyntax";
 import { Relationships } from "../metadataPanel";
@@ -34,7 +34,7 @@ import { publishHash } from "../publishHash";
 import { PublishIndex, type NoteSource } from "../publishIndex";
 import { encodeBlock, METADATA_LANGUAGE } from "../sentinels";
 import { DEFAULT_SETTINGS, type ObsidianPluginSettings } from "../settings";
-import { derivePageLabels, parseLabelAllowlist } from "../taxonomyLabels";
+import { derivePageLabels, vocabularyOf } from "../taxonomyLabels";
 import { errorText, excerpt, noteBody } from "../text";
 import { consumeFirstHeading } from "../titleResolution";
 
@@ -43,7 +43,7 @@ type Frontmatter = Readonly<Record<string, unknown>>;
 /** One note turned into what the library publishes, and what was learnt on the way. */
 interface RenderedPage {
 	file: MarkdownFile;
-	diagnostics: LinkDiagnostic[];
+	diagnostics: Diagnostic[];
 	/** Files that must be attached to the page before its content is published. */
 	attachments: AttachmentRequest[];
 	/** Vault paths. The library uploads these. */
@@ -90,7 +90,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 	index = new PublishIndex([], DEFAULT_SETTINGS);
 	private relationships = new Relationships(this.index);
 	/** Problems with the run as a whole, or that the publisher found. */
-	private runDiagnostics: LinkDiagnostic[] = [];
+	private runDiagnostics: Diagnostic[] = [];
 	/** The latest rendering of each page in this run. */
 	private pages: Map<string, RenderedPage> = new Map();
 	private readonly vaultLinks: VaultLinks = {
@@ -212,7 +212,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 		const path = this.settings.labelAllowlistFile;
 		if (!path) return;
 		try {
-			this.labelAllowlist = parseLabelAllowlist(await this.readSettingsFile(path));
+			this.labelAllowlist = vocabularyOf(parseYaml(await this.readSettingsFile(path)));
 			if (this.labelAllowlist.size === 0) throw new Error("it lists no terms. Write them as a YAML list");
 		} catch (e) {
 			this.recordDiagnostic(makeDiagnostic("setting-unusable", "(settings)", `Label vocabulary ${path}`, errorText(e)));
@@ -315,7 +315,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 		};
 	}
 
-	getDiagnostics(): LinkDiagnostic[] {
+	getDiagnostics(): Diagnostic[] {
 		return [...this.runDiagnostics, ...[...this.pages.values()].flatMap((page) => page.diagnostics)];
 	}
 
@@ -343,7 +343,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 	 * Record a problem that does not come from rendering a page. The publisher can
 	 * meet the same one in every batch, and once is enough.
 	 */
-	recordDiagnostic(diagnostic: LinkDiagnostic): void {
+	recordDiagnostic(diagnostic: Diagnostic): void {
 		const key = JSON.stringify(diagnostic);
 		if (!this.runDiagnostics.some((known) => JSON.stringify(known) === key)) this.runDiagnostics.push(diagnostic);
 	}
@@ -464,7 +464,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 		}
 		const frontmatter = this.frontmatterOf(path) ?? {};
 		const links = this.linksOn(path);
-		const diagnostics: LinkDiagnostic[] = [];
+		const diagnostics: Diagnostic[] = [];
 		const report: ReportLink = (kind, target, detail) =>
 			void diagnostics.push(makeDiagnostic(kind, path, target, detail));
 

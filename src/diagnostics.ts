@@ -1,23 +1,15 @@
 /**
- * Typed link/title diagnostics (F5).
- *
- * Anything a user has to act on — a link that could not be resolved, a folder
- * with two landing candidates, a title that had to be shortened — is DATA, not
- * a console line: it is aggregated per page, shown in the completion modal and
- * written into the dry-run report (F6).
- *
- * Pure and dependency-free so both the preprocessing passes and the tests can
- * import it without pulling in Obsidian.
+ * What the author has to know or act on (F5): a link that leads nowhere, a folder with
+ * two landing notes, a page that could not be moved. The window with the results and
+ * the report of a check (F6) both show these.
  */
-
-export type DiagnosticSeverity = "error" | "warning";
 
 interface DiagnosticRule {
 	/**
 	 * A link that points at the wrong page, or a page that cannot be published, is
 	 * an error; a link that becomes readable plain text is a warning.
 	 */
-	severity: DiagnosticSeverity;
+	severity: "error" | "warning";
 	/** One-line summary for the report and the modal. */
 	label: string;
 }
@@ -52,40 +44,31 @@ export const DIAGNOSTICS = {
 	"setting-unusable": { severity: "error", label: "Setting could not be used" },
 } satisfies Record<string, DiagnosticRule>;
 
-export type LinkDiagnosticKind = keyof typeof DIAGNOSTICS;
+export type DiagnosticKind = keyof typeof DIAGNOSTICS;
 
-export const DIAGNOSTIC_KINDS = Object.keys(DIAGNOSTICS) as LinkDiagnosticKind[];
+export const DIAGNOSTIC_KINDS = Object.keys(DIAGNOSTICS) as DiagnosticKind[];
 
-export interface LinkDiagnostic {
-	kind: LinkDiagnosticKind;
-	severity: DiagnosticSeverity;
-	/** Vault path of the page the diagnostic was raised from. */
+export interface Diagnostic {
+	kind: DiagnosticKind;
+	/** Vault path of the note, or in brackets what else has the problem, such as "(settings)". */
 	sourcePath: string;
-	/** The link target / folder / title the diagnostic is about. */
-	target: string;
-	/** The link text shown to the reader, or other detail, when it differs from the target. */
-	display?: string;
+	/** What the problem is about: a link target, a folder, a title or a setting. */
+	subject: string;
+	/** What else the author needs to know, such as the text of the link or an error message. */
+	detail?: string;
 }
 
-/** Build a diagnostic with its kind's severity. */
-export function makeDiagnostic(
-	kind: LinkDiagnosticKind,
-	sourcePath: string,
-	target: string,
-	display?: string,
-): LinkDiagnostic {
-	return {
-		kind,
-		severity: DIAGNOSTICS[kind].severity,
-		sourcePath,
-		target,
-		...(display !== undefined ? { display } : {}),
-	};
+export function makeDiagnostic(kind: DiagnosticKind, sourcePath: string, subject: string, detail?: string): Diagnostic {
+	return { kind, sourcePath, subject, ...(detail !== undefined ? { detail } : {}) };
+}
+
+export function isError({ kind }: Diagnostic): boolean {
+	return DIAGNOSTICS[kind].severity === "error";
 }
 
 /** Count diagnostics per kind. Every kind is present, so callers can render 0s. */
-export function summariseDiagnostics(diagnostics: readonly LinkDiagnostic[]): Record<LinkDiagnosticKind, number> {
-	const summary = {} as Record<LinkDiagnosticKind, number>;
+export function summariseDiagnostics(diagnostics: readonly Diagnostic[]): Record<DiagnosticKind, number> {
+	const summary = {} as Record<DiagnosticKind, number>;
 	for (const kind of DIAGNOSTIC_KINDS) summary[kind] = 0;
 	for (const d of diagnostics) summary[d.kind]++;
 	return summary;
@@ -95,14 +78,14 @@ export interface PageDiagnosticCount {
 	sourcePath: string;
 	errors: number;
 	warnings: number;
-	diagnostics: LinkDiagnostic[];
+	diagnostics: Diagnostic[];
 }
 
 /**
  * Group diagnostics by source page, worst first (most errors, then most
  * warnings, then path) — the ordering the completion modal shows.
  */
-export function rankPagesByDiagnostics(diagnostics: readonly LinkDiagnostic[]): PageDiagnosticCount[] {
+export function rankPagesByDiagnostics(diagnostics: readonly Diagnostic[]): PageDiagnosticCount[] {
 	const byPage = new Map<string, PageDiagnosticCount>();
 	for (const d of diagnostics) {
 		let entry = byPage.get(d.sourcePath);
@@ -111,7 +94,7 @@ export function rankPagesByDiagnostics(diagnostics: readonly LinkDiagnostic[]): 
 			byPage.set(d.sourcePath, entry);
 		}
 		entry.diagnostics.push(d);
-		if (d.severity === "error") entry.errors++;
+		if (isError(d)) entry.errors++;
 		else entry.warnings++;
 	}
 	return [...byPage.values()].sort(

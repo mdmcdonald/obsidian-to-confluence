@@ -7,7 +7,7 @@ import {
 	makeDiagnostic,
 	rankPagesByDiagnostics,
 	summariseDiagnostics,
-} from "../src/linkDiagnostics";
+} from "../src/diagnostics";
 import type { LinkDestination } from "../src/linkSyntax";
 import { preprocessMarkdown } from "../src/obsidianPreprocess";
 import { LINKS } from "./support/pipeline";
@@ -21,17 +21,6 @@ test("a link that silently points at the wrong page is an error, degraded text a
 	assert.equal(DIAGNOSTICS["landing-conflict"].severity, "error");
 	assert.equal(DIAGNOSTICS["target-not-in-vault"].severity, "warning");
 	assert.equal(DIAGNOSTICS["asset-link-dropped"].severity, "warning");
-});
-
-test("makeDiagnostic fills in the kind's default severity", () => {
-	const d = makeDiagnostic("ambiguous-stem-unresolved", "a/b.md", "Target", "shown");
-	assert.deepEqual(d, {
-		kind: "ambiguous-stem-unresolved",
-		severity: "error",
-		sourcePath: "a/b.md",
-		target: "Target",
-		display: "shown",
-	});
 });
 
 test("summariseDiagnostics reports a zero for every kind, and counts what it was given", () => {

@@ -18,9 +18,9 @@ export function connectionProblem(settings: ConnectionSettings): string | undefi
 	if (protocol !== "https:" && protocol !== "http:")
 		return "The Confluence base URL must start with https:// or http://.";
 	if (settings.usePersonalAccessToken) {
-		return settings.accessToken.trim() ? undefined : "Enter a Personal Access Token in the settings.";
+		return settings.accessToken ? undefined : "Enter a Personal Access Token in the settings.";
 	}
-	if (!settings.atlassianUserName.trim()) return "Enter your Confluence username in the settings.";
+	if (!settings.atlassianUserName) return "Enter your Confluence username in the settings.";
 	return settings.atlassianPassword ? undefined : "Enter your Confluence password in the settings.";
 }
 
@@ -34,7 +34,7 @@ export function publishProblem(settings: ConnectionSettings & { confluenceParent
 
 /** The Authorization header for the chosen authentication method. */
 export function authorizationHeader(settings: ConnectionSettings): string {
-	if (settings.usePersonalAccessToken) return `Bearer ${settings.accessToken.trim()}`;
-	const credentials = `${settings.atlassianUserName.trim()}:${settings.atlassianPassword}`;
+	if (settings.usePersonalAccessToken) return `Bearer ${settings.accessToken}`;
+	const credentials = `${settings.atlassianUserName}:${settings.atlassianPassword}`;
 	return `Basic ${Buffer.from(credentials).toString("base64")}`;
 }

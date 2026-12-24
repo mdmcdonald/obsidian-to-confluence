@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { CompletedView, PublishedPages } from "../src/CompletedModal";
-import { makeDiagnostic } from "../src/linkDiagnostics";
+import { makeDiagnostic } from "../src/diagnostics";
 import type { OrphanSummary, UploadResults } from "../src/publishResults";
 
 /** The modal's text, without markup. */

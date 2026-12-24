@@ -32,7 +32,7 @@ test("a diagram that cannot be drawn is shown as its source, and reported", asyn
 	const { failedFiles, diagnostics } = await harness.publish();
 	assert.deepEqual(failedFiles, []);
 	assert.deepEqual(
-		diagnostics?.map(({ kind, sourcePath, target, display }) => [kind, sourcePath, target, display]),
+		diagnostics?.map(({ kind, sourcePath, subject, detail }) => [kind, sourcePath, subject, detail]),
 		[["diagram-not-drawn", "Docs/a.md", "broken", "Parse error on line 1"]],
 	);
 	assert.match(harness.dc.page("a").body, /<ac:plain-text-body><!\[CDATA\[broken\]\]>/);

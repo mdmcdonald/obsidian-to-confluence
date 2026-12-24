@@ -35,6 +35,17 @@ test("a note saved on Windows gets its title from its heading, and loses the hea
 	assert.equal(h.dc.page("Radar basics").body, "<p>Text</p>");
 });
 
+test("maths follows the LaTeX setting", async () => {
+	for (const [latexRendering, shown] of [
+		["appfire", /ac:name="mathinline"/],
+		["fallback", /<code>x\^2<\/code>/],
+	] as const) {
+		const h = await startPlugin({ "Docs/a.md": "so $x^2$", "Docs/b.md": "B" }, { latexRendering });
+		await h.publish();
+		assert.match(h.dc.page("a").body, shown);
+	}
+});
+
 test("a heading that repeats the title goes, though the title had to be made unique", async () => {
 	const h = await startPlugin(
 		{ "Docs/x/a.md": "# Overview\n\nOne", "Docs/y/b.md": "# Overview\n\nTwo" },
@@ -98,8 +109,8 @@ test("what a page loses is reported by a dry run and by a publish", async () => 
 		"Docs/a.md": "![[b]] [[b#Gone]] ![[gone.png]]",
 		"Docs/b.md": "# There\n\nB",
 	});
-	const problems = (report: { diagnostics?: { kind: string; target: string }[] }) =>
-		(report.diagnostics ?? []).map(({ kind, target }) => `${kind}: ${target}`).sort();
+	const problems = (report: { diagnostics?: { kind: string; subject: string }[] }) =>
+		(report.diagnostics ?? []).map(({ kind, subject }) => `${kind}: ${subject}`).sort();
 	const expected = ["embed-not-supported: b", "heading-not-found: Gone", "image-not-found: gone.png"];
 	assert.deepEqual(problems(await h.dryRun()), expected);
 	assert.deepEqual(problems(await h.publish()), expected);
@@ -113,7 +124,7 @@ test("a dry run names the note that would replace the parent page, and the notes
 	const { report, diagnostics } = await h.dryRun();
 	assert.match(report, /`Docs\/README\.md` replaces the text of the parent page/);
 	assert.deepEqual(
-		diagnostics.map(({ kind, sourcePath, target }) => [kind, sourcePath, target]),
+		diagnostics.map(({ kind, sourcePath, subject }) => [kind, sourcePath, subject]),
 		[["not-converted", "Docs/a.md", 'Provided "connie-content-type" isn\'t "page" or "blogpost".']],
 	);
 });

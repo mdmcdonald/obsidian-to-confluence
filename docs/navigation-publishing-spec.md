@@ -330,7 +330,7 @@ The file and function names above are those of September 2026. `AGENTS.md` descr
 - **F3.** `drafts/` matches at any depth, and `/drafts` only at the top of the publish folder. If the list file is missing or cannot be read, or a pattern makes no sense, "Publish All" publishes nothing. "Publish Current File" still works, and reports it.
 - **F4a.** See the amendment in the text.
 - **F4c.** Attachments do not go through the library's image pipeline, because it measures every file as an image and fails on a script. `StructuredPublisher` uploads them. `[[file.pdf]]` is treated like a Markdown link.
-- **F5.** There is no `onWarning` and no `diagnosticSummary`: the window with the results counts the diagnostics itself. There are more kinds than the list above; `src/linkDiagnostics.ts` has all of them.
+- **F5.** There is no `onWarning` and no `diagnosticSummary`: the window with the results counts the diagnostics itself. There are more kinds than the list above, and not all are about links: `src/diagnostics.ts` has them all. So the type is now `Diagnostic`, `target` and `display` are `subject` and `detail`, and the severity comes from the kind.
 - **F6.** The report also lists notes that a pattern matches but `connie-publish: true` keeps, and notes that cannot be converted.
 - **F7.** See the amendment in the text. It needs "Preserve folder structure".
 - **F8.** `labelsToPreserve` in `src/publishState.ts` takes the place of `planLabelChanges`. The labels to keep are read before the library's publish and passed to it, so that it never removes them.

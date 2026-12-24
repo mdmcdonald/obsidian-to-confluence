@@ -5,8 +5,8 @@ import { DEFAULT_SETTINGS } from "../src/settings";
 import {
 	derivePageLabels,
 	MAX_LABEL_LENGTH,
-	parseLabelAllowlist,
 	slugifyLabel,
+	vocabularyOf,
 	type LabelPolicy,
 } from "../src/taxonomyLabels";
 
@@ -142,26 +142,21 @@ test("the limit keeps the first labels", () => {
 });
 
 // ---------------------------------------------------------------------------
-// parseLabelAllowlist
+// vocabularyOf
 // ---------------------------------------------------------------------------
 
-test("parseLabelAllowlist reads every string under any top-level list", () => {
-	const yaml = [
-		"# controlled vocabulary",
-		"subjects:",
-		"  - Radar Systems",
-		"  - DO-178C",
-		"types:",
-		"  - hub",
-		"  - name: reference   # a mapping entry contributes its value",
-		"inline: [alpha, beta]",
-	].join("\n");
-	const allowed = parseLabelAllowlist(yaml);
-	assert.equal(allowed.has("radar-systems"), true);
-	assert.equal(allowed.has("do-178c"), true);
-	assert.equal(allowed.has("hub"), true);
-	assert.equal(allowed.has("reference"), true);
-	assert.equal(allowed.has("alpha"), true);
-	assert.equal(allowed.has("beta"), true);
-	assert.equal(allowed.has("subjects"), false);
+test("every value in a list of the vocabulary file is a term, and nothing else is", () => {
+	const yaml = {
+		description: "Which tags are allowed",
+		rules: { layers: "uppercase" },
+		subjects: ["Radar Systems", "DO-178C", 2026, null, ""],
+		types: [{ name: "reference", description: "Something to look up", aliases: ["lookup"] }],
+		groups: { inner: ["alpha", ["beta"]] },
+	};
+	assert.deepEqual(
+		[...vocabularyOf(yaml)],
+		["radar-systems", "do-178c", "2026", "reference", "lookup", "alpha", "beta"],
+	);
+	assert.deepEqual([...vocabularyOf(["Radar"])], ["radar"]);
+	for (const empty of [null, undefined, "radar", {}]) assert.equal(vocabularyOf(empty).size, 0);
 });
