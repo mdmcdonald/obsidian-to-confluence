@@ -115,6 +115,8 @@
   * the configured parent page, when the root landing note is deleted, renamed or excluded;
   * the page of a moved note whose publish failed, which Obsidian has not indexed yet, or whose
     properties are not valid YAML;
+  * the page of a note that is moved before a publish, and once more while it runs, or that has a
+    slip in its properties when it is moved;
   * the page of a deleted note, when a folder with the same title has taken it over.
 * When you delete a note and give its name to another one, treat the page of the first as that
   of a deleted note. Before, it stayed in Confluence and nothing mentioned it.
