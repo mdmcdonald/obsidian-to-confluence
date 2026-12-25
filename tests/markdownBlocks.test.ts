@@ -13,6 +13,7 @@ test("the first heading is the first one a reader sees as such", () => {
 	assert.equal(first("    # indented code", "# Real")?.text, "Real");
 	assert.equal(first("> # quoted", "", "- # listed", "", "# Real")?.text, "Real");
 	assert.equal(first("```", "# in a fence that never closes"), undefined);
+	assert.equal(first("| a |", "|---|---|", "| 1 | 2 |", "", "# Real")?.text, "Real", "below a table");
 	assert.equal(first("   # Closed #")?.text, "Closed");
 	assert.equal(first("# About C#")?.text, "About C#");
 });

@@ -15,7 +15,7 @@ import {
 import { hasAddress, LINE_START } from "./markdownBlocks";
 import { MaskedMarkdown, outsideCode } from "./maskedMarkdown";
 import { markMaths } from "./maths";
-import { protectTableCells, wrapNestedBlocks } from "./nestedBlocks";
+import { wrapNestedBlocks } from "./nestedBlocks";
 import { plainText } from "./plainText";
 import { unwrapQuotes } from "./quoteBlocks";
 import { ADDRESS_END, INVISIBLE, readable } from "./sentinels";
@@ -85,5 +85,5 @@ export function preprocessMarkdown(markdown: string, links: PageLinks, report: R
 		.replace(NETWORK_PATH, `/${INVISIBLE}/`)
 		.replace(LITERAL_FENCE, INVISIBLE);
 	text = endAddresses(keepEscapes(text));
-	return wrapNestedBlocks(note.revealWithMarks(protectTableCells(text)));
+	return wrapNestedBlocks(note.revealWithMarks(text));
 }
