@@ -7,7 +7,6 @@
  */
 
 import { foldersAbove, isPathInFolder, relativeTo } from "./paths";
-import { stripQuotes } from "./text";
 
 /** A compiled predicate: true when the (publish-folder-relative) path is excluded. */
 export type ExcludePredicate = (relativePath: string) => boolean;
@@ -68,7 +67,7 @@ export function compileExcludes(patterns: readonly string[]): { excludes: Exclud
 	const invalid: string[] = [];
 	for (const raw of patterns) {
 		const trimmed = raw.trim();
-		if (!trimmed || trimmed.startsWith("#")) continue;
+		if (!trimmed) continue;
 		const negated = trimmed.startsWith("!");
 		const body = negated ? trimmed.slice(1).trim() : trimmed;
 		if (!body) continue;
@@ -90,63 +89,48 @@ export function compileExcludes(patterns: readonly string[]): { excludes: Exclud
 	return { excludes, invalid };
 }
 
-/** Drop a whole-line or trailing `#` comment. */
-function stripComment(line: string): string {
-	if (line.trim().startsWith("#")) return "";
-	const hash = line.indexOf(" #");
-	return hash >= 0 ? line.slice(0, hash) : line;
-}
+/** A pattern without quotes that YAML would take for a sign of its own, or for a number. */
+const BARE_PATTERN = /^([ \t]*-[ \t]+|exclude:[ \t]+)([*!].*?|\d+)(?=[ \t]*(?:[ \t]#.*)?$)/gm;
 
 /**
  * Read exclusion patterns out of a vault file.
  *
- * A file whose name ends in .yaml or .yml uses the top-level key `exclude:` holding a list of strings
- * (block or flow style) or a single string; everything else is treated as plain
- * text, one pattern per line with `#` comments. Deliberately a scanner rather
- * than a YAML parser: patterns are often written without quotes, and `*.canvas` or
- * `!keep/**` is not a plain string in YAML.
+ * A file whose name ends in .yaml or .yml has them under its top-level key `exclude:`, as a list
+ * or as a single text. In any other file every line is a pattern, and `#` starts a comment.
  *
- * Throws when a YAML file has no list it can read. Treating that as "nothing is
- * excluded" would publish everything the file was written to hold back.
+ * Throws when a YAML file has no such list, or an entry that is not one pattern. Leaving that
+ * out would publish what the file was written to hold back.
+ *
+ * @param readYaml throws when the text is not valid YAML.
  */
-export function parseExcludeFile(content: string, path: string): string[] {
-	const lines = content.replace(/\r\n/g, "\n").split("\n").map(stripComment);
-	if (!/\.ya?ml$/i.test(path)) return lines.map(stripQuotes).filter((entry) => entry.length > 0);
-
-	const start = lines.findIndex((line) => /^exclude:(\s|$)/.test(line));
-	if (start < 0) throw new Error('it has no top-level "exclude:" list');
-	const value = lines[start].slice("exclude:".length).trim();
-	if (value.startsWith("[")) return parseFlowList([value, ...lines.slice(start + 1)].join(" "));
-	if (value) return [stripQuotes(value)];
-
-	const out: string[] = [];
-	for (const line of lines.slice(start + 1)) {
-		if (line.trim() === "") continue;
-		const item = /^\s*-\s+(.*)$/.exec(line);
-		if (item) {
-			const entry = stripQuotes(item[1]);
-			if (entry) out.push(entry);
-		} else if (/^\s/.test(line)) {
-			throw new Error(`"${line.trim()}" under "exclude:" is not a list entry`);
-		} else {
-			break; // the next top-level key
-		}
+export function parseExcludeFile(content: string, path: string, readYaml: (text: string) => unknown): string[] {
+	if (!/\.ya?ml$/i.test(path)) {
+		const lines = content.split(/\r\n?|\n/);
+		return lines.map(patternInLine).filter(Boolean);
 	}
-	return out;
+
+	const file = readYaml(content.replace(BARE_PATTERN, (_, before, pattern) => before + JSON.stringify(pattern)));
+	if (typeof file !== "object" || file === null || !("exclude" in file)) {
+		throw new Error('it has no top-level "exclude:" list');
+	}
+	const entries: unknown[] = [file.exclude ?? []].flat();
+	// Without the space after its dash, YAML takes a single entry for a text. It makes one
+	// entry of two lines when the dash or the comma between them is missing.
+	const isText = !Array.isArray(file.exclude);
+	const written = content.replace(/''/g, "'");
+	const isBroken = (entry: string) =>
+		(isText && entry.startsWith("-")) || (/\s/.test(entry) && !written.includes(entry));
+	return entries.map((entry) => {
+		if (typeof entry === "string" && entry !== "" && !isBroken(entry)) return entry;
+		const shown = entry === null || entry === "" ? "an empty entry" : JSON.stringify(entry);
+		throw new Error(`its "exclude:" list has ${shown} in place of a pattern. Put every pattern in quotes`);
+	});
 }
 
-/** The entries of a YAML flow list (`["a/**", b]`) at the start of `text`. */
-function parseFlowList(text: string): string[] {
-	const out: string[] = [];
-	const entry = /\s*(?:"([^"]*)"|'([^']*)'|([^,\]]*))\s*([,\]])/y;
-	entry.lastIndex = 1; // past the opening bracket
-	for (;;) {
-		const match = entry.exec(text);
-		if (!match) throw new Error('its "exclude:" list has no closing "]"');
-		const pattern = (match[1] ?? match[2] ?? match[3]).trim();
-		if (pattern) out.push(pattern);
-		if (match[4] === "]") return out;
-	}
+/** The pattern in a line of a plain-text list, without its quotes and the comment after it. */
+function patternInLine(line: string): string {
+	const quoted = /^\s*(?:"([^"]*)"|'([^']*)')\s*(?:#.*)?$/.exec(line);
+	return quoted ? (quoted[1] ?? quoted[2]) : line.replace(/(^|[ \t])#.*$/, "").trim();
 }
 
 // ---------------------------------------------------------------------------
