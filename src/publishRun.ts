@@ -22,7 +22,7 @@ import { PublishSet } from "./publishSet";
 import { PublishRecords, type PublishHistory } from "./publishState";
 import { rootLandingRefusal, type ParentPage } from "./rootLanding";
 import type { ObsidianPluginSettings } from "./settings";
-import { isWritten, StructuredPublisher, type WrittenPage } from "./StructuredPublisher";
+import { isWritten, StructuredPublisher, type PageResult, type WrittenPage } from "./StructuredPublisher";
 import { errorText, excerpt } from "./text";
 
 export interface PublishRunParts {
@@ -253,16 +253,18 @@ export class PublishRun {
 	}
 
 	private async publishBatch(batch: string[], publisher: StructuredPublisher): Promise<void> {
+		const { vault } = this.parts;
 		const paths = batch.filter((path) => !this.published.has(path));
-		const reported = new Set<string>();
 		try {
-			for (const result of paths.length > 0 ? await publisher.publish(paths) : []) {
-				reported.add(result.path);
-				if (isWritten(result)) this.record(result, publisher);
+			const results = paths.length > 0 ? await publisher.publish(paths) : [];
+			const reported = new Set(results.map(({ path }) => path));
+			const missing = paths
+				.filter((path) => !reported.has(path))
+				.map((path) => ({ path, reason: this.whyMissing(path) }));
+			for (const result of [...results, ...missing]) {
+				if (!isFolderPagePath(result.path) && !vault.exists(result.path)) this.lose(result, publisher);
+				else if (isWritten(result)) this.record(result, publisher);
 				else this.fail(result);
-			}
-			for (const path of paths) {
-				if (!reported.has(path)) this.fail({ path, reason: this.whyMissing(path) });
 			}
 		} catch (error) {
 			console.error("[Confluence] A batch failed:", error);
@@ -281,16 +283,12 @@ export class PublishRun {
 	}
 
 	private record({ path, upload, ownLabels, hash }: WrittenPage, publisher: StructuredPublisher): void {
-		const { vault, settings } = this.parts;
+		const { settings } = this.parts;
 		this.failures.delete(path);
 		this.unchanged.delete(path);
 		// Nothing in the vault backs a folder page without a landing note, so a record
 		// would look like that of a deleted note.
 		if (isFolderPagePath(path)) return;
-		if (!vault.exists(path)) {
-			this.fail({ path, reason: this.whyMissing(path) });
-			return;
-		}
 
 		const { adfFile, labelResult } = upload;
 		const pageId = String(adfFile.pageId);
@@ -332,13 +330,25 @@ export class PublishRun {
 		this.records.publishAgain(path);
 	}
 
+	/**
+	 * Report a note that was moved or deleted since the publish began. If this run has made or
+	 * written a page for it, record that, so that the next publish deals with the page as with
+	 * that of any other such note.
+	 */
+	private lose(result: PageResult, publisher: StructuredPublisher): void {
+		const { path } = result;
+		// Undefined for the parent page, which is nobody's to remove.
+		const pageId = publisher.pageIds.get(path);
+		if (pageId !== undefined && (isWritten(result) || publisher.made.has(pageId))) {
+			this.records.add(path, { pageId, hash: "", labels: isWritten(result) ? result.ownLabels : [] });
+		}
+		const reason = "This note was moved or deleted during the publish. Publish again to pick up the change.";
+		this.fail({ path, reason });
+	}
+
 	/** Why the publisher returned nothing for a note it was asked to publish. */
 	private whyMissing(path: string): string {
-		const { vault } = this.parts;
-		if (!vault.exists(path)) {
-			return "This note was moved or deleted during the publish. Publish again to pick up the change.";
-		}
-		const status = vault.publishStatus(path);
+		const status = this.parts.vault.publishStatus(path);
 		return status === "published" ? "The publisher returned no result." : NOT_PUBLISHED_REASON[status];
 	}
 

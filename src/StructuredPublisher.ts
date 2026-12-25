@@ -129,7 +129,7 @@ export class StructuredPublisher {
 	/** Pages this run has written. Folder pages are part of many batches. */
 	private readonly written = new Set<string>();
 	/** Pages this run has made. */
-	private readonly made = new Set<string>();
+	readonly made = new Set<string>();
 	/** Folder page → the page of its landing note, for landing notes that cannot be published now. */
 	private readonly heldBackLandings: ReadonlyMap<string, string>;
 	/** Page id → its labels, as they were just before the page was written. */

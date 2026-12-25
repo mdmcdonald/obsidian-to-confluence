@@ -122,6 +122,8 @@
   of a deleted note. Before, it stayed in Confluence and nothing mentioned it.
 * Stop tracking a page that is already missing from Confluence, instead of failing to trash
   it or reporting it on every publish.
+* Keep track of a page that is made or written while its note is moved or deleted. Before, it stayed in
+  Confluence and nothing mentioned it, and its labels counted as labels that people had added.
 * Say in the results when the removal limit stopped a clean-up, and which setting raises it.
 * Work out which notes to publish from the current exclusion list, not the one read by the
   previous publish.

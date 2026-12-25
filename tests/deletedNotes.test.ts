@@ -175,6 +175,64 @@ test("a note that is moved before a publish, and once more while it runs, keeps 
 	assert.equal(h.dc.page("n").id, id);
 });
 
+test("the page of a new note that is deleted while it is written goes with the next publish", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A" }, TRASH);
+	await h.publish();
+	h.write("Docs/n.md", "N");
+	h.dc.intercept = ({ method, body }) => {
+		if (method === "PUT" && body?.title === "n") h.remove("Docs/n.md");
+		return undefined;
+	};
+
+	assert.deepEqual(failedPaths(await h.publish()), ["Docs/n.md"]);
+	h.dc.intercept = undefined;
+	await h.publish();
+	assert.deepEqual(h.dc.titles(), ["Home", "a"]);
+});
+
+test("the page made for a landing note that is deleted before its turn goes with the next publish", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/z.md": "Z" }, { ...TRASH, batchSize: 1 });
+	await h.publish();
+	h.edit("Docs/a.md", "A again");
+	h.write("Docs/Sub/b.md", "B");
+	h.write("Docs/Sub/index.md", { frontmatter: { "connie-title": "People" } });
+	whenWriting(h, h.pageId("Docs/a.md"), () => h.remove("Docs/Sub/index.md"));
+
+	assert.deepEqual(failedPaths(await h.publish()), ["Docs/Sub/index.md"]);
+	await h.publish();
+	assert.deepEqual(h.dc.titles(), ["Home", "Sub", "a", "b", "z"]);
+	assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "b"]);
+});
+
+test("a label goes with its tag although the note was moved while it was written", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/n.md": "N" });
+	await h.publish();
+	const page = h.dc.page("n");
+	h.setFrontmatter("Docs/n.md", (fm) => (fm.tags = ["radar"]));
+	whenWriting(h, page.id, () => h.move("Docs/n.md", "Docs/m.md"));
+	await h.publish();
+	assert.deepEqual([...page.labels], ["radar"]);
+
+	h.setFrontmatter("Docs/m.md", (fm) => delete fm.tags);
+	await h.publish();
+	assert.deepEqual([...page.labels], []);
+});
+
+test("a parent page or someone else's page is not trashed with a note that is deleted while it is published", async () => {
+	const notes = { "Docs/README.md": "Top", "Docs/a.md": "A", "Docs/guide.md": "G" };
+	const h = await startPlugin(notes, { ...TRASH, publishRootLanding: true });
+	h.dc.addPage({ id: "200", title: "Other home" });
+	const { id } = h.dc.addPage({ title: "guide", lastEditor: "someone", body: "<p>Theirs</p>" });
+	whenWriting(h, PARENT_ID, () => ["Docs/README.md", "Docs/guide.md"].forEach((path) => h.remove(path)));
+	await h.publish();
+
+	await h.configure({ confluenceParentId: "200" });
+	await h.publish();
+	await h.publish();
+	assert.deepEqual(h.dc.trashedTitles(), []);
+	assert.equal(h.dc.page("guide").id, id);
+});
+
 test("a page someone already removed in Confluence is forgotten, not reported as a failure", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
 	await h.publish();
