@@ -19,6 +19,8 @@ type Note = string | { frontmatter?: Frontmatter; body?: string };
 /** The stub's TFile, plus the raw text the in-memory vault holds for it, and what Obsidian knows of that text. */
 type VaultFile = TFile & { raw: string; cache?: object };
 
+type VaultListener = (file: TFile, oldPath?: string) => void;
+
 /** Throws when the frontmatter is not valid, as `processFrontMatter` does. */
 function parseNote(raw: string): { frontmatter: Frontmatter | undefined; body: string } {
 	const { exists, frontmatter, contentStart } = getFrontMatterInfo(raw);
@@ -57,8 +59,8 @@ export class Harness {
 	private readonly files = new Map<string, VaultFile>();
 	/** File name, with and without its extension → the files called that, oldest first. */
 	private readonly named = new Map<string, Set<VaultFile>>();
-	/** What the plugin does when a file is created or modified. */
-	private readonly listeners: ((file: TFile) => void)[] = [];
+	/** What the plugin does when a file changes, by the name of the event. */
+	private readonly listeners = new Map<string, VaultListener[]>();
 
 	constructor(readonly dc: MockDataCenter) {}
 
@@ -69,10 +71,15 @@ export class Harness {
 	}
 
 	private put(path: string, raw: string): void {
-		const file = this.files.get(path) ?? this.newFile(path);
+		const known = this.files.get(path);
+		const file = known ?? this.newFile(path);
 		file.raw = raw;
 		file.cache = undefined;
-		for (const listener of this.listeners) listener(file);
+		this.emit(known ? "modify" : "create", file);
+	}
+
+	private emit(event: string, file: TFile, oldPath?: string): void {
+		for (const listener of this.listeners.get(event) ?? []) listener(file, oldPath);
 	}
 
 	private newFile(path: string): VaultFile {
@@ -102,16 +109,21 @@ export class Harness {
 	}
 
 	remove(path: string): void {
+		this.emit("delete", this.take(path));
+	}
+
+	private take(path: string): VaultFile {
 		const file = this.file(path);
 		this.files.delete(path);
 		for (const name of [file.name, file.basename]) this.named.get(name)?.delete(file);
+		return file;
 	}
 
 	/** Move a note. Its frontmatter, and so its connie-page-id, travels with it. */
 	move(from: string, to: string): void {
-		const { raw } = this.file(from);
-		this.remove(from);
-		this.put(to, raw);
+		const { raw } = this.take(from);
+		const file = Object.assign(this.newFile(to), { raw });
+		this.emit("rename", file, from);
 	}
 
 	frontmatter(path: string): Frontmatter | undefined {
@@ -198,7 +210,8 @@ export class Harness {
 				readBinary: async (f: VaultFile) => new TextEncoder().encode(f.raw).buffer,
 				modify: async (f: VaultFile, raw: string) => this.put(f.path, raw),
 				create: async (path: string, raw: string) => this.put(path, raw),
-				on: (_event: string, listener: (file: TFile) => void) => void this.listeners.push(listener),
+				on: (event: string, listener: VaultListener) =>
+					void this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]),
 				adapter: {
 					exists: async (path: string) => [...this.pluginFiles].some((file) => `${file}/`.startsWith(`${path}/`)),
 					list: async (folder: string) => ({

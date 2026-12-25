@@ -29,12 +29,30 @@ test("the patterns in the settings and those in the list file are used together"
 });
 
 test("the enable and disable commands follow the list file when it changes", async () => {
-	const h = await startPlugin({ "Docs/_drafts/d.md": "D", "exclude.txt": "old/" }, { excludeListFile: "/exclude.txt" });
+	const h = await startPlugin(
+		{ "Docs/_drafts/d.md": "D", "exclude.txt": "old/", "new.txt": "_drafts/" },
+		{ excludeListFile: "/exclude.txt" },
+	);
+	const canEnable = async (): Promise<boolean> => {
+		await new Promise((resolve) => setImmediate(resolve));
+		const offered = await h.command("enable-publishing", "Docs/_drafts/d.md");
+		if (offered) assert.equal(h.frontmatter("Docs/_drafts/d.md")?.["connie-publish"], true);
+		h.setFrontmatter("Docs/_drafts/d.md", (fm) => delete fm["connie-publish"]);
+		assert.equal(await h.command("disable-publishing", "Docs/_drafts/d.md"), !offered);
+		h.setFrontmatter("Docs/_drafts/d.md", (fm) => delete fm["connie-publish"]);
+		return offered;
+	};
+	assert.equal(await canEnable(), false);
 	h.write("exclude.txt", "_drafts/");
-	await new Promise((resolve) => setImmediate(resolve));
-	assert.equal(await h.command("disable-publishing", "Docs/_drafts/d.md"), false);
-	assert.equal(await h.command("enable-publishing", "Docs/_drafts/d.md"), true);
-	assert.equal(h.frontmatter("Docs/_drafts/d.md")?.["connie-publish"], true);
+	assert.equal(await canEnable(), true, "changed");
+	h.remove("exclude.txt");
+	assert.equal(await canEnable(), false, "deleted");
+	h.write("exclude.txt", "_drafts/");
+	assert.equal(await canEnable(), true, "created");
+	h.move("exclude.txt", "old.txt");
+	assert.equal(await canEnable(), false, "given another name");
+	h.move("new.txt", "exclude.txt");
+	assert.equal(await canEnable(), true, "put in place");
 });
 
 test("a note that is moved or deleted while the check runs is not called a problem", async () => {
