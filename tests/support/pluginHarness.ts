@@ -166,6 +166,16 @@ export class Harness {
 		});
 	}
 
+	/** Do something once, when the text of the page with this title arrives in Confluence. */
+	whenWriting(title: string, change: () => void): void {
+		this.dc.intercept = ({ method, body }) => {
+			if (method !== "PUT" || body?.title !== title) return undefined;
+			this.dc.intercept = undefined;
+			change();
+			return undefined;
+		};
+	}
+
 	async publish(path?: string, force = false): Promise<UploadResults> {
 		this.dc.requests = [];
 		return quietly(() => this.plugin.doPublish(path, force));

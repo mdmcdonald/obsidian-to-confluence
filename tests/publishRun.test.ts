@@ -23,10 +23,7 @@ test("each page is written once, however many batches need its folder", async ()
 test("what is published is recorded after each batch, in case Obsidian is closed before the last one", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, { batchSize: 1 });
 	let recorded: string[] = [];
-	h.dc.intercept = ({ method, body }) => {
-		if (method === "PUT" && body.title === "b") recorded = Object.keys(h.stored.publishedPages);
-		return undefined;
-	};
+	h.whenWriting("b", () => (recorded = Object.keys(h.stored.publishedPages)));
 	await h.publish();
 	assert.deepEqual(recorded, ["Docs/a.md"]);
 });
@@ -177,10 +174,7 @@ test("a note that cannot be converted does not hold up the others", async () => 
 
 test("a note deleted during a publish is reported as that", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, { batchSize: 1 });
-	h.dc.intercept = (r) => {
-		if (r.method === "PUT" && r.body?.title === "a") h.remove("Docs/b.md");
-		return undefined;
-	};
+	h.whenWriting("a", () => h.remove("Docs/b.md"));
 	const { failedFiles } = await h.publish();
 	assert.match(failedFiles[0].reason, /moved or deleted during the publish/);
 });
@@ -192,12 +186,8 @@ test("the other notes of a folder are published when its landing note is deleted
 			{ batchSize: 1 },
 		);
 		if (!isNew) await h.publish();
-		h.dc.intercept = (r) => {
-			if (r.method === "PUT" && r.body?.title === "a") h.remove("Docs/Sub/README.md");
-			return undefined;
-		};
+		h.whenWriting("a", () => h.remove("Docs/Sub/README.md"));
 		const results = await h.publish(undefined, true);
-		h.dc.intercept = undefined;
 		assert.deepEqual(failedPaths(results), ["Docs/Sub/README.md"]);
 		assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "b"]);
 
@@ -210,10 +200,7 @@ test("the other notes of a folder are published when its landing note is deleted
 
 test("a note that is moved while its page is written is reported", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
-	h.dc.intercept = (r) => {
-		if (r.method === "PUT" && r.body?.title === "a") h.move("Docs/a.md", "Docs/c.md");
-		return undefined;
-	};
+	h.whenWriting("a", () => h.move("Docs/a.md", "Docs/c.md"));
 	const results = await h.publish();
 	assert.deepEqual(publishedPaths(results), ["Docs/b.md"]);
 	assert.match(results.failedFiles[0].reason, /moved or deleted during the publish/);
@@ -355,17 +342,12 @@ test("a note that made room for its folder's page, and is edited meanwhile, is p
 			{ ...READ_LATE, batchSize },
 		);
 		await h.publish();
-		const { id } = h.dc.page("Sub");
 		h.move("Docs/Sub/README.md", "Docs/Sub/overview.md");
 		h.edit("Docs/Sub/overview.md", "Second");
-		h.dc.intercept = ({ method, path }) => {
-			if (method === "PUT" && path === `/api/content/${id}`) h.edit("Docs/Sub/overview.md", "Third");
-			return undefined;
-		};
+		h.whenWriting("overview", () => h.edit("Docs/Sub/overview.md", "Third"));
 		await h.publish();
 		assert.match(h.dc.page("overview").body, /Second/);
 
-		h.dc.intercept = undefined;
 		await h.publish();
 		assert.match(h.dc.page("overview").body, /Third/, `batches of ${batchSize}`);
 	}

@@ -10,16 +10,6 @@ import { failedPaths, failure, PARENT_ID, publishedPaths, startPlugin, type Harn
 
 const TRASH = { onDeletedNote: "trash" } as const;
 
-/** Do something once, when the text of a page arrives in Confluence. */
-function whenWriting(h: Harness, pageId: string, change: () => void): void {
-	h.dc.intercept = ({ method, path }) => {
-		if (method !== "PUT" || path !== `/api/content/${pageId}`) return undefined;
-		h.dc.intercept = undefined;
-		change();
-		return undefined;
-	};
-}
-
 test("a deleted note's page is trashed and forgotten", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
 	await h.publish();
@@ -176,7 +166,7 @@ test("a note that is moved before a publish, and once more while it runs, keeps 
 	const id = h.pageId("Docs/n.md");
 	h.edit("Docs/a.md", "A again");
 	h.move("Docs/n.md", "Docs/Sub/n.md");
-	whenWriting(h, h.pageId("Docs/a.md"), () => h.move("Docs/Sub/n.md", "Docs/Other/n.md"));
+	h.whenWriting("a", () => h.move("Docs/Sub/n.md", "Docs/Other/n.md"));
 
 	await h.publish();
 	assert.deepEqual(h.dc.trashedTitles(), []);
@@ -188,13 +178,9 @@ test("the page of a new note that is deleted while it is written goes with the n
 	const h = await startPlugin({ "Docs/a.md": "A" }, TRASH);
 	await h.publish();
 	h.write("Docs/n.md", "N");
-	h.dc.intercept = ({ method, body }) => {
-		if (method === "PUT" && body?.title === "n") h.remove("Docs/n.md");
-		return undefined;
-	};
+	h.whenWriting("n", () => h.remove("Docs/n.md"));
 
 	assert.deepEqual(failedPaths(await h.publish()), ["Docs/n.md"]);
-	h.dc.intercept = undefined;
 	await h.publish();
 	assert.deepEqual(h.dc.titles(), ["Home", "a"]);
 });
@@ -205,7 +191,7 @@ test("the page made for a landing note that is deleted before its turn goes with
 	h.edit("Docs/a.md", "A again");
 	h.write("Docs/Sub/b.md", "B");
 	h.write("Docs/Sub/index.md", { frontmatter: { "connie-title": "People" } });
-	whenWriting(h, h.pageId("Docs/a.md"), () => h.remove("Docs/Sub/index.md"));
+	h.whenWriting("a", () => h.remove("Docs/Sub/index.md"));
 
 	assert.deepEqual(failedPaths(await h.publish()), ["Docs/Sub/index.md"]);
 	await h.publish();
@@ -218,7 +204,7 @@ test("a label goes with its tag although the note was moved while it was written
 	await h.publish();
 	const page = h.dc.page("n");
 	h.setFrontmatter("Docs/n.md", (fm) => (fm.tags = ["radar"]));
-	whenWriting(h, page.id, () => h.move("Docs/n.md", "Docs/m.md"));
+	h.whenWriting("n", () => h.move("Docs/n.md", "Docs/m.md"));
 	await h.publish();
 	assert.deepEqual([...page.labels], ["radar"]);
 
@@ -232,7 +218,7 @@ test("a parent page or someone else's page is not trashed with a note that is de
 	const h = await startPlugin(notes, { ...TRASH, publishRootLanding: true });
 	h.dc.addPage({ id: "200", title: "Other home" });
 	const { id } = h.dc.addPage({ title: "guide", lastEditor: "someone", body: "<p>Theirs</p>" });
-	whenWriting(h, PARENT_ID, () => ["Docs/README.md", "Docs/guide.md"].forEach((path) => h.remove(path)));
+	h.whenWriting("Home", () => ["Docs/README.md", "Docs/guide.md"].forEach((path) => h.remove(path)));
 	await h.publish();
 
 	await h.configure({ confluenceParentId: "200" });
