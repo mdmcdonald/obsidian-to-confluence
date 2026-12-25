@@ -47,7 +47,7 @@ function linesOf(tokens: ReturnType<typeof blockParser.parse>, ...types: string[
 }
 
 export interface QuoteLines extends LineRange {
-	/** How far the text of the list item around the quote is indented, or 0 outside a list. */
+	/** How many columns the text of the list item around the quote is indented, or 0 outside a list. */
 	listIndent: number;
 	/** Whether the item starts with the quote, but has its marker on the line before. */
 	isBelowMarker: boolean;
@@ -72,7 +72,7 @@ export function outermostQuotes(markdown: string): QuoteLines[] {
 				start,
 				end,
 				// A marker can stand alone on its line, without the space after it.
-				listIndent: item === undefined ? 0 : containerPrefix(`${marker.trimEnd()} `).length,
+				listIndent: item === undefined ? 0 : columnsOf(containerPrefix(`${marker.trimEnd()} `)),
 				isBelowMarker: item === start - 1 && containerPrefix(`${marker} `) === `${marker} `,
 			});
 		}
@@ -240,6 +240,18 @@ export function lineBefore(text: string, offset: number): string {
 /** The indentation and the list markers at the start of a line. */
 export function containerPrefix(line: string): string {
 	return CONTAINER.exec(line)![0];
+}
+
+/** How wide a container prefix is. A tab goes to the next multiple of four. */
+export function columnsOf(prefix: string): number {
+	return Array.from(prefix).reduce((column, char) => column + (char === "\t" ? 4 - (column % 4) : 1), 0);
+}
+
+/** As much of some whitespace as it takes to reach a column. A tab in it stays, for the tabs that follow. */
+export function indentUpTo(whitespace: string, column: number): string {
+	let kept = "";
+	for (const char of whitespace) if (columnsOf(kept) < column) kept += char;
+	return kept;
 }
 
 /** Whitespace of the same width as a container prefix, for the lines that follow it. */

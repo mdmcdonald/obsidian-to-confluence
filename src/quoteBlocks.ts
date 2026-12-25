@@ -7,7 +7,7 @@
  * paragraph that marks its start, its content without the ">", and a paragraph that
  * marks its end. The storage format converter puts them back together.
  */
-import { containerPrefix, indentLike, missingFence, outermostQuotes } from "./markdownBlocks";
+import { containerPrefix, indentLike, indentUpTo, missingFence, outermostQuotes } from "./markdownBlocks";
 import { outsideCode } from "./maskedMarkdown";
 import { markBlockMaths } from "./maths";
 import { plainText } from "./plainText";
@@ -48,9 +48,9 @@ export function unwrapQuotes(markdown: string): string {
 
 function unwrapQuote([first, ...rest]: string[], listIndent: number): string[] {
 	// Only list markers can come before the ">" of an outermost quote. Without one, keep no
-	// more spaces than the list needs: with those of the quotes in it, they would make code.
+	// more whitespace than the list needs: with that of the quotes in it, it would make code.
 	const before = containerPrefix(first);
-	const prefix = before.trim() === "" ? before.slice(0, listIndent) : before;
+	const prefix = before.trim() === "" ? indentUpTo(before, listIndent) : before;
 	const indent = indentLike(prefix);
 	const { mark, body } = readQuote([first.slice(before.length), ...rest].map(withoutQuoteMarker));
 	const content = unwrapQuotes(body.join("\n")).split("\n");
