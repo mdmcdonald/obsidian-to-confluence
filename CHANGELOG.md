@@ -309,6 +309,10 @@ Known limitations:
 * Table cells: show `> 3`, `2. Test`, `- none` and `# 1` as written, and `\|` in code and maths
   as `|`. A cell with nothing but `1)` stopped Obsidian from responding.
 * Keep the first letter of a table row that does not start with a `|`.
+* A table whose header has fewer cells than the line under it no longer stops Obsidian from
+  responding when a list with an empty item comes after it.
+* Do not report a table as missing when it starts in a list item and its other lines are not
+  indented. It is shown as text.
 * Highlights and tags such as `<sub>` work around links, and only in pairs. A tag without
   a partner is shown as text, because Confluence refuses a page with one. So are escaped ones,
   such as `\<b>` and `\==`.

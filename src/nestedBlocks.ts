@@ -18,14 +18,6 @@ function protectCells(row: string): string {
 	return row.replace(CELL_START, `$1${INVISIBLE}`);
 }
 
-/**
- * Do so in every line that can be a row. The library also takes a header with fewer cells
- * than the line under it for a table, which wrapNestedBlocks does not.
- */
-export function protectTableCells(markdown: string): string {
-	return markdown.replace(/^.*\|.*\|.*$/gm, (line) => (/^[\s|:-]+$/.test(line) ? line : protectCells(line)));
-}
-
 /** The library takes the first letter of a row for its "|". */
 function completeTable([header, line, ...rows]: string[]): string[] {
 	const complete = (row: string) => protectCells(row.startsWith("|") ? row : `| ${row}`);

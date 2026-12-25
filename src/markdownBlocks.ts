@@ -1,15 +1,38 @@
 /**
  * The block structure of a note, read with the parser that the publishing library
- * uses, so that both take the same lines for code or a quote. `markdown-it` is pinned
- * to the version that the library depends on.
+ * uses, so that both take the same lines for code, a quote or a table. `markdown-it` and
+ * `markdown-it-table` are pinned to the versions that the library depends on.
  */
 import MarkdownIt from "markdown-it";
+import { markdownItTable } from "markdown-it-table";
 import { ADDRESS_END } from "./sentinels";
 
 const textParser = new MarkdownIt("commonmark", { html: false }).enable("strikethrough");
 textParser.normalizeLinkText = (address) => address; // "%20" as a space would end it
 const blockParser = new MarkdownIt("commonmark", { html: false }).enable("table");
 blockParser.core.ruler.enableOnly(["normalize", "block"]);
+blockParser.block.ruler.before("paragraph", "library_table", libraryTable, { alt: ["paragraph", "reference"] });
+
+/** The library's own rule for a table. It comes before the one for paragraphs, the only other rule of this parser. */
+const [readLibraryTable] = new MarkdownIt("zero").use(markdownItTable).block.ruler.getRules("");
+
+/** Finds the tables that only the library knows, such as one whose header has fewer cells than the line under it. */
+function libraryTable(state: MarkdownIt.StateBlock, start: number, end: number, silent: boolean): boolean {
+	const indent = (at: number) => state.sCount[at] - state.blkIndent;
+	const line = (at: number) =>
+		at < end && indent(at) < 4 ? state.src.slice(state.bMarks[at] + state.tShift[at], state.eMarks[at]) : "";
+	if (!readLibraryTable(state, start, end, true)) return false;
+	if (silent) return true;
+	let next = start + 2;
+	while (indent(next) >= 0 && line(next).includes("|")) next++;
+	// With 1 in place of 0, whatever follows would count as inside the table, because nothing closes it.
+	state.push("table_open", "table", 0).map = [start, next];
+	for (let row = start; row < next; row++) {
+		if (row !== start + 1) state.push("tr_open", "tr", 0).map = [row, row + 1];
+	}
+	state.line = next;
+	return true;
+}
 
 /** Lines `start` up to, but not including, `end`. */
 export interface LineRange {
@@ -98,13 +121,18 @@ export function blockLines(markdown: string): BlockLines {
 	};
 }
 
+/** The lines that are rows of a table. */
+function tableRows(markdown: string): ReadonlySet<number> {
+	return new Set(markdown.includes("|") ? blockLines(markdown).tableRows.map(({ start }) => start) : []);
+}
+
 /** Change the rows of tables one by one, and all that is between two tables as a whole. */
 export function mapTableRows(
 	markdown: string,
 	changeRow: (row: string) => string,
 	changeRest: (text: string) => string,
 ): string {
-	const rows = new Set(markdown.includes("|") ? blockLines(markdown).tableRows.map(({ start }) => start) : []);
+	const rows = tableRows(markdown);
 	if (rows.size === 0) return changeRest(markdown);
 	const out: string[] = [];
 	let rest: string[] = [];
@@ -172,34 +200,19 @@ export function firstHeading(markdown: string): { line: number; text: string } |
 	return at < 0 ? undefined : { line: tokens[at].map![0], text: tokens[at + 1].content };
 }
 
-/** Whether the library takes a paragraph for a table. */
-function isTable(paragraph: string): boolean {
-	const [header, line = ""] = paragraph.split("\n");
-	const cellsOf = (row: string, bar: RegExp) =>
-		row
-			.trim()
-			.replace(/^\||\|$/g, "")
-			.split(bar);
-	const columns = cellsOf(line, /\|/);
-	return (
-		header.includes("|") &&
-		columns.every((column) => /^\s*:?-+:?\s*$/.test(column)) &&
-		cellsOf(header, /(?<!\\)\|/).length <= columns.length
-	);
-}
-
 /**
  * The text a reader sees in each paragraph, heading, table row and code block, in order.
  * Rows are not divided into cells, because the library does not always do so in the same
  * places.
  */
 export function visibleText(markdown: string): string[] {
-	return textParser.parse(markdown, {}).flatMap(({ type, content, children }) => {
+	const rows = tableRows(markdown);
+	return textParser.parse(markdown, {}).flatMap(({ type, content, children, map }) => {
 		if (type === "code_block" || type === "fence") return [content];
 		if (type !== "inline") return [];
 		const lines = (children ?? []).map(textOf).join("").split("\n");
 		// An address does not go on in the next cell.
-		return isTable(content)
+		return rows.has(map![0])
 			? lines.map((row) => row.replace(/\|/g, `${ADDRESS_END}$&${ADDRESS_END}`))
 			: [lines.join(" ")];
 	});

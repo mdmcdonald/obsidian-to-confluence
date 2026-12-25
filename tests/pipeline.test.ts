@@ -690,7 +690,26 @@ test("a cell holds text, whatever it starts with", () => {
 	const cells = ["1)", "2.", "#", "***", "```", "~~~", "+", "---", "- - -"];
 	const rows = cells.map((cell) => `|${cell}|x|\n`).join("");
 	assert.equal(pageOf(`|a|b|\n|-|-|\n${rows}`), table(["a", "b"], ...cells.map((cell) => [cell, "x"])));
-	assert.equal(pageOf("|a|\n|-|-|\n|1)|x|"), table(["a"], ["1)", "x"]), "a header with a cell too few");
+});
+
+test("a table whose header has a cell too few is a table like any other", () => {
+	assert.equal(pageOf("|a|\n|-|-|\n|1)|x|"), table(["a"], ["1)", "x"]));
+	assert.equal(pageOf("a |\n-|-\n`b` | c\nd | e"), table(["a"], ["<code>b</code>", "c"], ["d", "e"]));
+	const after = "<p>text<br />goes on</p><ul><li><p>b</p></li><li></li><li><p>c</p></li></ul>";
+	assert.equal(pageOf("| a |\n|---|---|\n| 1 | 2 |\n\ntext\ngoes on\n\n- b\n-\n- c"), table(["a"], ["1", "2"]) + after);
+	const rows = Array.from({ length: 20 }, () => ["b", "c"]);
+	const long = `| a |\n|---|---|\n${"| b | c |\n".repeat(rows.length)}`;
+	assert.equal(pageOf(`${long}\n    [[Page]]`), table(["a"], ...rows) + code("[[Page]]"), "a long one");
+});
+
+test("the library says where a table starts, and Markdown where it ends", () => {
+	const ticks = "Use ` or | or `` here";
+	assert.equal(pageOf(`Key | ${ticks}\n--- | ---\n|x|+|\n|y|z|`), table(["Key", ticks], ["x", "+"], ["y", "z"]));
+	assert.equal(pageOf("a|b\n---\u00a0|---\nc|d"), "<p>a|b<br />---\u00a0|---<br />c|d</p>");
+	const list = `<ul><li><p>item</p>${table(["a"])}</li></ul>`;
+	assert.equal(pageOf("- item\n\n  | a |\n  |---|---|\n| b | c |"), `${list}<p>| b | c |</p>`);
+	const code4 = code("code | [[Page]]");
+	assert.equal(pageOf("| a |\n|---|---|\n| b | c |\n    code | [[Page]]"), table(["a"], ["b", "c"]) + code4);
 });
 
 test("a row need not start with a bar", () => {
