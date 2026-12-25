@@ -298,6 +298,7 @@ Known limitations:
 * Show a link as text, and report it, when its address does not work in Confluence, such as
   `obsidian://` or `file://`. Before, it became a link to `#`. A network path such as
   `//server/share` is text too.
+* Keep the image, line break, web address or mention that follows such a link in its paragraph.
 * Accept every form of a link's title, such as `[a](b.md (title))`.
 * Publish a note that has an image without an address, `![]()`, and report the image. Before, the
   whole note failed.

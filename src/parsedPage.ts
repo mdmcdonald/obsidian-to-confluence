@@ -49,7 +49,7 @@ export function completePage(
 ): void {
 	for (const text of missingText(markdown, page)) report("content-dropped", text);
 	const complete = (node: AdfNode): void => {
-		node.content = node.content?.flatMap((child): AdfNode[] => {
+		const content = node.content?.flatMap((child): AdfNode[] => {
 			if (!child) return [];
 			if (child.text !== undefined) {
 				if (child.marks?.some(isDeadLink)) {
@@ -67,6 +67,7 @@ export function completePage(
 			completePage(blocks, nested, confluenceBaseUrl, report);
 			return (blocks.content ?? []).filter((block) => block !== undefined);
 		});
+		node.content = content && joinTexts(content);
 	};
 	complete(page);
 }
@@ -88,17 +89,26 @@ function nestedMarkdown({ type, attrs, content }: AdfNode): string | undefined {
 }
 
 function withImages(node: AdfNode, text: string): AdfNode[] {
-	const nodes: AdfNode[] = [];
-	for (const part of splitAtMarks(text)) {
+	return splitAtMarks(text).map((part) => {
 		const image = decodeMark(part)?.image;
-		const last = nodes.at(-1);
-		if (image) nodes.push(mediaNode(image));
-		// Where two texts follow each other, the library loses the image or line
-		// break after them.
-		else if (last?.text !== undefined) last.text += part;
-		else nodes.push({ ...node, text: part });
+		return image ? mediaNode(image) : { ...node, text: part };
+	});
+}
+
+/**
+ * Join texts with the same formatting that follow each other. The library would do so
+ * later, but lose the image, line break or address after them.
+ */
+function joinTexts(nodes: AdfNode[]): AdfNode[] {
+	const formatting = ({ marks = [] }: AdfNode) => JSON.stringify(marks);
+	const joined: AdfNode[] = [];
+	for (const node of nodes) {
+		const last = joined.at(-1);
+		if (last?.text === undefined || node.text === undefined || formatting(last) !== formatting(node)) {
+			joined.push(node);
+		} else last.text += node.text;
 	}
-	return nodes;
+	return joined;
 }
 
 /** The kind of node that the library uploads the file of. */

@@ -12,8 +12,10 @@ import type { ObsidianPluginSettings } from "./settings";
  *
  * v5: any property can be a link, only ids and terms are made readable, and an
  * `adf` code block is shown as code.
+ *
+ * v6: what follows a link that does not work in Confluence is no longer lost.
  */
-const PUBLISH_HASH_SCHEMA_VERSION = "dc-storage-v5";
+const PUBLISH_HASH_SCHEMA_VERSION = "dc-storage-v6";
 
 /** Settings that change a page without changing its note or its links. */
 const RENDER_SETTINGS = [

@@ -401,6 +401,18 @@ test("a link whose address does not work in Confluence becomes text, and is repo
 	);
 });
 
+test("what follows a link that does not work in Confluence stays on the page", () => {
+	const web = '<a href="https://example.com/">https://example.com/</a>';
+	assert.equal(
+		render("see [a](obsidian://open?vault=x) or https://example.com/ and\n[b]() then ![[img.png]] **c**").page,
+		`<p>see a or ${web} and<br />b then ${image("img.png")} <strong>c</strong></p>`,
+	);
+	assert.equal(
+		render("**see [a](zotero://x)** first\n**[b](zotero://x) c [Page](Page.md)**").page,
+		`<p><strong>see a</strong> first<br /><strong>b c </strong><strong>${link("Page")}</strong></p>`,
+	);
+});
+
 test("a link to a heading uses the heading's text, however the link writes it", () => {
 	assert.equal(pageOf("[[Page#Intro]]"), `<p>${link("Page", "Page > Intro", "Intro")}</p>`);
 	assert.equal(pageOf("[[Page#Chapter#Intro|i]]"), `<p>${link("Page", "i", "Intro")}</p>`);
