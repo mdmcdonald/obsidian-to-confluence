@@ -57,8 +57,12 @@ function byCount(labels: readonly string[]): LabelCount[] {
 
 const TOP_LABELS = 30;
 
-/** Prepare every note as a publish would, and collect what there is to say about it. */
-export async function checkNotes(vault: ObsidianAdaptor): Promise<DryRunInput> {
+/**
+ * Prepare every note as a publish would, and collect what there is to say about it.
+ *
+ * @param isStopped asked before each note.
+ */
+export async function checkNotes(vault: ObsidianAdaptor, isStopped: () => boolean): Promise<DryRunInput> {
 	const { settings } = vault;
 	// Whether the root landing note may be written into the parent page takes the network to
 	// find out, and so does the title of that page.
@@ -69,6 +73,8 @@ export async function checkNotes(vault: ObsidianAdaptor): Promise<DryRunInput> {
 	const pause = breather();
 	for (const path of notes.paths) {
 		await pause();
+		if (isStopped()) throw new Error("the plugin was turned off");
+		if (!vault.exists(path)) continue; // moved or deleted since the check began
 		try {
 			await notes.checkNote(path);
 		} catch (error) {
