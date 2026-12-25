@@ -36,7 +36,7 @@ export function stringList(value: unknown): string[] {
  * of them can mistake frontmatter for content.
  */
 export function noteBody(raw: string): string {
-	const text = raw.replace(/\r\n/g, "\n");
+	const text = raw.replace(/\r\n?/g, "\n");
 	const frontmatter = /^---[\t ]*\n(?:[\s\S]*?\n)?---[\t ]*(?:\n|$)/.exec(text);
 	return text.slice(frontmatter?.[0].length ?? 0).replace(/^(?:[\t ]*\n)+/, "");
 }

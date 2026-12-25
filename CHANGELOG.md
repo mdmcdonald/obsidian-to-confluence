@@ -315,6 +315,7 @@ Known limitations:
   `//server/share` is text too.
 * Keep the image, line break, web address or mention that follows such a link in its paragraph.
 * Accept every form of a link's title, such as `[a](b.md (title))`.
+* Publish a note in which some lines end in a carriage return alone. With code in it, it failed.
 * Publish a note that has an image without an address, `![]()`, and report the image. Before, the
   whole note failed.
 * Show a file name such as `README.md` as text. It became a link to a website in Moldova.
