@@ -12,6 +12,7 @@ import {
 	type PublishScope,
 	type PublishStatus,
 } from "../src/publishFilter";
+import { parseYaml } from "./support/obsidianStub";
 
 // ---------------------------------------------------------------------------
 // Glob semantics (F3)
@@ -86,8 +87,8 @@ test("matching is case-sensitive and uses POSIX separators", () => {
 	assert.equal(p("archive/note.md"), false);
 });
 
-test("blank lines, comments and a bare ! are ignored; an empty list excludes nothing", () => {
-	const p = compileExcludes(["", "   ", "# a comment", "!", "drafts/**"]).excludes;
+test("blank lines and a bare ! are ignored; an empty list excludes nothing", () => {
+	const p = compileExcludes(["", "   ", "!", "drafts/**"]).excludes;
 	assert.equal(p("drafts/x.md"), true);
 	assert.equal(p("other/x.md"), false);
 	assert.equal(compileExcludes([]).excludes("anything.md"), false);
@@ -183,6 +184,8 @@ test("a note Obsidian has not indexed is not decided either way", () => {
 // Exclusion list files (F3)
 // ---------------------------------------------------------------------------
 
+const patternsIn = (text: string, path = "list.yaml") => parseExcludeFile(text, path, parseYaml);
+
 test("a YAML list file reads the top-level exclude: block", () => {
 	const yaml = [
 		"# not published",
@@ -196,26 +199,34 @@ test("a YAML list file reads the top-level exclude: block", () => {
 		"include:",
 		"  - not-an-exclusion",
 	].join("\n");
-	assert.deepEqual(parseExcludeFile(yaml, "list.yaml"), ["_templates/**", "**/*.canvas", "drafts/**"]);
+	assert.deepEqual(patternsIn(yaml), ["_templates/**", "**/*.canvas", "drafts/**"]);
 });
 
 test("a YAML flow-style exclude list is read on one line", () => {
-	assert.deepEqual(parseExcludeFile("exclude: [\"a/**\", 'b']", "list.yaml"), ["a/**", "b"]);
+	assert.deepEqual(patternsIn("exclude: [\"a/**\", 'b']"), ["a/**", "b"]);
 });
 
 test("a YAML flow list may span lines, and a glob in it may contain brackets", () => {
 	const yaml = ["exclude: [", "  '**/draft[0-9].md',  # numbered drafts", "  b/**", "]", "other: x"].join("\n");
-	assert.deepEqual(parseExcludeFile(yaml, "list.yaml"), ["**/draft[0-9].md", "b/**"]);
+	assert.deepEqual(patternsIn(yaml), ["**/draft[0-9].md", "b/**"]);
 });
 
 test("a YAML exclude may be a single string", () => {
-	assert.deepEqual(parseExcludeFile("exclude: '_drafts/**' # for now", "list.yaml"), ["_drafts/**"]);
+	assert.deepEqual(patternsIn("exclude: '_drafts/**' # for now"), ["_drafts/**"]);
 });
 
 test("an empty YAML exclude list is a valid list", () => {
 	for (const yaml of ["exclude: []", "exclude:", "exclude:\n  # nothing yet\nother: x"]) {
-		assert.deepEqual(parseExcludeFile(yaml, "list.yaml"), [], yaml);
+		assert.deepEqual(patternsIn(yaml), [], yaml);
 	}
+});
+
+test("a pattern in a YAML list needs quotes only where YAML would read half of it", () => {
+	const bare = "exclude:\r\n  - *.canvas\r\n  - **/x.md # all\r\n  - !keep/**\r\n  - 2024\r\n";
+	assert.deepEqual(patternsIn(bare), ["*.canvas", "**/x.md", "!keep/**", "2024"]);
+	assert.deepEqual(patternsIn("exclude: *.canvas # all"), ["*.canvas"]);
+	assert.deepEqual(patternsIn("exclude: [\n  Mid '24/, # don't publish\n  a/\n]"), ["Mid '24/", "a/"]);
+	assert.deepEqual(patternsIn("exclude:\n- 'Ann''s notes/'\n- \"#archive/\""), ["Ann's notes/", "#archive/"]);
 });
 
 test("a YAML file without a readable exclude list is refused, not read as empty", () => {
@@ -227,20 +238,66 @@ test("a YAML file without a readable exclude list is refused, not read as empty"
 		"exclude:\n  drafts:\n    - a/**",
 		"rules:\n  exclude:\n    - a/**",
 	]) {
-		assert.throws(() => parseExcludeFile(yaml, "list.yaml"), Error, yaml);
+		assert.throws(() => patternsIn(yaml), Error, yaml);
 	}
+});
+
+test("a YAML exclude list that breaks off is refused, because the notes in the rest would be published", () => {
+	for (const yaml of [
+		"exclude:\n  - a/\n-b/",
+		"exclude:\n- a/\n-b/\n- c/",
+		"exclude:\n- a/\nb/",
+		"exclude: a/\n  - b/",
+		"exclude: |\n  a/\n  b/",
+		"exclude:\n  - path: a/",
+		"exclude: [a/]\n- b/",
+		"exclude: [\n  a/\n] b/",
+		"exclude:\n  - a/\nother: x\nexclude:\n  - b/",
+		"exclude:\n  -   path: a/",
+		"exclude:\n  - [a/, b/]",
+		"exclude:\n  - a/\n    b/",
+		"exclude:\n  - 1.10",
+		"exclude:\n  - #archive/\n  - a/",
+		"exclude: [a/, Meeting\n  notes/]",
+		"exclude: [a/, !keep/]",
+		"exclude:\n  -a/",
+		'exclude: [\n  "a/"\n  "b/",\n  "c/"\n]',
+		'exclude: ["a/", "b/"\nother: [x]',
+		'exclude:\n  - "a/\n  - "b/"',
+		'exclude:\n  - "a/",\n  - "b/",',
+	]) {
+		assert.throws(() => patternsIn(yaml), Error, yaml);
+	}
+	assert.throws(() => patternsIn("exclude:\n  - #archive/"), /an empty entry/);
+	assert.throws(() => patternsIn("exclude:\n  - a/\n   -b/"), /"a\/ -b\/"/);
+});
+
+test("a YAML exclude list ends at the next key", () => {
+	for (const next of ["other: x", "other:", '"other": x', "a:b: x"]) {
+		assert.deepEqual(patternsIn(`exclude:\n- a/\n- b/\n${next}`), ["a/", "b/"], next);
+	}
+});
+
+test("a # in quotes belongs to the pattern, and a comment may follow a tab", () => {
+	const lines = ['"Team #1/" # all of it', "'Team #2/'\t# too", "a/\t# b", "Ann's/ # and Bob's", "Mid '24/ # Bob's"];
+	const patterns = ["Team #1/", "Team #2/", "a/", "Ann's/", "Mid '24/"];
+	assert.deepEqual(patternsIn(lines.join("\n"), "list.txt"), patterns);
+	const yaml = ["exclude:", ...lines.map((line) => `  - ${line}`)].join("\n");
+	assert.deepEqual(patternsIn(yaml), patterns);
+	assert.deepEqual(patternsIn("exclude: ['Team #1/',\"b #2\"] # c"), ["Team #1/", "b #2"]);
+	assert.deepEqual(patternsIn('exclude: "Team #1/"'), ["Team #1/"]);
 });
 
 test("a plain-text list file is one pattern per line with # comments", () => {
 	const text = ["# drafts", "_drafts/**", "", "  *.canvas  ", "keep.md # keep this one out too"].join("\r\n");
-	assert.deepEqual(parseExcludeFile(text, "list.txt"), ["_drafts/**", "*.canvas", "keep.md"]);
+	assert.deepEqual(patternsIn(text, "list.txt"), ["_drafts/**", "*.canvas", "keep.md"]);
 });
 
 test("a file is read as YAML when its name says so", () => {
 	const list = "exclude:\n  - drafts/";
-	for (const path of ["x.yaml", "a/x.YML"]) assert.deepEqual(parseExcludeFile(list, path), ["drafts/"], path);
+	for (const path of ["x.yaml", "a/x.YML"]) assert.deepEqual(patternsIn(list, path), ["drafts/"], path);
 	for (const path of ["x.txt", "yaml", "x.yaml.md"]) {
-		assert.deepEqual(parseExcludeFile(list, path), ["exclude:", "- drafts/"], path);
+		assert.deepEqual(patternsIn(list, path), ["exclude:", "- drafts/"], path);
 	}
 });
 

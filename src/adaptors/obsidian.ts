@@ -170,12 +170,12 @@ export default class ObsidianAdaptor implements NoteLoader {
 	 * publishable.
 	 */
 	async loadExclusionRules(): Promise<void> {
-		const patterns = [...this.settings.excludeGlobs];
+		const patterns = this.settings.excludeGlobs.filter((line) => !/^\s*#/.test(line));
 		const listPath = this.settings.excludeListFile;
 		this.exclusionProblem = undefined;
 		if (listPath) {
 			try {
-				patterns.push(...parseExcludeFile(await this.read(listPath), listPath));
+				patterns.push(...parseExcludeFile(await this.read(listPath), listPath, readYaml));
 			} catch (e) {
 				this.exclusionProblem = { setting: `Exclusion list file ${listPath}`, reason: errorText(e) };
 			}

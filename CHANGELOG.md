@@ -141,6 +141,13 @@
 * Publish nothing when the exclusion list file is missing or cannot be read, or when a pattern
   makes no sense, such as `[z-a]*`. Before, the notes that it should have left out were
   published.
+* The same goes for a YAML exclusion list that is not valid YAML, or that has an entry which is not one
+  pattern, such as `-drafts/` without the space or `"drafts/` without its second quote. Before, some or
+  all of such a list was left out without a word, and the notes that it was to hold back were published.
+  The list is read with Obsidian's own YAML parser now. A pattern that starts with `[` needs quotes, and
+  so does one that starts with `*` or `!` in a list in square brackets.
+* A `#` or a doubled apostrophe in a quoted pattern of the list file, such as `"Team #1/"`, is read as
+  part of the pattern.
 * Keep a note published when its page was deleted in Confluence. Before, it was set to
   `connie-publish: false`. The page is created again.
 * Exclusion patterns: `drafts/` now matches at any depth, `/drafts` matches only at the top
