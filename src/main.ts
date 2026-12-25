@@ -234,11 +234,14 @@ export default class ConfluencePlugin extends Plugin {
 		// every file in it also counts as created.
 		this.app.workspace.onLayoutReady(() => {
 			void this.adaptor.loadExclusionRules();
-			const follow = ({ path }: TAbstractFile) => {
-				if (path === this.adaptor.settings.excludeListFile) void this.adaptor.loadExclusionRules();
+			const { vault } = this.app;
+			const follow = ({ path }: TAbstractFile, oldPath?: string) => {
+				if ([path, oldPath].includes(this.adaptor.settings.excludeListFile)) void this.adaptor.loadExclusionRules();
 			};
-			this.registerEvent(this.app.vault.on("modify", follow));
-			this.registerEvent(this.app.vault.on("create", follow));
+			this.registerEvent(vault.on("modify", follow));
+			this.registerEvent(vault.on("create", follow));
+			this.registerEvent(vault.on("rename", follow));
+			this.registerEvent(vault.on("delete", follow));
 		});
 
 		this.setupStatusBar();
