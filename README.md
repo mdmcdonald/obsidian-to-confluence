@@ -95,7 +95,7 @@ A note is published when it is in **Folder to publish** and nothing below leaves
   like those of `.gitignore`: `_drafts/` matches at any depth, `/archive/**` only at the top of
   the publish folder, and `!/archive/keep/**` brings notes back. They do not stop a file from being
   attached to a published note that links to it.
-- `connie-publish: false` in a note leaves it out.
+- `connie-publish: false` in a note leaves it out. So do `no` and `off`.
 - `connie-publish: true` publishes a note, even one outside the folder or matched by a pattern.
 
 These properties control a single note:

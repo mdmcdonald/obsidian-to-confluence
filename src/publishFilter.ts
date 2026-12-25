@@ -196,7 +196,8 @@ export function publishStatus(
 	if (!cache) return "not-indexed";
 	if (scope.unreadable.has(path)) return "unreadable";
 	const choice = cache.frontmatter?.["connie-publish"];
-	if (choice === false) return "opted-out";
+	// Also as text: publishing a note that its author wants to keep back is the worse mistake.
+	if (/^\s*(?:false|no|off)\s*$/i.test(String(choice))) return "opted-out";
 	if (choice !== true) {
 		if (!isPathInFolder(path, scope.folderToPublish)) return "out-of-scope";
 		if (matchesExclusion(path, scope)) return "excluded";
