@@ -306,7 +306,8 @@ Known limitations:
 * Show a file name such as `README.md` as text. It became a link to a website in Moldova.
 * Maths: leave amounts of money such as `$5k-$10k`, signs such as `$, $$ or $$$`, and addresses
   with a dollar sign alone. Handle maths in lists, quotes and tables, and `\$` in a formula. A
-  `$$` at the end of one list item is not joined to that of the next.
+  `$$` at the end of one list item is not joined to that of the next. Links in indented code stay as
+  they are, also after a formula with a line that starts with `+` or `-`.
 * Table cells: show `> 3`, `2. Test`, `- none` and `# 1` as written, and `\|` in code and maths
   as `|`. A cell with nothing but `1)` stopped Obsidian from responding.
 * Keep the first letter of a table row that does not start with a `|`.

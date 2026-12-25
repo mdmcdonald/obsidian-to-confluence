@@ -2,7 +2,7 @@
  * Finds Obsidian's maths, `$...$` and `$$...$$`, and marks it for the storage format
  * converter, so that the library leaves it alone.
  */
-import { containerPrefix, indentLike, LINE_START, lineBefore, mapTableRows } from "./markdownBlocks";
+import { columnsOf, containerPrefix, indentLike, LINE_START, lineBefore, mapTableRows } from "./markdownBlocks";
 import { encodeMark } from "./sentinels";
 
 /** Characters `start` up to, but not including, `end`. */
@@ -23,14 +23,20 @@ const ESCAPED = String.raw`\\[^\n\p{Co}]`;
  */
 const IN_CELL = String.raw`${ESCAPED}|[^$|\\\n\p{Co}]|\|(?=\S)[^$|\n\p{Co}]*(?<=\S)\|`;
 
+/** Indentation, and the markers of lists and quotes. */
+const CONTAINERS = String.raw`(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])[ \t])*`;
+const PREFIX = new RegExp(`^${CONTAINERS}`);
+
 /**
  * A blank line can only be in maths that starts and ends on lines of its own, so that a
  * stray "$$" does not take in the paragraphs after it. No maths can contain code or a
  * mark, which are in private-use characters (\p{Co}).
  */
 const MATHS_LINES = String.raw`(?=\$)${LINE_START}${FENCE}([ \t]*\n\P{Co}*?\n[ \t]*)${FENCE}`;
-const MATHS_IN_PARAGRAPH = String.raw`${FENCE}((?:(?!\n[ \t]*\n)\P{Co})+?)${FENCE}`;
-const BLOCK_MATHS = new RegExp(`${ADDRESS}|${MATHS_LINES}|${MATHS_IN_PARAGRAPH}`, "gmu");
+const QUOTED_LINE = String.raw`[ \t]*>[^\n\p{Co}]*\n`;
+const MATHS_LINES_IN_QUOTE = String.raw`(?=\$)(?<=^[ \t]*>${CONTAINERS})${FENCE}([ \t]*\n(?:${QUOTED_LINE})*?[ \t]*>[ \t>]*)${FENCE}`;
+const MATHS_IN_PARAGRAPH = String.raw`${FENCE}((?:(?!\n[ \t>]*\n)\P{Co})+?)${FENCE}`;
+const BLOCK_MATHS = new RegExp(`${ADDRESS}|${MATHS_LINES}|${MATHS_LINES_IN_QUOTE}|${MATHS_IN_PARAGRAPH}`, "gmu");
 const BLOCK_MATHS_IN_ROW = new RegExp(`${ADDRESS}|${FENCE}((?:${IN_CELL})+?)${FENCE}`, "gu");
 /** No space just inside the dollar signs, and all on one line. */
 const INLINE_MATHS = new RegExp(
@@ -50,12 +56,10 @@ function endsLink(content: string): boolean {
 	return /^[^[]*\](?:\]|\()/.test(content);
 }
 
-interface BlockMaths extends TextRange {
+export interface BlockMaths extends TextRange {
 	tex: string;
-	/** The indentation and the list markers of the line it starts on. */
+	/** The indentation and the markers of the lists and quotes around it, on the line it starts on. */
 	prefix: string;
-	/** Whether that line starts with a ">". A blank line in the quote does so too, and one after it does not. */
-	isInQuote: boolean;
 }
 
 /** Whether a list item ends, and another one starts, in what follows the first line of one. */
@@ -63,29 +67,23 @@ function leavesListItem(text: string, prefix: string): boolean {
 	if (prefix.trim() === "") return false;
 	return text.split("\n").some((line) => {
 		const marker = containerPrefix(line);
-		return marker.trim() !== "" && marker.search(/\S/) < prefix.length;
+		return marker.trim() !== "" && columnsOf(/^\s*/.exec(marker)![0]) < columnsOf(prefix);
 	});
 }
 
-function findBlockMaths(text: string): BlockMaths[] {
+/** The maths that stands on lines of its own, in text without code. */
+export function findBlockMaths(text: string): BlockMaths[] {
 	const found: BlockMaths[] = [];
 	const pattern = new RegExp(BLOCK_MATHS);
 	for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
-		const { 0: maths, 1: lines, 2: short, index: start } = match;
-		const tex = lines ?? short;
+		const { 0: maths, 1: lines, 2: quotedLines, 3: short, index: start } = match;
+		const tex = lines ?? quotedLines ?? short;
 		if (tex === undefined) continue; // an address
-		const before = lineBefore(text, start);
-		const prefix = containerPrefix(before);
+		const [prefix] = PREFIX.exec(lineBefore(text, start))!;
 		if (leavesListItem(tex, prefix)) pattern.lastIndex = start + 2;
-		else
-			found.push({ start, end: start + maths.length, tex, prefix, isInQuote: before.startsWith(">", prefix.length) });
+		else found.push({ start, end: start + maths.length, tex, prefix });
 	}
 	return found;
-}
-
-/** Where the maths is that stands on lines of its own, in text without code. */
-export function blockMathsRanges(text: string): TextRange[] {
-	return findBlockMaths(text);
 }
 
 /** Mark the maths that stands on lines of its own, except in quotes, whose lines still have their ">". */
@@ -96,8 +94,8 @@ export function markBlockMaths(text: string): string {
 function blockMathsOutsideTables(text: string): string {
 	let out = "";
 	let next = 0;
-	for (const { start, end, tex, prefix, isInQuote } of findBlockMaths(text)) {
-		if (isInQuote) continue;
+	for (const { start, end, tex, prefix } of findBlockMaths(text)) {
+		if (prefix.includes(">")) continue;
 		const lines = tex.split(`\n${indentLike(prefix)}`);
 		out += text.slice(next, start) + encodeMark({ mathsBlock: lines.join("\n").trim() });
 		next = end;

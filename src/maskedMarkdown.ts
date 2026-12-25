@@ -2,8 +2,8 @@
  * Finds the code in a note and takes it out, so that Obsidian syntax can be rewritten
  * without touching any syntax inside code.
  */
-import { blockLines, containerPrefix, type LineRange } from "./markdownBlocks";
-import { blockMathsRanges, type TextRange } from "./maths";
+import { blockLines, columnsOf, containerPrefix, indentUpTo, type LineRange } from "./markdownBlocks";
+import { findBlockMaths, type BlockMaths, type TextRange } from "./maths";
 import { encodeMark } from "./sentinels";
 
 // Private-use characters around the number of a piece of code.
@@ -15,15 +15,11 @@ export class MaskedMarkdown {
 	private readonly code: { source: string; mark: string }[] = [];
 
 	constructor(markdown: string) {
-		let text = "";
-		let done = 0;
-		for (const { start, end, content } of codeRanges(markdown)) {
-			const source = markdown.slice(start, end);
-			text += `${markdown.slice(done, start)}\uE000${this.code.length}\uE001`;
-			this.code.push({ source, mark: content === undefined ? withoutAdf(source) : encodeMark({ code: content }) });
-			done = end;
-		}
-		this.text = text + markdown.slice(done);
+		this.text = changeRanges(markdown, codeRanges(markdown), (source, { kind }) => {
+			const isBlock = kind === "fenced" || kind === "indented";
+			this.code.push({ source, mark: isBlock ? withoutAdf(source) : encodeMark({ code: contentOf(source, kind) }) });
+			return `\uE000${this.code.length - 1}\uE001`;
+		});
 	}
 
 	/** Put the code back as it was written. */
@@ -51,14 +47,39 @@ export function outsideCode(markdown: string, change: (text: string) => string):
 	return note.reveal(change(note.text));
 }
 
+/** Change the text in some ranges, which are in order and do not overlap. */
+function changeRanges<Range extends TextRange>(
+	text: string,
+	ranges: readonly Range[],
+	change: (part: string, range: Range) => string,
+): string {
+	let out = "";
+	let done = 0;
+	for (const range of ranges) {
+		out += text.slice(done, range.start) + change(text.slice(range.start, range.end), range);
+		done = range.end;
+	}
+	return out + text.slice(done);
+}
+
 interface CodeRange extends TextRange {
-	/** What is in a code span. Undefined for a code block. */
-	content?: string;
+	kind: "fenced" | "indented" | "span" | "span in a row";
 }
 
 /** Where the code blocks and code spans are, in order. */
 function codeRanges(markdown: string): CodeRange[] {
 	if (!/[`~]| {4}|\t/.test(markdown)) return [];
+	const asWritten = codeIn(markdown);
+	// A line of a formula can look like code, or like a list item to which the code after it would belong.
+	const maths = mathsBetween(
+		asWritten.filter(({ kind }) => kind !== "indented"),
+		markdown,
+	);
+	return maths.length === 0 ? asWritten : codeIn(withoutMaths(markdown, maths));
+}
+
+function codeIn(markdown: string): CodeRange[] {
+	const { fenced, indented, paragraphs, tableRows } = blockLines(markdown);
 	const lines = markdown.split("\n");
 	const starts: number[] = [];
 	let offset = 0;
@@ -66,46 +87,45 @@ function codeRanges(markdown: string): CodeRange[] {
 		starts.push(offset);
 		offset += line.length + 1;
 	}
-	const { fenced, indented, paragraphs, tableRows } = blockLines(markdown);
-	const blocks = fenced.map(({ start, end }) => ({
-		start: starts[start] + lines[start].search(/`{3}|~{3}/),
-		end: starts[end - 1] + lines[end - 1].length,
-	}));
-	const spansIn = ({ start: first, end: last }: LineRange) =>
-		codeSpans(lines.slice(first, last).join("\n")).map(({ start, end, content }) => ({
-			start: starts[first] + start,
-			end: starts[first] + end,
-			content,
+	const blocksOf = (kind: CodeRange["kind"], ranges: LineRange[], indentOf: (line: string) => number) =>
+		ranges.map(({ start, end }) => ({
+			kind,
+			start: starts[start] + indentOf(lines[start]),
+			end: starts[end - 1] + lines[end - 1].length,
 		}));
-	const spans = [
-		...paragraphs.flatMap(spansIn),
-		// As in the library, a "|" in code does not end the cell.
-		...tableRows.flatMap(spansIn).map((span) => ({ ...span, content: span.content.replace(/\\\|/g, "|") })),
-	];
-	const indentedBlocks = indented.map(({ start, end }) => ({
-		start: starts[start] + containerPrefix(lines[start]).length,
-		end: starts[end - 1] + lines[end - 1].length,
-	}));
-	return [...blocks, ...spans, ...outsideMaths(indentedBlocks, markdown, [...blocks, ...spans])].sort(
-		(a, b) => a.start - b.start,
-	);
-}
-
-/** Leave out the lines that are only indented because they belong to a formula. */
-function outsideMaths(indented: TextRange[], markdown: string, code: readonly TextRange[]): TextRange[] {
-	if (indented.length === 0) return indented;
-	const maths = mathsBetween(code, markdown);
-	return indented.filter((block) => !maths.some(({ start, end }) => start < block.start && block.start < end));
+	const spansOf = (kind: CodeRange["kind"], ranges: LineRange[]) =>
+		ranges.flatMap(({ start: first, end: last }) =>
+			codeSpans(lines.slice(first, last).join("\n")).map(({ start, end }) => ({
+				kind,
+				start: starts[first] + start,
+				end: starts[first] + end,
+			})),
+		);
+	return [
+		...blocksOf("fenced", fenced, (line) => line.search(/`{3}|~{3}/)),
+		...blocksOf("indented", indented, (line) => containerPrefix(line).length),
+		...spansOf("span", paragraphs),
+		...spansOf("span in a row", tableRows),
+	].sort((a, b) => a.start - b.start);
 }
 
 /** Where the maths on lines of its own is. It cannot contain code. */
-function mathsBetween(code: readonly TextRange[], markdown: string): TextRange[] {
-	if (!markdown.includes("$$")) return [];
-	let text = markdown;
-	for (const { start, end } of code) {
-		text = text.slice(0, start) + "\uE000".repeat(end - start) + text.slice(end);
-	}
-	return blockMathsRanges(text);
+function mathsBetween(code: readonly TextRange[], markdown: string): BlockMaths[] {
+	return markdown.includes("$$") ? findBlockMaths(changeRanges(markdown, code, hidden)) : [];
+}
+
+/** The same text, with placeholders for the maths. Its lines keep the indentation of the list around it. */
+function withoutMaths(markdown: string, maths: readonly BlockMaths[]): string {
+	return changeRanges(markdown, maths, (formula, { prefix }) =>
+		formula.replace(/^.+/gm, (line) => {
+			const indent = indentUpTo(/^[ \t]*/.exec(line)![0], columnsOf(prefix));
+			return indent + hidden(line.slice(indent.length));
+		}),
+	);
+}
+
+function hidden(text: string): string {
+	return "\uE000".repeat(text.length);
 }
 
 /** Where the code is, and the maths on lines of its own, in order. */
@@ -115,21 +135,26 @@ export function literalRanges(markdown: string): TextRange[] {
 }
 
 /** Code spans in one paragraph, by CommonMark's rules: a backslash only escapes the opening backtick. */
-function codeSpans(text: string): (TextRange & { content: string })[] {
-	const spans: (TextRange & { content: string })[] = [];
+function codeSpans(text: string): TextRange[] {
+	const spans: TextRange[] = [];
 	const run = /\\[\s\S]|`+/g;
 	for (let opener = run.exec(text); opener; opener = run.exec(text)) {
 		if (opener[0][0] === "\\") continue;
-		const ticks = opener[0];
-		const closer = new RegExp(`(?<!\`)${ticks}(?!\`)`, "g");
+		const closer = new RegExp(`(?<!\`)${opener[0]}(?!\`)`, "g");
 		closer.lastIndex = run.lastIndex;
 		if (!closer.exec(text)) continue;
-		const content = text
-			.slice(run.lastIndex, closer.lastIndex - ticks.length)
-			.replace(/\n[ \t]*/g, " ")
-			.replace(/^ (.*[^ ].*) $/, "$1");
-		spans.push({ start: opener.index, end: closer.lastIndex, content });
+		spans.push({ start: opener.index, end: closer.lastIndex });
 		run.lastIndex = closer.lastIndex;
 	}
 	return spans;
+}
+
+/** What is in a code span. */
+function contentOf(span: string, kind: CodeRange["kind"]): string {
+	const content = span
+		.replace(/^(`+)([\s\S]*)\1$/, "$2")
+		.replace(/\n[ \t]*/g, " ")
+		.replace(/^ (.*[^ ].*) $/, "$1");
+	// As in the library, a "|" in code does not end the cell.
+	return kind === "span in a row" ? content.replace(/\\\|/g, "|") : content;
 }
