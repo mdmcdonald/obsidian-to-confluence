@@ -90,11 +90,15 @@ export class PublishRun {
 
 		const owners = this.settleOwnership(notes.paths);
 		const canSkip = !onlyPath && !force;
+		// Folder pages that can still show the text of a landing note that is not published any more.
+		// A folder page is only written along with a note below it, so those notes are not skipped.
+		const outdated = new Set(this.records.leftBehind(owners).map((path) => notes.index.folderPageAfter(path)));
+		const isInOutdated = (path: string) => notes.index.parentChainOf(path).some((parent) => outdated.has(parent));
 		const pause = breather();
 		for (const path of onlyPath ? [onlyPath] : notes.paths) {
 			await pause();
 			if (this.parts.isStopped()) break;
-			if (canSkip && (await this.isUnchanged(path, notes, owners))) this.unchanged.add(path);
+			if (canSkip && !isInOutdated(path) && (await this.isUnchanged(path, notes, owners))) this.unchanged.add(path);
 			else this.due.add(path);
 		}
 		const publisher = this.publisherFor(notes, owners, parentPage, accountId);
@@ -274,7 +278,12 @@ export class PublishRun {
 		for (const path of publisher.incomplete) this.records.publishAgain(path);
 		// A folder without a landing note can take over the page of a deleted note with its
 		// title. The page is in use again, so the clean-up must not find it in that note's record.
-		this.records.forgetPages(new Set(publisher.folderPages.values()));
+		// One that could not be written still shows that note, and is tried again.
+		const inUse = [...publisher.folderPages].filter(([path]) => {
+			const failure = this.failures.get(path);
+			return !failure || failure.isLeftAlone;
+		});
+		this.records.forgetPages(new Set(inUse.map(([, pageId]) => pageId)));
 		try {
 			await this.parts.saveHistory();
 		} catch (error) {

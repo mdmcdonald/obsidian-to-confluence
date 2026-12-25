@@ -111,6 +111,11 @@ export class PublishRecords {
 		return Object.keys(this.history.publishedPages).length;
 	}
 
+	/** The old paths of notes that are gone or left out, and whose page can still show them. */
+	leftBehind(owners: ReadonlyMap<string, string>): string[] {
+		return this.here().flatMap(([path, { pageId, hash }]) => (hash === "" || owners.has(pageId) ? [] : [path]));
+	}
+
 	/** What was published here for the note at a path. */
 	of(path: string): PublishRecord | undefined {
 		const record = this.history.publishedPages[path];
@@ -238,7 +243,10 @@ export class PublishRecords {
 			// Keep tracking the page under its old path while its new use is not
 			// settled: the note moved but has not been published from its new path,
 			// or the folder it was the landing note of has not been written since.
-			else if (!live.pageIds.has(pageId) && !live.isFolderPending(path)) orphans.add(pageId);
+			else if (!live.pageIds.has(pageId) && !live.isFolderPending(path)) {
+				orphans.add(pageId);
+				record.hash = ""; // no folder shows this note any more
+			}
 		}
 		return orphans;
 	}
