@@ -52,6 +52,8 @@ export class Harness {
 	readonly readOnly = new Set<string>();
 	/** Paths of the files that the plugin keeps for itself, such as drawn diagrams. */
 	readonly pluginFiles = new Set<string>();
+	/** Called with the path of each file that the plugin reads as text. */
+	onRead: ((path: string) => void) | undefined;
 	private readonly files = new Map<string, VaultFile>();
 	/** File name, with and without its extension → the files called that, oldest first. */
 	private readonly named = new Map<string, Set<VaultFile>>();
@@ -189,6 +191,7 @@ export class Harness {
 				getMarkdownFiles: () => [...this.files.values()].filter((f) => f.extension === "md"),
 				getAbstractFileByPath: lookup,
 				cachedRead: async (f: VaultFile) => {
+					this.onRead?.(f.path);
 					if (this.unreadable.has(f.path)) throw new Error(`EACCES: permission denied, open '${f.path}'`);
 					return f.raw;
 				},

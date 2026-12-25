@@ -37,6 +37,29 @@ test("the enable and disable commands follow the list file when it changes", asy
 	assert.equal(h.frontmatter("Docs/_drafts/d.md")?.["connie-publish"], true);
 });
 
+test("a note that is moved or deleted while the check runs is not called a problem", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/c.md": "C" }, { titleSource: "filename" });
+	h.onRead = () => {
+		h.onRead = undefined;
+		h.remove("Docs/b.md");
+		h.move("Docs/c.md", "Docs/d.md");
+	};
+	assert.deepEqual(problemsOf(await h.dryRun()), []);
+});
+
+test("disabling the plugin stops a check, and no report is written", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, { titleSource: "filename" });
+	const read: string[] = [];
+	h.onRead = (path) => {
+		read.push(path);
+		h.plugin.onunload();
+	};
+	await h.run("check-links");
+	assert.deepEqual(read, ["Docs/a.md"]);
+	assert.match(shown.notices.at(-1) ?? "", /^Could not check the links and titles: the plugin was turned off/);
+	assert.throws(() => h.frontmatter("_confluence-check.md"), /No vault file/);
+});
+
 test("pages of notes outside a changed publish folder are left alone and stay tracked", async () => {
 	const h = await startPlugin({ "Docs/One/a.md": "A", "Docs/Two/b.md": "B" }, { onDeletedNote: "trash" });
 	await h.publish();
