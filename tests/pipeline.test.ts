@@ -636,8 +636,27 @@ test("block maths works in the text, a list, a quote and a table", () => {
 	assert.match(pageOf("| a |\n|---|\n| $$x^2$$ |"), /<td><ac:structured-macro ac:name="mathblock">.*x\^2/);
 	assert.equal(pageOf("$$\n  a\n\n  b\n$$"), mathsBlock("a\n\n  b"));
 	assert.equal(pageOf("$$\na\n\n    b\n$$"), mathsBlock("a\n\n    b"), "no indented code");
+	for (const sign of ["+", "-", "1."]) {
+		const formula = `a\n${sign} b`;
+		const after = "`x` [[Page]]";
+		assert.equal(pageOf(`$$\n${formula}\n$$\n\n    ${after}`), mathsBlock(formula) + code(after), "no list");
+	}
+	assert.equal(pageOf("$$\n- `a'\n- `b'\n$$\n\ntext"), `${mathsBlock("- `a'\n- `b'")}<p>text</p>`, "no code");
+	assert.equal(pageOf("$$\nx\n\n    $$\n\n    [[Page]]"), mathsBlock("x") + code("[[Page]]"), "code after it");
+	assert.equal(pageOf("1. $$\n\t- x\n\t$$\n2. b"), `<ol><li>${mathsBlock("- x")}</li><li><p>b</p></li></ol>`);
+	assert.equal(pageOf("` a\n$$\n- b\n$$\nc `"), "<p><code>a $$ - b $$ c</code></p>");
 	assert.equal(pageOf("$$\nx\n>= 0\n$$"), mathsBlock("x\n>= 0"), "no quote");
 	assert.equal(pageOf("> $$\n> x\n> >= 0\n> $$"), `<blockquote>${mathsBlock("x\n>= 0")}</blockquote>`);
+	assert.equal(
+		pageOf("> $$\n> %% x\n>\n> y\n> $$\n\nend"),
+		`<blockquote>${mathsBlock("%% x\n\ny")}</blockquote><p>end</p>`,
+	);
+	const inList = "1. $$\n    - x\n\n    y\n    $$\n\n    a %% b %%";
+	const list = `<ol><li>${mathsBlock("- x\n\n y")}<p>a</p></li></ol>`;
+	assert.equal(pageOf(inList), list, "the text after it is not code");
+	assert.equal(pageOf(inList.replace(/^/gm, "> ")), `<blockquote>${list}</blockquote>`);
+	const next = "\n\n$$\nz\n$$";
+	assert.equal(pageOf((inList + next).replace(/^/gm, "> ")), `<blockquote>${list}${mathsBlock("z")}</blockquote>`);
 	assert.equal(pageOf("    kill $$\n\n    echo $$"), code("kill $$\n\necho $$"));
 	assert.equal(pageOf("$$\n$$"), mathsBlock(""));
 	assert.equal(pageOf("Then $$ one.\n\nAnd $$ two."), "<p>Then $$ one.</p><p>And $$ two.</p>");
@@ -707,6 +726,20 @@ test("a cell holds text, whatever it starts with", () => {
 	const cells = ["1)", "2.", "#", "***", "```", "~~~", "+", "---", "- - -"];
 	const rows = cells.map((cell) => `|${cell}|x|\n`).join("");
 	assert.equal(pageOf(`|a|b|\n|-|-|\n${rows}`), table(["a", "b"], ...cells.map((cell) => [cell, "x"])));
+});
+
+test("a line of a formula in a quote is not a quote in that quote", () => {
+	assert.equal(
+		pageOf("> $$x\n> > 0$$ a\n> > \t`b` %% c %%"),
+		`<blockquote>${mathsBlock("x\n> 0")}<p>a</p><blockquote>${code("`b` %% c %%")}</blockquote></blockquote>`,
+	);
+});
+
+test("two prices with dollar signs in a quote do not make a formula of the text between them", () => {
+	assert.equal(
+		pageOf("> Lunch is $$ per head\n>\n> 1. Dinner is $$ per head\n>\n>     Booked %% ask first %% for six"),
+		"<blockquote><p>Lunch is $$ per head</p><ol><li><p>Dinner is $$ per head</p><p>Booked  for six</p></li></ol></blockquote>",
+	);
 });
 
 test("a table whose header has a cell too few is a table like any other", () => {
