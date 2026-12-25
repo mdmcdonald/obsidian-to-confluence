@@ -152,6 +152,8 @@
   part of the pattern.
 * Keep a note published when its page was deleted in Confluence. Before, it was set to
   `connie-publish: false`. The page is created again.
+* Leave a note out when its `connie-publish: false` is added while a publish runs, also when there is a
+  slip in its properties, and also when it is the landing note of a folder. Its text was published.
 * Leave a note out when its `connie-publish` is the text `"false"`, or `no` or `off`. Before, only
   `false` did that, and nothing said that the note was published.
 * Exclusion patterns: `drafts/` now matches at any depth, `/drafts` matches only at the top

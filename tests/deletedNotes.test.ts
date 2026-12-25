@@ -174,6 +174,18 @@ test("a note that is moved before a publish, and once more while it runs, keeps 
 	assert.equal(h.dc.page("n").id, id);
 });
 
+test("a note with a slip in its properties keeps its page when it is moved during a publish", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/n.md": "N" }, TRASH);
+	await h.publish();
+	const id = h.pageId("Docs/n.md");
+	h.edit("Docs/a.md", "A again");
+	h.write("Docs/n.md", `---\ntitle: Part 2: more\nconnie-page-id: "${id}"\n---\nN`);
+	h.whenWriting("a", () => h.move("Docs/n.md", "Docs/Sub/n.md"));
+
+	await h.publish();
+	assert.deepEqual(h.dc.trashedTitles(), []);
+});
+
 test("the page of a new note that is deleted while it is written goes with the next publish", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A" }, TRASH);
 	await h.publish();

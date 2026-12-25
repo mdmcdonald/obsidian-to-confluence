@@ -179,6 +179,26 @@ test("a note deleted during a publish is reported as that", async () => {
 	assert.match(failedFiles[0].reason, /moved or deleted during the publish/);
 });
 
+test("a note that its author withdraws during a publish is not published, also with a slip in its properties", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/n.md": "N" }, { batchSize: 1 });
+	h.whenWriting("a", () => h.write("Docs/n.md", "---\nconnie-publish: false\ntitle: Part 2: more\n---\nPrivate"));
+	const results = await h.publish();
+	assert.deepEqual(h.dc.titles(), ["Home", "a"]);
+	assert.deepEqual(problemsOf(results), ["note-unreadable: Docs/n.md"]);
+	assert.deepEqual(failedPaths(results), ["Docs/n.md"]);
+});
+
+test("a landing note that its author withdraws during a publish is not published with a note below it", async () => {
+	const h = await startPlugin({ "Docs/Sub/README.md": "R", "Docs/Sub/a.md": "A", "Docs/z.md": "Z" });
+	h.onRead = (path) => {
+		if (path === "Docs/z.md")
+			h.write("Docs/Sub/README.md", { frontmatter: { "connie-publish": false }, body: "Private" });
+	};
+	assert.deepEqual(failedPaths(await h.publish("Docs/Sub/a.md")), []);
+	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"]);
+	assert.doesNotMatch(h.dc.page("Sub").body, /Private/);
+});
+
 test("the other notes of a folder are published when its landing note is deleted meanwhile", async () => {
 	for (const isNew of [true, false]) {
 		const h = await startPlugin(
