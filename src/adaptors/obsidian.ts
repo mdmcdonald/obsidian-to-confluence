@@ -205,22 +205,30 @@ export default class ObsidianAdaptor implements NoteLoader {
 	 * as if its note were gone.
 	 */
 	async checkUnparsedNotes(report: ReportDiagnostic): Promise<void> {
-		for (const file of this.vault.getMarkdownFiles()) {
-			const cache = this.metadataCache.getCache(file.path);
-			if (cache && (cache.frontmatter || cache.sections?.[0]?.type !== "yaml")) continue;
-			const text = await this.readOrHoldBack(file.path, report);
-			if (text === undefined) continue;
-			const { frontmatter } = getFrontMatterInfo(text);
-			const pageId = /^connie-page-id:\s*["']?(\d+)/m.exec(frontmatter)?.[1];
-			const choice = /^connie-publish:\s*(?:(true)|["']?(?:false|no|off))\b/im.exec(frontmatter);
-			this.unparsed.set(file.path, { "connie-page-id": pageId, "connie-publish": choice && choice[1] !== undefined });
-			if (!cache) continue;
-			try {
-				readYaml(frontmatter);
-			} catch (error) {
-				this.holdBack(file.path, error, report);
-			}
+		for (const path of this.allNotes()) await this.checkUnparsedNote(path, report);
+	}
+
+	private async checkUnparsedNote(path: string, report: ReportDiagnostic): Promise<void> {
+		const cache = this.metadataCache.getCache(path);
+		if (cache && (cache.frontmatter || cache.sections?.[0]?.type !== "yaml")) return;
+		const text = await this.readOrHoldBack(path, report);
+		if (text === undefined) return;
+		const { frontmatter } = getFrontMatterInfo(text);
+		const pageId = /^connie-page-id:\s*["']?(\d+)/m.exec(frontmatter)?.[1];
+		const choice = /^connie-publish:\s*(?:(true)|["']?(?:false|no|off))\b/im.exec(frontmatter);
+		this.unparsed.set(path, { "connie-page-id": pageId, "connie-publish": choice && choice[1] !== undefined });
+		if (!cache) return;
+		try {
+			readYaml(frontmatter);
+		} catch (error) {
+			this.holdBack(path, error, report);
 		}
+	}
+
+	/** Whether a note is published at this moment. Its author can have changed that since the publish began. */
+	async isStillPublished(path: string, report: ReportDiagnostic): Promise<boolean> {
+		if (this.publishStatus(path) === "published") await this.checkUnparsedNote(path, report);
+		return this.publishStatus(path) === "published";
 	}
 
 	/** The text of a note, or undefined when it cannot be read, which holds the note back. */

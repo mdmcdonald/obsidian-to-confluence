@@ -179,8 +179,10 @@ export class PublishSet {
 				notConverted.set(path, errorText(error));
 			}
 		};
+		const isPublished = (path: string) =>
+			this.vault.isStillPublished(path, (diagnostic) => this.recordDiagnostic(diagnostic));
 		for (const path of paths) {
-			if (this.vault.publishStatus(path) !== "published") continue;
+			if (!(await isPublished(path))) continue;
 			inBatch.add(path);
 			await load(path);
 		}
@@ -188,7 +190,10 @@ export class PublishSet {
 		// this batch leaves out as well, or their folders would look as if they had
 		// none. The publisher decides whether their content is written.
 		for (const path of new Set([...files.keys()].flatMap((path) => this.index.landingNotesAbove(path)))) {
-			if (!inBatch.has(path)) await load(path);
+			if (!inBatch.has(path)) {
+				if (await isPublished(path)) await load(path);
+				else notConverted.set(path, "It is not published any more.");
+			}
 			if (notConverted.has(path)) files.set(path, this.convert(this.withoutContent(path)));
 		}
 		const tree = buildTree([...files.values()], { folderFileAdf: folderFile, index: this.index });
