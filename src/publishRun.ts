@@ -357,10 +357,13 @@ export class PublishRun {
 			return { orphansHandled: null, warning };
 		}
 
+		// A note can have been moved since the publish began, and takes its page along.
+		await vault.checkUnparsedNotes(() => undefined);
 		const paths = [...notes.paths, ...vault.heldBackNotes()];
+		const carriers = [...paths, ...vault.notesWithStatus("published")];
 		const orphans = this.records.findOrphans({
 			paths: new Set(paths),
-			pageIds: new Set([...paths.flatMap((path) => vault.pageIdOf(path) ?? []), ...publisher.pageIds.values()]),
+			pageIds: new Set([...carriers.flatMap((path) => vault.pageIdOf(path) ?? []), ...publisher.pageIds.values()]),
 			parentPageId: settings.confluenceParentId,
 			isFolderPending: (path) => {
 				const folderPage = notes.index.folderPageAfter(path);

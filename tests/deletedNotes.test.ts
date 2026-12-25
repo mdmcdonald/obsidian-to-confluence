@@ -10,6 +10,16 @@ import { failedPaths, failure, PARENT_ID, publishedPaths, startPlugin, type Harn
 
 const TRASH = { onDeletedNote: "trash" } as const;
 
+/** Do something once, when the text of a page arrives in Confluence. */
+function whenWriting(h: Harness, pageId: string, change: () => void): void {
+	h.dc.intercept = ({ method, path }) => {
+		if (method !== "PUT" || path !== `/api/content/${pageId}`) return undefined;
+		h.dc.intercept = undefined;
+		change();
+		return undefined;
+	};
+}
+
 test("a deleted note's page is trashed and forgotten", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
 	await h.publish();
@@ -149,6 +159,20 @@ test("a moved note keeps its page when publishing it fails", async () => {
 
 	assert.deepEqual(failedPaths(results), ["Docs/b2.md"]);
 	assert.equal(page.trashed, false);
+});
+
+test("a note that is moved before a publish, and once more while it runs, keeps its page", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/n.md": "N" }, { ...TRASH, batchSize: 1 });
+	await h.publish();
+	const id = h.pageId("Docs/n.md");
+	h.edit("Docs/a.md", "A again");
+	h.move("Docs/n.md", "Docs/Sub/n.md");
+	whenWriting(h, h.pageId("Docs/a.md"), () => h.move("Docs/Sub/n.md", "Docs/Other/n.md"));
+
+	await h.publish();
+	assert.deepEqual(h.dc.trashedTitles(), []);
+	assert.deepEqual((await h.publish()).failedFiles, []);
+	assert.equal(h.dc.page("n").id, id);
 });
 
 test("a page someone already removed in Confluence is forgotten, not reported as a failure", async () => {
