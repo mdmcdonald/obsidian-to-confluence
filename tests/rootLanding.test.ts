@@ -184,13 +184,14 @@ test("a parent page that cannot be read ends the publish before anything is writ
 	assert.deepEqual(h.dc.titles(), ["Home"]);
 });
 
-test("a mention in the root landing note is a mention on the parent page", async () => {
+test("a note looks the same on the parent page as on a page of its own", async () => {
+	const note = "Ask [Ann](mention:abc) or [the board](obsidian://open?vault=x) for\nthe plan at https://example.com/";
 	const h = await startPlugin(
-		{ "Docs/README.md": "Ask [Ann](mention:abc)", "Docs/a.md": "Ask [Ann](mention:abc)", "Docs/b.md": "B" },
+		{ "Docs/README.md": note, "Docs/a.md": note, "Docs/b.md": "B" },
 		{ publishRootLanding: true },
 	);
 	await h.publish();
-	assert.match(h.dc.page("a").body, /<ri:user ri:userkey="abc" \/>/);
+	assert.match(h.dc.page("a").body, /<ri:user ri:userkey="abc" \/>.* or the board for<br \/>the plan at <a /);
 	assert.equal(h.dc.page("Home").body, h.dc.page("a").body);
 });
 
