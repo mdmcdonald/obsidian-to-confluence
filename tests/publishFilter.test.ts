@@ -147,6 +147,12 @@ test("a note in the publish folder is published unless a pattern or its author s
 	assert.equal(status("Docs/a.md"), "published");
 	assert.equal(status("Docs/_drafts/a.md"), "excluded");
 	assert.equal(status("Docs/a.md", { "connie-publish": false }), "opted-out");
+	for (const no of ["false", " False ", "no", "OFF"]) {
+		assert.equal(status("Docs/a.md", { "connie-publish": no }), "opted-out", `the text "${no}"`);
+	}
+	for (const other of ["", null, "nothing"]) {
+		assert.equal(status("Docs/a.md", { "connie-publish": other }), "published", `the value ${other}`);
+	}
 	assert.equal(status("Other/a.md"), "out-of-scope");
 	assert.equal(status("Docs-old/a.md"), "out-of-scope");
 });
