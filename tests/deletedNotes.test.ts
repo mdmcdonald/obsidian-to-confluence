@@ -186,6 +186,56 @@ test("a note with a slip in its properties keeps its page when it is moved durin
 	assert.deepEqual(h.dc.trashedTitles(), []);
 });
 
+/** Ways to take a landing note back. */
+const WITHDRAWALS: Record<string, (h: Harness) => unknown> = {
+	deleted: (h) => h.remove("Docs/Sub/README.md"),
+	"opted out": (h) => h.write("Docs/Sub/README.md", { frontmatter: { "connie-publish": false }, body: "Private" }),
+};
+
+for (const [change, withdraw] of Object.entries(WITHDRAWALS)) {
+	test(`the text of a landing note that is ${change} goes, whatever happened to the publishes before`, async () => {
+		for (const onDeletedNote of ["trash", "report", "off"] as const) {
+			for (const trouble of ["slip", "refused page", "refused title"]) {
+				const what = `${trouble}, ${onDeletedNote}`;
+				const frontmatter = trouble === "refused title" ? { "connie-title": "People" } : {};
+				const h = await startPlugin(
+					{ "Docs/Sub/README.md": { frontmatter, body: "Private" }, "Docs/Sub/a.md": "A", "Docs/z.md": "Z" },
+					{ onDeletedNote },
+				);
+				await h.publish();
+				if (trouble === "slip") {
+					h.write("Docs/Sub/README.md", "---\ntitle: Part 2: more\n---\nPrivate");
+					await h.publish();
+					withdraw(h);
+				} else {
+					withdraw(h);
+					h.dc.intercept = ({ method, body }) =>
+						method === "PUT" && body?.title === "Sub" ? failure(500, "Busy") : undefined;
+					await h.publish();
+					h.dc.intercept = undefined;
+				}
+
+				await h.publish();
+				assert.doesNotMatch(h.dc.page("Sub").body, /Private/, what);
+				assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"], what);
+				assert.deepEqual((await h.publish()).published, [], `${what}: once is enough`);
+			}
+		}
+	});
+}
+
+test("a landing note that was moved and cannot be published does not hold up the notes next to it", async () => {
+	const landing = "---\ntitle: Overview\n---\nR";
+	const h = await startPlugin({ "Docs/Sub/README.md": landing, "Docs/Sub/a.md": "A", "Docs/z.md": "Z" });
+	await h.publish();
+	h.dc.page("Overview").lastEditor = "someone-else";
+	h.move("Docs/Sub/README.md", "Docs/overview.md");
+	await h.publish();
+	assert.deepEqual(h.dc.breadcrumb("a").slice(-2), ["Sub", "a"]);
+	const results = await h.publish();
+	assert.deepEqual([publishedPaths(results), failedPaths(results)], [[], ["Docs/overview.md"]]);
+});
+
 test("the page of a new note that is deleted while it is written goes with the next publish", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A" }, TRASH);
 	await h.publish();

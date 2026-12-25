@@ -126,6 +126,9 @@
   it or reporting it on every publish.
 * Keep track of a page that is made or written while its note is moved or deleted. Before, it stayed in
   Confluence and nothing mentioned it, and its labels counted as labels that people had added.
+* When a landing note is deleted or left out, its text goes from the page of its folder, even if a
+  publish before that failed or the note had a slip in its properties. The text could stay there for
+  good.
 * Say in the results when the removal limit stopped a clean-up, and which setting raises it.
 * Work out which notes to publish from the current exclusion list, not the one read by the
   previous publish.
