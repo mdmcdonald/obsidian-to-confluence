@@ -12,10 +12,11 @@ const FOLDER = { "Docs/Sub/a.md": "A", "Docs/Sub/b.md": "B", "Docs/x/c.md": "C",
 const READ_LATE = { titleSource: "filename" } as const;
 
 test("each page is written once, however many batches need its folder", async () => {
-	const h = await startPlugin(FOLDER, { batchSize: 1 });
+	const notes = { ...FOLDER, "Docs/x/d.md": "D" };
+	const h = await startPlugin(notes, { batchSize: 1 });
 	const results = await h.publish();
 	assert.deepEqual(results.failedFiles, []);
-	assert.deepEqual(publishedPaths(results), Object.keys(FOLDER));
+	assert.deepEqual(publishedPaths(results), Object.keys(notes));
 	for (const title of ["Sub", "x", "a"]) assert.equal(h.dc.bodyWrites(h.dc.page(title).id), 1, title);
 });
 
@@ -302,7 +303,7 @@ test("a landing note that gets another name makes room for its folder's page", a
 		const results = await h.publish();
 
 		assert.deepEqual(results.failedFiles, []);
-		assert.equal(new Set(publishedPaths(results)).size, results.published.length);
+		assert.equal(h.dc.bodyWrites(id), 1);
 		assert.equal(h.dc.page("overview").id, id);
 		assert.deepEqual(h.dc.breadcrumb("overview"), ["Home", "Sub", "overview"]);
 		assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "Deep", "b"]);
