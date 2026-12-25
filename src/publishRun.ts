@@ -280,7 +280,7 @@ export class PublishRun {
 		}
 	}
 
-	private record({ path, upload, ownLabels }: WrittenPage, publisher: StructuredPublisher): void {
+	private record({ path, upload, ownLabels, hash }: WrittenPage, publisher: StructuredPublisher): void {
 		const { vault, settings } = this.parts;
 		this.failures.delete(path);
 		this.unchanged.delete(path);
@@ -300,7 +300,7 @@ export class PublishRun {
 		this.records.add(path, {
 			pageId,
 			// An empty hash never matches, so the note is published again next time.
-			hash: isComplete ? publisher.notes.getHashFor(path) : "",
+			hash: isComplete ? hash : "",
 			labels: ownLabels,
 			parentId: publisher.parentIdOf(path),
 			...(pageId === settings.confluenceParentId ? { isParentPage: true as const } : {}),
