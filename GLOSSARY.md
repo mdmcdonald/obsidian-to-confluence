@@ -82,7 +82,7 @@ The tags that may become labels.
 _Avoid_: allowlist, taxonomy
 
 **Owned label**:
-A label that the plugin put on a page. It may take these away again, and never one that was on the page before.
+A label that the plugin put on a page. It may take these away again, and never one that was on the page before, unless it has no publish record of that page.
 
 ## Publishing
 

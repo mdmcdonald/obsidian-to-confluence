@@ -174,7 +174,7 @@ Removing blog posts must not put a blog post in danger. The plugin only looks pa
 
 ## 6. Commands
 
-Two buttons of the settings page become commands. Both wait until no publish is running.
+Two buttons of the settings page become commands. Neither runs while a publish or a check does: a message says so, and the command has to be given again.
 
 - **Clear the cache of Mermaid diagrams**, for diagrams that look wrong after an update of Obsidian.
 - **Forget what has been published to Confluence**: the next publish sends every note, and pages that have already lost their note are no longer found.
@@ -192,7 +192,7 @@ Two buttons of the settings page become commands. Both wait until no publish is 
 |---|---|
 | `--settings <file.json>` | Settings that differ from the defaults |
 | `--save <file.json>` | Keep the pages, to compare with later |
-| `--compare <file.json>` | List the pages that differ from kept ones: added, gone, and changed in title, place, labels or text |
+| `--compare <file.json>` | List the pages that differ from kept ones: added, gone, and changed in title, place, labels, attachments or text |
 
 It prints the notes published, failed, renamed and skipped, and a count of each kind of problem. It fails, with an exit code other than 0, when no note is published, when one fails, or when the second publish changes anything on the server.
 
