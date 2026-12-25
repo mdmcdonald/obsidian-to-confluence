@@ -45,7 +45,7 @@ export interface LandingConflict {
 
 /** The folders of the publish set, by their vault paths. */
 export interface DerivedStructure {
-	/** The deepest folder that holds every note. The configured parent page stands for it. */
+	/** The deepest folder that holds every note, readable or not. The configured parent page stands for it. */
 	root: string;
 	/** Every folder below the root, parents first. */
 	folders: string[];
@@ -72,9 +72,16 @@ export function isLandingFileName(fileName: string, folderName: string): boolean
  * Derive the folder hierarchy + per-folder landing file from the FULL set of
  * publishable file paths. Computed once over everything so the result is stable
  * regardless of which subset a batch publishes.
+ *
+ * @param notReadable notes that would be published if they could be read. The page tree starts
+ *   where it would with them: a slip in one note must not move the pages of the others, or
+ *   write another note into the parent page.
  */
-export function deriveStructure(allFilePaths: readonly string[]): DerivedStructure {
-	const root = commonFolderOf(allFilePaths);
+export function deriveStructure(
+	allFilePaths: readonly string[],
+	notReadable: readonly string[] = [],
+): DerivedStructure {
+	const root = commonFolderOf([...allFilePaths, ...notReadable]);
 	const folders = new Set<string>();
 	const landings = new Map<string, string>();
 	const landingConflicts: LandingConflict[] = [];

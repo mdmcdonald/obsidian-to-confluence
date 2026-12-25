@@ -56,7 +56,7 @@ function whyNoRootLanding(root: string, folderToPublish: string): string {
 }
 
 export class PublishIndex {
-	/** The deepest folder that holds every note. The configured parent page stands for it. */
+	/** The deepest folder that holds every note, readable or not. The configured parent page stands for it. */
 	readonly root: string;
 	/** The note written into the configured parent page, if any. */
 	readonly rootLanding: string | undefined;
@@ -84,11 +84,23 @@ export class PublishIndex {
 	/**
 	 * @param parentPageTitle the configured parent page's title, given only when
 	 *   the root landing note may be written into that page.
+	 * @param notReadable see deriveStructure.
 	 */
-	constructor(notes: readonly NoteSource[], settings: TitleSettings, parentPageTitle?: string) {
-		const structure = deriveStructure(notes.map(({ path }) => path));
+	constructor(
+		notes: readonly NoteSource[],
+		settings: TitleSettings,
+		parentPageTitle?: string,
+		notReadable: readonly string[] = [],
+	) {
+		const structure = deriveStructure(
+			notes.map(({ path }) => path),
+			notReadable,
+		);
 		const { root, landings } = structure;
-		const lacksRootLanding = settings.publishRootLanding && notes.length > 0 && !landings.has(root);
+		const canBeRootLanding = (path: string) =>
+			parentOf(path) === root && isLandingFileName(baseName(path), baseName(root));
+		const lacksRootLanding =
+			settings.publishRootLanding && notes.length > 0 && !landings.has(root) && !notReadable.some(canBeRootLanding);
 		if (parentPageTitle === undefined) landings.delete(root);
 		this.root = root;
 		this.landings = landings;
