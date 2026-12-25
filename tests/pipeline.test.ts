@@ -245,6 +245,23 @@ test("a quote stays in its list item when the marker has a line of its own", () 
 	);
 });
 
+test("a quote stays in its list item when a tab follows the marker", () => {
+	const quote = "<blockquote><p>quote</p></blockquote>";
+	for (const indent of ["    ", "\t"]) {
+		const page = `<ol><li><p>a</p>${quote}</li><li><p>b</p></li></ol>`;
+		assert.equal(pageOf(`1.\ta\n${indent}> quote\n2.\tb`), page);
+		assert.equal(
+			pageOf(`- x\n    -\ta\n    ${indent}> quote\n    -\tb`),
+			`<ul><li><p>x</p><ul><li><p>a</p>${quote}</li><li><p>b</p></li></ul></li></ul>`,
+		);
+	}
+	const nested = "<ul><li><p>c</p><ul><li><p>d</p></li></ul></li></ul>";
+	assert.equal(
+		pageOf("1. a\n\t> - c\n\t> \t- d\n2. b"),
+		`<ol><li><p>a</p><blockquote>${nested}</blockquote></li><li><p>b</p></li></ol>`,
+	);
+});
+
 test("a callout becomes the closest macro, with its title", () => {
 	assert.equal(pageOf("> [!note] My **title**\n> body"), macro("note", "My title", "<p>body</p>"));
 	assert.equal(pageOf("> [!danger]\n> body"), macro("warning", "Danger", "<p>body</p>"));
