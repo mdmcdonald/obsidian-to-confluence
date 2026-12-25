@@ -212,19 +212,17 @@ function renderLink(link: PageLink): string {
  */
 function renderMetadataPanel(fields: MetaField[], context: StorageFormatOptions): string {
 	const rows = fields
-		.filter((f) => f.values && f.values.length > 0)
-		.map((f) => {
-			const vals = f.values
+		.map(({ label, values }) => {
+			const cell = values
 				.map(({ text, link, url }) => {
 					if (link) return renderLink(link);
 					const marks = url === undefined ? [] : [{ type: "link", attrs: { href: url } }];
 					return convertInlineContent([{ type: "text", text, marks }], context);
 				})
 				.join(", ");
-			return `<tr><th><p>${escapeHtml(f.label)}</p></th><td><p>${vals}</p></td></tr>`;
+			return `<tr><th><p>${escapeHtml(label)}</p></th><td><p>${cell}</p></td></tr>`;
 		})
 		.join("");
-	if (!rows) return "";
 	return macro("details", {}, `<ac:rich-text-body><table><tbody>${rows}</tbody></table></ac:rich-text-body>`);
 }
 

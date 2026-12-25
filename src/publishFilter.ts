@@ -7,6 +7,7 @@
  */
 
 import { foldersAbove, isPathInFolder, relativeTo } from "./paths";
+import type { Frontmatter } from "./propertyLists";
 
 /** A compiled predicate: true when the (publish-folder-relative) path is excluded. */
 export type ExcludePredicate = (relativePath: string) => boolean;
@@ -170,8 +171,6 @@ export interface PublishScope {
 	unreadable: ReadonlySet<string>;
 }
 
-type Frontmatter = Readonly<Record<string, unknown>>;
-
 /** Excalidraw keeps drawings in markdown files that hold compressed JSON. */
 function isDrawing(path: string, frontmatter: Frontmatter | undefined): boolean {
 	return /\.excalidraw(\.md)?$/i.test(path) || frontmatter?.["excalidraw-plugin"] !== undefined;
@@ -205,7 +204,7 @@ export function publishStatus(
 	return (cache.frontmatter?.["connie-content-type"] ?? "page") === "page" ? "published" : "not-a-page";
 }
 
-/** Why a note that was asked for by name is not published, for the results. */
+/** Why a note is not published, in the words that the results and the report of the check use. */
 export const NOT_PUBLISHED_REASON: Record<Exclude<PublishStatus, "published">, string> = {
 	"not-a-note": "This file is a drawing or the generated check report, which are never published.",
 	"not-indexed": "Obsidian has not indexed this note yet. Try again in a moment.",

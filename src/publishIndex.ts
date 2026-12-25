@@ -20,11 +20,10 @@ import {
 import { groupBy } from "./collections";
 import { makeDiagnostic, type Diagnostic } from "./diagnostics";
 import { baseName, foldersAbove, noteName, parentOf } from "./paths";
+import type { Frontmatter } from "./propertyLists";
 import type { ObsidianPluginSettings } from "./settings";
 import { stripQuotes } from "./text";
 import { resolveTitle, titleKey, withTitleSuffix, type ResolvedTitle } from "./titleResolution";
-
-type Frontmatter = Readonly<Record<string, unknown>>;
 
 /** One publishable note, as read from the vault. */
 export interface NoteSource {

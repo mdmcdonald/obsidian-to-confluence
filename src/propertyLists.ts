@@ -4,6 +4,9 @@
  */
 import { stringList, withoutNamespace } from "./text";
 
+/** The properties of a note, as Obsidian reads them. */
+export type Frontmatter = Readonly<Record<string, unknown>>;
+
 export interface PropertyLine {
 	/** The property's name, as in the notes. */
 	property: string;
@@ -49,7 +52,7 @@ export function parsePropertyLines(lines: readonly string[]): PropertyLine[] {
 }
 
 /** The values of a property that a note has itself: every object also has a "constructor". */
-export function valuesOf(frontmatter: Readonly<Record<string, unknown>> | undefined, property: string): string[] {
+export function valuesOf(frontmatter: Frontmatter | undefined, property: string): string[] {
 	const isOwn = frontmatter !== undefined && Object.prototype.hasOwnProperty.call(frontmatter, property);
 	return isOwn ? stringList(frontmatter[property]) : [];
 }

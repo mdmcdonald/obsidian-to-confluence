@@ -284,7 +284,7 @@ export class StructuredPublisher {
 		try {
 			await this.notes.vault.savePageId(path, pageId);
 		} catch (error) {
-			// The record knows the page as well, as long as the note keeps its path.
+			// Only the title leads to its page until the id can be written, so try again next time.
 			this.incomplete.add(path);
 			this.notes.recordDiagnostic(makeDiagnostic("page-id-not-saved", path, pageId, errorText(error)));
 		}

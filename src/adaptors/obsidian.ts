@@ -17,10 +17,9 @@ import {
 	type PublishScope,
 	type PublishStatus,
 } from "../publishFilter";
+import type { Frontmatter } from "../propertyLists";
 import type { ObsidianPluginSettings } from "../settings";
 import { errorText } from "../text";
-
-export type Frontmatter = Readonly<Record<string, unknown>>;
 
 export type ReportDiagnostic = (diagnostic: Diagnostic) => void;
 

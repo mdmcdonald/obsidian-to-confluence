@@ -5,7 +5,7 @@
  */
 import { wikilinkValue } from "./linkSyntax";
 import { baseName } from "./paths";
-import { valuesOf, type PropertyLine } from "./propertyLists";
+import { valuesOf, type Frontmatter, type PropertyLine } from "./propertyLists";
 import { stripQuotes, withoutNamespace } from "./text";
 
 /** Confluence truncates long labels; 255 is the documented ceiling. */
@@ -44,7 +44,7 @@ function termOf(value: string): string {
  *   is empty, every tag is. The values of other properties are never checked.
  */
 export function derivePageLabels(
-	frontmatter: Readonly<Record<string, unknown>>,
+	frontmatter: Frontmatter,
 	lines: readonly PropertyLine[],
 	vocabulary: ReadonlySet<string>,
 ): { labels: string[]; dropped: string[] } {

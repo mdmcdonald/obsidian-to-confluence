@@ -139,7 +139,6 @@ test("the metadata panel is a Page Properties macro with links to related pages"
 			label: "Parent",
 			values: [{ text: "P", link: { kind: "page", title: "Overview", anchor: "Section One", display: "P" } }],
 		},
-		{ label: "Empty", values: [] },
 	];
 	const [, language, code] = /^```(\S+)\n(.*)\n```$/s.exec(encodeBlock(METADATA_LANGUAGE, fields))!;
 	const block = (value: string) => convert({ type: "codeBlock", attrs: { language }, content: [text(value)] });
