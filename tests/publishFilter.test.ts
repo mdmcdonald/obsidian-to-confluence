@@ -205,7 +205,9 @@ test("a YAML list file reads the top-level exclude: block", () => {
 		"include:",
 		"  - not-an-exclusion",
 	].join("\n");
-	assert.deepEqual(patternsIn(yaml), ["_templates/**", "**/*.canvas", "drafts/**"]);
+	for (const text of [yaml, yaml.replace(/\n/g, "\r\n")]) {
+		assert.deepEqual(patternsIn(text), ["_templates/**", "**/*.canvas", "drafts/**"]);
+	}
 });
 
 test("a YAML flow-style exclude list is read on one line", () => {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseMarkdownToADF } from "@markdown-confluence/lib/dist/MdToADF.js";
 import { missingText } from "../src/missingText";
+import { completePage } from "../src/parsedPage";
 import { encodeMark } from "../src/sentinels";
 
 const page = (...texts: string[]) => ({ content: texts.map((text) => ({ content: [{ text }] })) });
@@ -9,6 +10,14 @@ const page = (...texts: string[]) => ({ content: texts.map((text) => ({ content:
 test("text that is not on the page is found, in the order of the note", () => {
 	assert.deepEqual(missingText("a\n\n- b\n- c\n\nd", page("a", "c")), ["b", "d"]);
 	assert.deepEqual(missingText("same\n\nsame", page("same")), ["same"], "one of two equal paragraphs is missing");
+});
+
+test("text that is not on the page is reported when the page is completed", () => {
+	const reported: string[] = [];
+	completePage(page("a"), "a\n\nb", "https://confluence.example.test", (...problem) =>
+		reported.push(problem.join(": ")),
+	);
+	assert.deepEqual(reported, ["content-dropped: b"]);
 });
 
 test("a short text that is missing does not hide or cause another", () => {

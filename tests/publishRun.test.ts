@@ -20,6 +20,29 @@ test("each page is written once, however many batches need its folder", async ()
 	for (const title of ["Sub", "x", "a"]) assert.equal(h.dc.bodyWrites(h.dc.page(title).id), 1, title);
 });
 
+test("what is published is recorded after each batch, in case Obsidian is closed before the last one", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, { batchSize: 1 });
+	let recorded: string[] = [];
+	h.dc.intercept = ({ method, body }) => {
+		if (method === "PUT" && body.title === "b") recorded = Object.keys(h.stored.publishedPages);
+		return undefined;
+	};
+	await h.publish();
+	assert.deepEqual(recorded, ["Docs/a.md"]);
+});
+
+test("the results name the pages whose labels changed", async () => {
+	const h = await startPlugin({ "Docs/a.md": { frontmatter: { tags: ["radar"] } }, "Docs/b.md": "B" });
+	const { published } = await h.publish();
+	assert.deepEqual(
+		published.map(({ path, labelsChanged }) => [path, labelsChanged]),
+		[
+			["Docs/a.md", true],
+			["Docs/b.md", false],
+		],
+	);
+});
+
 test("publishing one note leaves its folder's landing page alone", async () => {
 	const h = await startPlugin(FOLDER);
 	await h.publish();
@@ -35,6 +58,20 @@ test("publishing one note first also writes the landing page of its folder", asy
 	await h.publish("Docs/Sub/a.md");
 	assert.match(h.dc.page("Sub").body, /Landing/);
 	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"]);
+});
+
+test("publishing one note also completes the landing page of its folder", async () => {
+	const h = await startPlugin(
+		{ "Docs/Sub/README.md": "[script](run.py)", "Docs/Sub/run.py": "1", "Docs/Sub/a.md": "A", "Docs/z.md": "Z" },
+		{ attachLinkedFiles: true },
+	);
+	h.dc.intercept = ({ method, path }) =>
+		method === "POST" && path.endsWith("/child/attachment") ? failure(413, "too large") : undefined;
+	await h.publish();
+	assert.equal(h.dc.page("Sub").attachments.length, 0);
+	h.dc.intercept = undefined;
+	await h.publish("Docs/Sub/a.md");
+	assert.equal(h.dc.page("Sub").attachments.length, 1);
 });
 
 test("a move that Confluence rejects is reported and tried again", async () => {

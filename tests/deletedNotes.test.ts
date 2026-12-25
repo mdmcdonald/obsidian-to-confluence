@@ -139,6 +139,15 @@ test("notes move with their folder page when it loses the landing note that titl
 	assert.deepEqual(h.dc.trashedTitles(), ["Radar Overview"]);
 });
 
+test("a folder page whose title could not be looked up is not trashed with its landing note", async () => {
+	const h = await startPlugin({ "Docs/Sub/README.md": "Landing", "Docs/Sub/a.md": "A", "Docs/z.md": "Z" }, TRASH);
+	await h.publish();
+	h.remove("Docs/Sub/README.md");
+	h.dc.intercept = ({ query }) => (query.get("title") === "Sub" ? failure(500, "down") : undefined);
+	await h.publish();
+	assert.deepEqual(h.dc.trashedTitles(), []);
+});
+
 test("a folder page is trashed with its landing note when the whole folder is deleted", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/Sub/README.md": "Landing", "Docs/Sub/b.md": "B" }, TRASH);
 	await h.publish();
@@ -246,6 +255,28 @@ test("a page someone already removed in Confluence is forgotten, not reported as
 	assert.deepEqual(first.orphansHandled?.alreadyGone, [id]);
 	assert.deepEqual(first.orphansHandled?.failed, []);
 	assert.equal(second.orphansHandled ?? null, null);
+});
+
+test("a page that cannot be looked up is not taken for one that is gone", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
+	await h.publish();
+	const id = h.pageId("Docs/b.md");
+	h.remove("Docs/b.md");
+	h.dc.intercept = ({ path }) => (path === `/api/content/${id}` ? failure(500, "down") : undefined);
+	assert.deepEqual((await h.publish()).orphansHandled?.failed, [id]);
+
+	h.dc.intercept = undefined;
+	assert.deepEqual((await h.publish()).orphansHandled?.removed, [id], "the next publish retries");
+});
+
+test("nothing happens to the pages of deleted notes by default, nor when they are to be trashed later", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" });
+	await h.publish();
+	h.remove("Docs/b.md");
+	assert.equal((await h.publish()).orphansHandled, null);
+	await h.configure(TRASH);
+	await h.publish();
+	assert.deepEqual(h.dc.trashedTitles(), []);
 });
 
 test("a 404 that did not come from Confluence does not make the plugin forget a page", async () => {

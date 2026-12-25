@@ -36,6 +36,7 @@ interface Reply {
 }
 
 export const PARENT_ID = "100";
+const SPACE_KEY = "DOCS";
 const SERVICE_ACCOUNT = "publisher";
 
 export class MockDataCenter {
@@ -149,10 +150,13 @@ export class MockDataCenter {
 	private handle({ method, path, query, body }: MockRequest): Reply {
 		if (path === "/api/user/current") return { status: 200, json: { username: SERVICE_ACCOUNT } };
 		if (path === "/api/content" && method === "GET") {
-			const results = this.withTitle(query.get("title"), query.get("type")).map((p) => this.describe(p));
-			return { status: 200, json: { results } };
+			// The server allows it, and gives the pages of every space.
+			if (!query.has("spaceKey")) return failure(500, "Unmodelled request: a title in all spaces");
+			const found = this.withTitle(query.get("title"), query.get("type"));
+			return { status: 200, json: { results: found.map((page) => this.expanded(page, query.get("expand") ?? "")) } };
 		}
 		if (path === "/api/content" && method === "POST") {
+			if (body.space?.key !== SPACE_KEY) return failure(400, "A space is required");
 			if (this.titleTaken(body.title, body.type)) return failure(400, "A page with this title already exists");
 			const page = this.addPage({ type: body.type, title: body.title, body: body.body?.storage?.value ?? "" });
 			page.parent = (this.usesAncestorsOnCreate && body.ancestors?.at(-1)?.id) || this.newPageParent;
@@ -167,7 +171,9 @@ export class MockDataCenter {
 	}
 
 	private handlePage(page: MockPage, rest: string, method: string, query: URLSearchParams, body: any): Reply {
-		if (rest === "" && method === "GET") return { status: 200, json: this.describe(page) };
+		if (rest === "" && method === "GET") {
+			return { status: 200, json: this.expanded(page, query.get("expand") ?? "space,version") };
+		}
 		if (rest === "" && method === "PUT") {
 			if (body.version?.number !== page.version + 1) return failure(409, "Version must be incremented on update");
 			if (this.titleTaken(body.title, page.type, page.id)) return failure(400, "A page with this title already exists");
@@ -237,12 +243,20 @@ export class MockDataCenter {
 		return parent ? [...this.ancestorsOf(parent), parent] : [];
 	}
 
+	/** A page with only those parts that the request names. */
+	private expanded(page: MockPage, expand: string) {
+		const asked = expand.split(",").map((part) => part.split(".")[0]);
+		return Object.fromEntries(
+			Object.entries(this.describe(page)).filter(([part]) => ["id", "type", "title", ...asked].includes(part)),
+		);
+	}
+
 	private describe(page: MockPage) {
 		return {
 			id: page.id,
 			type: page.type,
 			title: page.title,
-			space: { key: "DOCS" },
+			space: { key: SPACE_KEY },
 			version: { number: page.version, by: { username: page.lastEditor } },
 			ancestors: this.ancestorsOf(page.id).map((id) => ({ id })),
 			body: { storage: { value: page.body, representation: "storage" } },

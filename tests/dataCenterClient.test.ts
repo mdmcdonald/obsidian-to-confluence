@@ -81,11 +81,12 @@ test("sends only the direct parent on an update", () =>
 
 test("joins list parameters, and leaves out missing ones", () =>
 	withServer(async (client, dc) => {
-		await client.content.getContent({ type: "page", title: "Q&A: 100% +1", expand: ["space", "version"] } as never);
+		const search = { spaceKey: "DOCS", title: "Q&A: 100% +1", type: undefined, expand: ["space", "version"] };
+		await client.content.getContent(search as never);
 		const { query } = dc.requests[0];
 		assert.equal(query.get("title"), "Q&A: 100% +1");
 		assert.equal(query.get("expand"), "space,version");
-		assert.equal(query.has("spaceKey"), false);
+		assert.equal(query.has("type"), false);
 	}));
 
 test("identifies people by user name, at every depth", () =>
