@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { hasContent, rootLandingRefusal } from "../src/rootLanding";
-import { problemsOf, startPlugin } from "./support/pluginHarness";
+import { failedPaths, problemsOf, startPlugin, type Harness } from "./support/pluginHarness";
 
 test("macros and images count as content, and blank markup does not", () => {
 	for (const body of ["", "<p />", "<p>&nbsp;</p><p><br /></p>"]) assert.equal(hasContent(body), false, body);
@@ -91,6 +91,69 @@ test("the check gives the root landing note the place that a publish gives it", 
 	assert.deepEqual([check.diagnostics, check.renames], [publish.diagnostics, publish.renamedFiles]);
 	assert.deepEqual(problemsOf(check), ["heading-not-found: Docs/README.md", "heading-not-found: Docs/radar/index.md"]);
 	assert.match(check.report, /`Docs\/README\.md` replaces the text of the parent page/);
+});
+
+test("the parent page and the page tree stay as they are while the note at the top cannot be read", async () => {
+	const top = "Docs/README.md";
+	const slips: Record<string, (h: Harness) => unknown> = {
+		"has invalid properties": (h) => h.write(top, "---\ntitle: Top: all of it\n---\nTop"),
+		"cannot be opened": (h) => h.unreadable.add(top),
+		"is not indexed yet": (h) => h.unindexed.add(top),
+	};
+	for (const publishRootLanding of [true, false]) {
+		for (const [slip, change] of Object.entries(slips)) {
+			const what = `${slip}, root landing ${publishRootLanding}`;
+			const h = await startPlugin(
+				{ [top]: "Top", "Docs/A/README.md": "Landing", "Docs/A/x.md": "X" },
+				{ publishRootLanding },
+			);
+			await h.publish();
+			const { body } = h.dc.page("Home");
+			change(h);
+
+			assert.deepEqual(
+				failedPaths(await h.publish(undefined, true)).filter((path) => path !== top),
+				[],
+				what,
+			);
+			assert.equal(h.dc.page("Home").body, body, what);
+			assert.deepEqual(h.dc.breadcrumb("x"), ["Home", "A", "x"], what);
+			const { diagnostics } = await h.publish("Docs/A/README.md");
+			assert.equal(h.dc.page("Home").body, body, `${what}, one note`);
+			assert.ok(!diagnostics.some(({ kind }) => kind === "root-landing-refused"), `${what}, there is a note`);
+		}
+	}
+});
+
+test("a note that cannot be read counts for the page tree when it would be published, and not otherwise", async () => {
+	for (const [other, choice, breadcrumb] of [
+		["Docs/private.md", false, ["Home", "x"]],
+		["Other/note.md", true, ["Home", "Docs", "A", "x"]],
+	] as const) {
+		for (const slip of ["has invalid properties", "is not indexed yet"]) {
+			const what = `${other} ${slip}`;
+			const h = await startPlugin(
+				{
+					"Docs/A/README.md": "Landing",
+					"Docs/A/x.md": "X",
+					[other]: { frontmatter: { "connie-publish": choice }, body: "O" },
+					...(choice ? { "Docs/b.md": "B" } : {}),
+				},
+				{ publishRootLanding: true },
+			);
+			await h.publish();
+			assert.deepEqual(h.dc.breadcrumb("x"), breadcrumb, what);
+			const { body } = h.dc.page("Home");
+			if (slip === "is not indexed yet") h.unindexed.add(other);
+			else h.write(other, `---\nconnie-publish: ${choice}\ntitle: Part 2: more\n---\nO`);
+
+			const results = await h.publish(undefined, true);
+			assert.deepEqual(h.dc.breadcrumb("x"), breadcrumb, what);
+			assert.equal(h.dc.page("Home").body, body, what);
+			const reported = [...failedPaths(results), ...results.diagnostics.map(({ sourcePath }) => sourcePath)];
+			assert.ok(reported.includes(other), `${what}: reported`);
+		}
+	}
 });
 
 test("a single note that is named like its folder is written into the parent page", async () => {

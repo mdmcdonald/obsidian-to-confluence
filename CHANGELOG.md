@@ -225,6 +225,10 @@
   pages of the unchanged notes in it move to the new page.
 * Write each folder page and the parent page once per publish, not once per batch, and count
   each note once in the results. Publishing one note leaves its folder's landing page alone.
+* When the note at the top of the publish folder cannot be read, such as a README with a slip in its
+  properties, the page tree still starts there. It could start at a folder below, whose README then
+  replaced the text of the parent page. The same applies to a note outside the folder that has
+  `connie-publish: true`. That note is reported as well.
 * Root landing page: use a note that has the name of the publish folder also when it is the only
   note.
 * Root landing page: fill an empty parent page that someone else made. Do not overwrite

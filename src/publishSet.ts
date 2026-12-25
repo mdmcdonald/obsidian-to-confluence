@@ -130,7 +130,7 @@ export class PublishSet {
 			if (text === undefined) continue;
 			notes.push({ path, frontmatter: vault.frontmatterOf(path), body: noteBody(text) });
 		}
-		const index = new PublishIndex(notes, settings, parentPageTitle);
+		const index = new PublishIndex(notes, settings, parentPageTitle, vault.notReadable());
 		const set = new PublishSet(vault, notes, index, vocabulary);
 		for (const diagnostic of [...found, ...index.diagnostics]) set.recordDiagnostic(diagnostic);
 		return set;

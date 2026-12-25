@@ -134,8 +134,9 @@ The plugin never overwrites these pages. It reports the note instead:
 
 - Every folder becomes a page. The text of that page is the folder's landing note: its `index`
   or `README` note, or the one with the name of the folder.
-- The page tree starts at the deepest folder that holds every published note. One published note
-  from outside **Folder to publish** can therefore put a new page above all others.
+- The page tree starts at the deepest folder that holds every published note, and every note that
+  would be published if it could be read. One published note from outside **Folder to publish** can
+  therefore put a new page above all others.
 - The plugin does not keep track of the page of a folder without a landing note. When you rename
   or empty such a folder, delete its old page in Confluence yourself. Before you choose another
   parent page in the same space, move the old pages below it.

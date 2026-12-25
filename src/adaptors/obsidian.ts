@@ -43,8 +43,11 @@ export default class ObsidianAdaptor implements NoteLoader {
 	private excludes: ExcludePredicate = () => false;
 	/** Notes that cannot be read, or whose frontmatter is not valid YAML (see checkUnparsedNotes). */
 	private readonly unreadable: Set<string> = new Set();
-	/** The page ids of notes whose frontmatter Obsidian does not give (see checkUnparsedNotes). */
-	private readonly unparsedPageIds: Map<string, string> = new Map();
+	/**
+	 * What notes whose frontmatter Obsidian does not give say in `connie-page-id` and
+	 * `connie-publish` (see checkUnparsedNotes).
+	 */
+	private readonly unparsed: Map<string, Frontmatter> = new Map();
 	/**
 	 * Notes whose `connie-page-id` is a page on another Confluence. The id is
 	 * ignored until this publish has found or made the page on this one.
@@ -112,9 +115,29 @@ export default class ObsidianAdaptor implements NoteLoader {
 		return this.allNotes().filter((path) => isHeldBack(this.publishStatus(path)));
 	}
 
-	/** Notes that would be published, as far as anyone can tell before Obsidian has indexed them. */
+	/** Notes that Obsidian has not indexed yet, and that somebody would miss. */
 	notIndexed(): string[] {
-		return this.notesWithStatus("not-indexed").filter((path) => !this.needsOptIn(path));
+		return this.notesWithStatus("not-indexed").filter((path) => this.isMissed(path));
+	}
+
+	/** Notes that would be published if they could be read. */
+	notReadable(): string[] {
+		const paths = [...this.notesWithStatus("unreadable"), ...this.notesWithStatus("not-indexed")];
+		return paths.filter((path) => this.wouldBePublished(path));
+	}
+
+	/** Whether a note that cannot be read now would be published if it could, as far as anyone can tell. */
+	private wouldBePublished(path: string): boolean {
+		const frontmatter = this.frontmatterOf(path) ?? this.unparsed.get(path);
+		return publishStatus(path, { frontmatter }, { ...this.scope, unreadable: new Set() }) === "published";
+	}
+
+	/**
+	 * Whether to report a note that cannot be read. One with `connie-publish: false` counts as
+	 * well, because the page that it had before stays as it is.
+	 */
+	private isMissed(path: string): boolean {
+		return !this.needsOptIn(path) || this.wouldBePublished(path);
 	}
 
 	/** Whether the vault still has this file. */
@@ -137,8 +160,7 @@ export default class ObsidianAdaptor implements NoteLoader {
 	}
 
 	private writtenPageId(path: string): string | undefined {
-		const frontmatter = this.frontmatterOf(path);
-		const id = frontmatter ? frontmatter["connie-page-id"] : this.unparsedPageIds.get(path);
+		const id = (this.frontmatterOf(path) ?? this.unparsed.get(path))?.["connie-page-id"];
 		return id == null || id === "" ? undefined : String(id);
 	}
 
@@ -179,9 +201,9 @@ export default class ObsidianAdaptor implements NoteLoader {
 
 	/**
 	 * Look into the notes whose frontmatter Obsidian does not give, because it has not
-	 * indexed them yet or because it is not valid YAML. In the second case an author's
-	 * `connie-publish: false` would go unseen, and writing the page id into the note
-	 * fails. Both kinds can have a page, which must not look as if its note were gone.
+	 * indexed them yet or because it is not valid YAML. In the second case writing the page id
+	 * into the note fails, so it is held back. Both kinds can have a page, which must not look
+	 * as if its note were gone.
 	 */
 	async checkUnparsedNotes(report: ReportDiagnostic): Promise<void> {
 		for (const file of this.vault.getMarkdownFiles()) {
@@ -191,7 +213,8 @@ export default class ObsidianAdaptor implements NoteLoader {
 			if (text === undefined) continue;
 			const { frontmatter } = getFrontMatterInfo(text);
 			const pageId = /^connie-page-id:\s*["']?(\d+)/m.exec(frontmatter)?.[1];
-			if (pageId !== undefined) this.unparsedPageIds.set(file.path, pageId);
+			const choice = /^connie-publish:\s*(?:(true)|["']?(?:false|no|off))\b/im.exec(frontmatter);
+			this.unparsed.set(file.path, { "connie-page-id": pageId, "connie-publish": choice && choice[1] !== undefined });
 			if (!cache) continue;
 			try {
 				readYaml(frontmatter);
@@ -211,11 +234,12 @@ export default class ObsidianAdaptor implements NoteLoader {
 		}
 	}
 
-	/** Leave a note out, and report it when it would have been published, as far as anyone can tell. */
+	/** Leave a note out, and report it when somebody would miss it. */
 	private holdBack(path: string, error: unknown, report: ReportDiagnostic): void {
-		const wouldBePublished = this.publishStatus(path) === "published";
-		this.unreadable.add(path); // which changes its status
-		if (wouldBePublished) report(makeDiagnostic("note-unreadable", path, errorText(error)));
+		this.unreadable.add(path);
+		// One that is not indexed is reported as that.
+		if (this.publishStatus(path) !== "unreadable" || !this.isMissed(path)) return;
+		report(makeDiagnostic("note-unreadable", path, errorText(error)));
 	}
 
 	/** What the exclusion rules held back or were overruled on, for the dry run. */

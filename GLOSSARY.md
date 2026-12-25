@@ -33,7 +33,7 @@ The Confluence page, given in the settings, that all others are published below.
 _Avoid_: root page
 
 **Root**:
-The deepest folder that holds the whole publish set. The page tree starts there. It has no page of its own, because the parent page stands for it.
+The deepest folder that holds the whole publish set, and the notes that would be in it if they could be read. The page tree starts there. It has no page of its own, because the parent page stands for it.
 
 **Folder page**:
 The page that stands for a folder, with the pages of its notes and folders below it.
