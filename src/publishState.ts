@@ -278,6 +278,7 @@ export function labelsToPreserve(owned: OwnedLabels, current: readonly string[],
 /**
  * The labels to record as the plugin's own. One that was on the page before, and that
  * the plugin had not applied, belongs to a person, also when the note gives it as well.
+ * Without a record of the page nobody can tell, and all that the note gives count.
  */
 export function labelsToOwn(owned: OwnedLabels, current: readonly string[], remote: readonly string[]): string[] {
 	return current.filter((label) => owned === undefined || owned.has(label) || !remote.includes(label));

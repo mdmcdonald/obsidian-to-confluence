@@ -27,8 +27,9 @@
 * A page that you made by hand keeps its text when a folder without a landing note has its title.
   The notes of the folder go below it, and the results say so. Before, its text was replaced by a
   page tree.
-* The page of a folder has the title of its landing note, if it has one. Before, that was a choice,
-  and the default was the name of the folder. The setting that gave folders another title is gone:
+* The page of a folder has the title of its landing note, if it has one, or the name of the folder
+  when that title would only be the file name. Before, that was a choice, and the default was the
+  name of the folder. The setting that gave folders another title is gone:
   put a README or index note in the folder, with the title you want. If the folder has no such note,
   its old page stays behind, empty: delete it in Confluence.
 * The setting for a list of child pages on folder pages is gone. A folder without a landing note has
@@ -69,7 +70,8 @@
 * A note with several values under `type` gets a label for each. Before, they were joined into one,
   such as `concept-hub`. A note with both `type` and `document_type` gets labels from both.
 * A label that a person added in Confluence stays theirs when the note gives it as well. Before, it
-  went as soon as the note no longer gave it.
+  went as soon as the note no longer gave it. It still does when the plugin has no record of the
+  page, for example after "Forget what has been published to Confluence".
 * Ignore an empty item in a list. It became the label `null`, and was shown as "null" in the panel.
 * Read the vocabulary file with Obsidian's own YAML parser. Before, the terms of a list in square
   brackets were lost when it went on over several lines. A file that is missing, is not valid YAML or
@@ -191,7 +193,9 @@
 * Treat `[[file.pdf]]` like a Markdown link to that file.
 * Two notes with the same `connie-title` are both published, each with a suffix. Before, one
   of them failed.
-* Do not add a suffix to the title of a root README, or of any landing note.
+* Do not add a suffix to the title that a landing note gives its folder when an ordinary note has the
+  same one, or to that of a root README that is written into the parent page. A folder whose landing
+  note has no title of its own still gives way to a note with its name.
 * Treat titles that differ only in case, such as "Radar" and "radar", as the same. So does
   Confluence, which refused the second page.
 * Shorten a folder title that would exceed 255 characters once it is made unique.
@@ -263,6 +267,9 @@ Known limitations:
   reported until you delete or rename the page.
 * When you turn "Publish the root landing note into the parent page" on, the page that the note had
   before stays in Confluence.
+* A note that the plugin may read but not write to does not get the id of its page, which is
+  reported. When its title changes, it gets another page, and the first one counts as that of a
+  deleted note.
 
 ### What a page looks like
 
@@ -290,7 +297,9 @@ Known limitations:
   a GitHub-style slug, and show the plain text of a label with code or formatting in it.
   Links and images with the address on another line, `[text][name]`, work for notes and files too.
 * Read `#Heading` and `#^block` alike in `[[Page#Heading]]` and `[text](Page.md#Heading)`. A link to a
-  block leads to its page, and is reported.
+  block leads to its page, and is reported. A wikilink to a heading that ends in `#`, such as
+  `[[Languages#C#]]`, leads to that heading. In `[text](address)`, a `#` that belongs to the name
+  of a file or heading is written `%23`.
 * Bold, italic and struck-through text goes on after a piece of code, as in
   ``**see `x` now**``. It ended at the code.
 * Leave code in a list as it is. A `[ ]` or `[x]` in it became 🔲 or ✅.
@@ -370,7 +379,7 @@ Known limitations:
 * Convert both page creation and update payloads to storage format and fail closed when
   local conversion fails.
 * Use documented Data Center trash behavior; remove the unsupported page-archive path.
-* Correct storage output for mentions, status colours and CDATA terminators.
+* Correct storage output for mentions and CDATA terminators.
 * Preserve context paths, use segment-aware publishing scope, and retain relative link
   paths during resolution.
 * Add regression tests and test-source type checking, restore ESLint 9 and Prettier
