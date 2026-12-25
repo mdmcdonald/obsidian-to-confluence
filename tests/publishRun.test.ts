@@ -310,6 +310,29 @@ test("a landing note that gets another name makes room for its folder's page", a
 	}
 });
 
+test("a note that made room for its folder's page, and is edited meanwhile, is published again", async () => {
+	for (const batchSize of [1, 20]) {
+		const h = await startPlugin(
+			{ "Docs/Sub/README.md": "First", "Docs/Sub/a.md": "A", "Docs/z.md": "Z" },
+			{ ...READ_LATE, batchSize },
+		);
+		await h.publish();
+		const { id } = h.dc.page("Sub");
+		h.move("Docs/Sub/README.md", "Docs/Sub/overview.md");
+		h.edit("Docs/Sub/overview.md", "Second");
+		h.dc.intercept = ({ method, path }) => {
+			if (method === "PUT" && path === `/api/content/${id}`) h.edit("Docs/Sub/overview.md", "Third");
+			return undefined;
+		};
+		await h.publish();
+		assert.match(h.dc.page("overview").body, /Second/);
+
+		h.dc.intercept = undefined;
+		await h.publish();
+		assert.match(h.dc.page("overview").body, /Third/, `batches of ${batchSize}`);
+	}
+});
+
 test("a note that made room for its folder's page is not reported again in its own batch", async () => {
 	for (const batchSize of [1, 2, 20]) {
 		const h = await startPlugin(

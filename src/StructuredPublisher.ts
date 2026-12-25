@@ -41,6 +41,8 @@ export interface WrittenPage {
 	upload: UploadAdfFileResult;
 	/** The labels of the page that are the plugin's. */
 	ownLabels: string[];
+	/** The fingerprint of what was written. The note can be rendered again before the batch ends. */
+	hash: string;
 }
 
 /** What became of a note or a folder page. */
@@ -345,7 +347,7 @@ export class StructuredPublisher {
 		const { successfulUploadResult: upload, reason } = await this.writer.publishFile(page);
 		if (!upload) return { path, reason: reason ?? "The publisher gave no reason." };
 		this.written.add(file.pageId);
-		return { path, upload, ownLabels };
+		return { path, upload, ownLabels, hash: this.notes.getHashFor(path) };
 	}
 
 	/** Why the text of a page must stay, if someone else wrote it. */
