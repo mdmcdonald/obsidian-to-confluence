@@ -18,7 +18,6 @@ export const shown = {
 export class TAbstractFile {
 	path = "";
 	name = "";
-	parent: { name: string } | null = null;
 }
 
 export class TFile extends TAbstractFile {
@@ -48,7 +47,6 @@ export class Modal {
 	open(): void {
 		shown.modals.push(this);
 	}
-	close(): void {}
 }
 
 export class PluginSettingTab {
@@ -89,7 +87,7 @@ export class Setting {
 	problem = "";
 	isHeading = false;
 	isShown = true;
-	settingEl = { style: {}, toggle: (show: boolean) => void (this.isShown = show) };
+	settingEl = { toggle: (show: boolean) => void (this.isShown = show) };
 	descEl = { createDiv: () => ({ style: {}, setText: (text: string) => void (this.problem = text) }) };
 	constructor() {
 		shown.settings.push(this);

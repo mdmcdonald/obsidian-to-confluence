@@ -4,11 +4,9 @@
  */
 import type { LinkResolver } from "./linkResolver";
 import { wikilinkValue, type LinkDestination, type ReportLink } from "./linkSyntax";
-import { readableName, valuesOf, type PropertyLine } from "./propertyLists";
+import { readableName, valuesOf, type Frontmatter, type PropertyLine } from "./propertyLists";
 import type { PublishIndex } from "./publishIndex";
 import type { MetaField, MetaValue } from "./sentinels";
-
-type Frontmatter = Readonly<Record<string, unknown>>;
 
 /** `topic:machine-learning`, and the words in it. A web address or `doi:10.1000/1` is not one. */
 const NAMESPACED_ID = /^[a-z][a-z0-9_-]*:(\p{L}[\p{L}\p{N}]*(?:[-_ ]+[\p{L}\p{N}]+)*)$/iu;

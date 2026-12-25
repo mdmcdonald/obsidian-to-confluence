@@ -89,7 +89,6 @@ export class Harness {
 		const dot = file.name.lastIndexOf(".");
 		file.extension = file.name.slice(dot + 1);
 		file.basename = file.name.slice(0, dot);
-		file.parent = { name: path.split("/").at(-2) ?? "" } as TFile["parent"];
 		this.files.set(path, file);
 		for (const name of [file.name, file.basename]) {
 			this.named.set(name, (this.named.get(name) ?? new Set()).add(file));

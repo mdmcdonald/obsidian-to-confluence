@@ -11,6 +11,7 @@
 import { overwriteComments } from "./comments";
 import { firstHeading } from "./markdownBlocks";
 import { plainText } from "./plainText";
+import type { Frontmatter } from "./propertyLists";
 import { INVISIBLE } from "./sentinels";
 import type { TitleSource } from "./settings";
 import { stripQuotes } from "./text";
@@ -111,7 +112,7 @@ function readFirstHeading(body: string): Heading | undefined {
  */
 export function resolveTitle(
 	basename: string,
-	frontmatter: Readonly<Record<string, unknown>> | undefined,
+	frontmatter: Frontmatter | undefined,
 	body: string,
 	titleSource: TitleSource,
 ): ResolvedTitle {

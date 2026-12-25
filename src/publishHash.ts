@@ -4,6 +4,7 @@
  * the page sits.
  */
 import SparkMD5 from "spark-md5";
+import type { Frontmatter } from "./propertyLists";
 import type { ObsidianPluginSettings } from "./settings";
 
 /**
@@ -32,7 +33,7 @@ export interface HashedPage {
 	/** The Markdown handed to the library, after every rewrite. */
 	contents: string;
 	/** The note's frontmatter, with the labels in `tags`. */
-	frontmatter: Readonly<Record<string, unknown>>;
+	frontmatter: Frontmatter;
 	/** The pages above this one (see PublishIndex.parentChainOf). */
 	parents: readonly string[];
 	/** Path and content hash of each attached file and each image. */
