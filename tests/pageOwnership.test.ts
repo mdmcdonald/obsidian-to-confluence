@@ -35,6 +35,15 @@ test("a copied note does not overwrite the original's page", async () => {
 	assert.match(h.dc.page("Note 1").body, /Copy/);
 });
 
+test("a copy with the same file name does not take the original's page, although it comes first", async () => {
+	const h = await startPlugin({ "Docs/B/note.md": "Original", "Docs/A/x.md": "X" });
+	await h.publish();
+	const id = h.pageId("Docs/B/note.md");
+	h.write("Docs/A/note.md", { frontmatter: { "connie-page-id": id }, body: "Copy" });
+	assert.deepEqual(failedPaths(await h.publish()), ["Docs/A/note.md"]);
+	assert.match(h.dc.pages.get(id)!.body, /Original/);
+});
+
 test("two notes that swap names are told how to get out of it", async () => {
 	const h = await startPlugin({ "Docs/One.md": "1", "Docs/Two.md": "2" });
 	await h.publish();

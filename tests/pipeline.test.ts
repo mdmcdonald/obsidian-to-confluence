@@ -260,6 +260,10 @@ test("a quote stays in its list item when a tab follows the marker", () => {
 		pageOf("1. a\n\t> - c\n\t> \t- d\n2. b"),
 		`<ol><li><p>a</p><blockquote>${nested}</blockquote></li><li><p>b</p></li></ol>`,
 	);
+	assert.equal(
+		pageOf("-\ta\n\n       > b\n       >\n       >    c"),
+		"<ul><li><p>a</p><blockquote><p>b</p><p>c</p></blockquote></li></ul>",
+	);
 });
 
 test("a callout becomes the closest macro, with its title", () => {
@@ -715,6 +719,10 @@ test("what comes after a table is read as it is anywhere else", () => {
 	const page = "<p><strong>one</strong><br /><strong>two</strong> three</p><ul><li><p>a<br />b</p></li></ul><p>end</p>";
 	assert.equal(pageOf(text), page);
 	assert.equal(pageOf(`| a |\n|---|\n| b |\n\n${text}`), table(["a"], ["b"]) + page);
+	assert.equal(
+		pageOf(`| a |\n|---|\n| b |\n\n$x$\n\n$$\ny\n$$\n\n${text}`),
+		`${table(["a"], ["b"])}<p>${maths("x")}</p>${mathsBlock("y")}${page}`,
+	);
 	assert.equal(pageOf("| a |\n|---|\n| b |\n> c | d"), `${table(["a"], ["b"])}<blockquote><p>c | d</p></blockquote>`);
 });
 
@@ -745,6 +753,8 @@ test("two prices with dollar signs in a quote do not make a formula of the text 
 test("a table whose header has a cell too few is a table like any other", () => {
 	assert.equal(pageOf("|a|\n|-|-|\n|1)|x|"), table(["a"], ["1)", "x"]));
 	assert.equal(pageOf("a |\n-|-\n`b` | c\nd | e"), table(["a"], ["<code>b</code>", "c"], ["d", "e"]));
+	assert.equal(pageOf("text\na |\n-|-\n1 | 2\ntext"), `<p>text</p>${table(["a"], ["1", "2"])}<p>text</p>`);
+	assert.equal(pageOf("- |a|\n|-|-|-|\ntext"), "<ul><li><p>|a|<br />|-|-|-|<br />text</p></li></ul>", "no table");
 	const after = "<p>text<br />goes on</p><ul><li><p>b</p></li><li></li><li><p>c</p></li></ul>";
 	assert.equal(pageOf("| a |\n|---|---|\n| 1 | 2 |\n\ntext\ngoes on\n\n- b\n-\n- c"), table(["a"], ["1", "2"]) + after);
 	const rows = Array.from({ length: 20 }, () => ["b", "c"]);

@@ -243,6 +243,7 @@ test("the enable and disable commands write only what is needed", async () => {
 test("the dry run lists notes that override an exclusion", async () => {
 	const h = await startPlugin(
 		{
+			"Docs/a.md": "A",
 			"Docs/_drafts/kept.md": { frontmatter: { "connie-publish": true } },
 			"Docs/_drafts/held.md": "H",
 			"Docs/off.md": { frontmatter: { "connie-publish": false } },

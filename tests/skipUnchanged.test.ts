@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { failedPaths, failure, publishedPaths, startPlugin, type Harness } from "./support/pluginHarness";
+import { failedPaths, failure, problemsOf, publishedPaths, startPlugin, type Harness } from "./support/pluginHarness";
 
 const VAULT = {
 	"Docs/radar/index.md": { frontmatter: { id: "kb:Radar" }, body: "Radar text" },
@@ -29,6 +29,7 @@ test("after a restart, what was published is still known, and so are the setting
 	await h.publish();
 	await h.configure({ batchSize: 7 });
 	const before = h.stored;
+	assert.equal(before.batchSize, 7);
 	await h.boot(before);
 	await h.plugin.saveSettings();
 	assert.deepEqual(h.stored, before);
@@ -52,6 +53,36 @@ test("a changed image publishes the note that shows it", async () => {
 	h.write("Docs/a.svg", drawing(5));
 	assert.deepEqual(publishedPaths(await h.publish()), ["Docs/a.md"]);
 	assert.match(h.dc.page("a").body, /ac:width="5"/);
+});
+
+test("a changed linked file is attached again, though the text of the note is the same", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "[script](run.py)", "Docs/b.md": "Text", "Docs/run.py": "print(1)" },
+		{ attachLinkedFiles: true },
+	);
+	await h.publish();
+	const hashes = () => h.dc.page("a").attachments.map(({ metadata }) => metadata.comment);
+	const before = hashes();
+	h.write("Docs/run.py", "print(2)");
+	assert.deepEqual(publishedPaths(await h.publish()), ["Docs/a.md"]);
+	assert.notDeepEqual(hashes(), before);
+});
+
+test("only the command that forces it writes a note that has not changed", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A" });
+	await h.publish();
+	h.dc.requests = [];
+	await h.run("publish-all");
+	assert.equal(h.dc.bodyWrites(h.pageId("Docs/a.md")), 0);
+	await h.run("force-publish-all");
+	assert.equal(h.dc.bodyWrites(h.pageId("Docs/a.md")), 1);
+});
+
+test("a note that has its page id is not written to", async () => {
+	const h = await startPlugin(VAULT);
+	await h.publish();
+	for (const path of Object.keys(VAULT)) h.readOnly.add(path);
+	assert.deepEqual(problemsOf(await h.publish(undefined, true)), []);
 });
 
 test("renaming a link's target publishes the pages that link to it", async () => {

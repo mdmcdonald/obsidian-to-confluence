@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import SparkMD5 from "spark-md5";
 import { publishHash, type HashedPage } from "../src/publishHash";
 import { DEFAULT_SETTINGS, type ObsidianPluginSettings } from "../src/settings";
 
@@ -35,6 +36,11 @@ test("everything that decides the page or its place changes the hash", () => {
 	];
 	const hashes = [hash(), ...changes.map((change) => hash(change)), ...settings.map((change) => hash({}, change))];
 	assert.equal(new Set(hashes).size, hashes.length);
+});
+
+test("the version of the pages that the plugin writes is a part of the hash", (t) => {
+	t.mock.method(SparkMD5, "hash", (text: string) => text);
+	assert.match(hash(), /^\["dc-storage-v\d+",/);
 });
 
 test("settings that do not touch the pages leave the hash alone", () => {
