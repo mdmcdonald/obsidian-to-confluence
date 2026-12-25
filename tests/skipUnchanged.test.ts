@@ -247,13 +247,9 @@ test("a note that is published or fails after all is not counted as unchanged", 
 
 test("a note that is edited during a publish and changed back later is published again", async () => {
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, { batchSize: 1 });
-	h.dc.intercept = ({ method, body }) => {
-		if (method === "PUT" && body?.title === "a") h.edit("Docs/b.md", "Withdrawn");
-		return undefined;
-	};
+	h.whenWriting("a", () => h.edit("Docs/b.md", "Withdrawn"));
 	await h.publish();
 	assert.match(h.dc.page("b").body, /Withdrawn/);
-	h.dc.intercept = undefined;
 	h.edit("Docs/b.md", "B");
 	assert.deepEqual(publishedPaths(await h.publish()), ["Docs/b.md"]);
 	assert.match(h.dc.page("b").body, /<p>B<\/p>/);
