@@ -169,20 +169,32 @@ export default class ObsidianAdaptor implements NoteLoader {
 	 * publishable.
 	 */
 	async loadExclusionRules(): Promise<void> {
-		const patterns = this.settings.excludeGlobs.filter((line) => !/^\s*#/.test(line));
+		const inSettings = this.settings.excludeGlobs.filter((line) => !/^\s*#/.test(line));
+		let inFile: string[] = [];
 		const listPath = this.settings.excludeListFile;
+		const listName = `Exclusion list file ${listPath}`;
 		this.exclusionProblem = undefined;
 		if (listPath) {
 			try {
-				patterns.push(...parseExcludeFile(await this.read(listPath), listPath, readYaml));
+				inFile = parseExcludeFile(await this.read(listPath), listPath, readYaml);
 			} catch (e) {
-				this.exclusionProblem = { setting: `Exclusion list file ${listPath}`, reason: errorText(e) };
+				this.exclusionProblem = { setting: listName, reason: errorText(e) };
 			}
 		}
-		const { excludes, invalid } = compileExcludes(patterns);
+		const { excludes, invalid } = compileExcludes([...inSettings, ...inFile]);
 		this.excludes = excludes;
 		if (invalid.length > 0) {
-			this.exclusionProblem ??= { setting: "Exclusion patterns", reason: `${invalid.join(", ")} cannot be read` };
+			const wrongInSettings = invalid.filter((line) => inSettings.includes(line));
+			const [setting, wrong] =
+				wrongInSettings.length > 0 ? ["Exclusion patterns", wrongInSettings] : [listName, invalid];
+			const lines = wrong.map((line) => JSON.stringify(line)).join(", ");
+			const advice = wrong.some((line) => line.includes("\\"))
+				? "Write / in place of \\. If it stands before a special character in a name, write ? in place of both"
+				: "Only if a name itself has the special character, write ? in place of it";
+			this.exclusionProblem ??= {
+				setting,
+				reason: `cannot read ${lines} as a pattern, such as drafts/ or *.md. ${advice}`,
+			};
 		}
 	}
 

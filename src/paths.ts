@@ -25,10 +25,17 @@ export function foldersAbove(path: string): string[] {
 	return folders.map((_, depth) => folders.slice(0, depth + 1).join("/"));
 }
 
+/** A name or pattern someone typed, with its accents and spaces as Obsidian writes them in paths. */
+export function asInVault(typed: string): string {
+	return typed
+		.replace(/[\u00a0\u202f]/g, " ")
+		.normalize("NFC")
+		.trim();
+}
+
 /** A path someone typed, as Obsidian writes paths: "/Docs\\Radar/" becomes "Docs/Radar". */
 export function vaultPath(typed: string): string {
-	return typed
-		.trim()
+	return asInVault(typed)
 		.split(/[\\/]+/)
 		.filter(Boolean)
 		.join("/");

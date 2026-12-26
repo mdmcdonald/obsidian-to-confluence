@@ -17,6 +17,7 @@ test("a path is read part by part, whatever slashes it has", () => {
 	assert.deepEqual(splitPath("/a//b/"), ["a", "b"]);
 	assert.deepEqual([baseName("a/b.md"), parentOf("a/b/c.md"), parentOf("a.md"), baseName("")], ["b.md", "a/b", "", ""]);
 	assert.equal(vaultPath(" \\Docs\\Radar/ "), "Docs/Radar");
+	assert.equal(vaultPath("Cafe\u0301\u00a0A\u202fB"), "Caf\u00e9 A B", "accents and spaces as Obsidian writes them");
 });
 
 test("the folders around a path are listed from the outside in", () => {
