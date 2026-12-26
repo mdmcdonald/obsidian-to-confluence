@@ -43,6 +43,10 @@ export const DIAGNOSTICS = {
 	"landing-conflict": { severity: "error", label: "Folder has more than one landing note" },
 	"title-truncated": { severity: "warning", label: "Title shortened to fit Confluence's 255-character limit" },
 	"root-landing-refused": { severity: "warning", label: "No root landing note written into the parent page" },
+	"parent-page-outdated": {
+		severity: "warning",
+		label: "Parent page still shows a note that is not published there any more",
+	},
 	"note-unreadable": { severity: "error", label: "Note not published, because it or its properties cannot be read" },
 	"note-not-a-page": { severity: "error", label: "Note not published, because it is not meant to be a page" },
 	"page-id-not-saved": { severity: "error", label: "Page number could not be written into the note" },

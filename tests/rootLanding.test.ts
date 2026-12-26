@@ -111,11 +111,13 @@ test("the parent page and the page tree stay as they are while the note at the t
 			const { body } = h.dc.page("Home");
 			change(h);
 
+			const results = await h.publish(undefined, true);
 			assert.deepEqual(
-				failedPaths(await h.publish(undefined, true)).filter((path) => path !== top),
+				failedPaths(results).filter((path) => path !== top),
 				[],
 				what,
 			);
+			assert.ok(!problemsOf(results).includes(`parent-page-outdated: ${top}`), what);
 			assert.equal(h.dc.page("Home").body, body, what);
 			assert.deepEqual(h.dc.breadcrumb("x"), ["Home", "A", "x"], what);
 			const { diagnostics } = await h.publish("Docs/A/README.md");
@@ -123,6 +125,19 @@ test("the parent page and the page tree stay as they are while the note at the t
 			assert.ok(!diagnostics.some(({ kind }) => kind === "root-landing-refused"), `${what}, there is a note`);
 		}
 	}
+});
+
+test("the second candidate does not go into the parent page while the first one cannot be read", async () => {
+	const h = await startPlugin(
+		{ "Docs/index.md": "Index", "Docs/README.md": "Readme", "Docs/a.md": "A" },
+		{ publishRootLanding: true },
+	);
+	await h.publish();
+	h.write("Docs/index.md", "---\ntitle: Part 2: more\n---\nIndex");
+	assert.doesNotMatch((await h.dryRun()).report, /replaces the text of the parent page/);
+	await h.publish(undefined, true);
+	assert.match(h.dc.page("Home").body, /Index/);
+	assert.match(h.dc.page("README").body, /Readme/);
 });
 
 test("a note that cannot be read counts for the page tree when it would be published, and not otherwise", async () => {
@@ -202,4 +217,16 @@ test("a root landing note that had a page of its own before is recognised as unc
 	await h.publish();
 	assert.match(h.dc.page("Home").body, /Welcome/);
 	assert.equal((await h.publish()).skipped, 4);
+});
+
+test("a root landing note with the title of the parent page needs another title when the setting is turned off", async () => {
+	const h = await startPlugin({ "Docs/README.md": "# Home\n\nTop", "Docs/a.md": "A" }, { publishRootLanding: true });
+	await h.publish();
+	await h.configure({ publishRootLanding: false });
+	for (const isEmptied of [false, true]) {
+		if (isEmptied) h.dc.page("Home").body = "";
+		const results = await h.publish();
+		assert.match(results.failedFiles[0].reason, /"Home" is the title of the parent page itself/);
+		assert.equal(problemsOf(results).includes("parent-page-outdated: Docs/README.md"), !isEmptied);
+	}
 });

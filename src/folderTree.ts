@@ -39,7 +39,7 @@ export interface FolderTreeNode {
 export interface LandingConflict {
 	/** Relative to the root, and "" for the root itself. */
 	folderRelPath: string;
-	/** Every candidate, in priority order; the first one is the one used. */
+	/** Every candidate, in priority order. The first one is used, and none while that cannot be read. */
 	candidates: string[];
 }
 
@@ -55,12 +55,17 @@ export interface DerivedStructure {
 	landingConflicts: LandingConflict[];
 }
 
-/**
- * Landing-file priority, highest first. Deterministic (not "first found in
- * vault order") so a folder's page never changes identity between runs.
- */
 function landingRank(fileName: string, folderName: string): number {
 	return ["index", "readme", folderName.toLowerCase()].indexOf(noteName(fileName).toLowerCase());
+}
+
+/**
+ * Puts the candidates for the landing page of a folder in order of priority. Deterministic (not
+ * "first found in vault order"), so a folder's page never changes identity between runs.
+ */
+export function byLandingPriority(a: string, b: string): number {
+	const rank = (path: string) => landingRank(baseName(path), baseName(parentOf(path)));
+	return rank(a) - rank(b) || a.localeCompare(b);
 }
 
 /** Whether a note with this name can be the landing page of this folder. */
@@ -74,8 +79,8 @@ export function isLandingFileName(fileName: string, folderName: string): boolean
  * regardless of which subset a batch publishes.
  *
  * @param notReadable notes that would be published if they could be read. The page tree starts
- *   where it would with them: a slip in one note must not move the pages of the others, or
- *   write another note into the parent page.
+ *   where it would with them, and no other note takes the place of a landing note: a slip in one
+ *   note must not move the pages of the others, or write another note into the parent page.
  */
 export function deriveStructure(
 	allFilePaths: readonly string[],
@@ -85,11 +90,15 @@ export function deriveStructure(
 	const folders = new Set<string>();
 	const landings = new Map<string, string>();
 	const landingConflicts: LandingConflict[] = [];
-	for (const [folder, files] of groupBy(allFilePaths, parentOf)) {
-		for (let above = folder; above !== root; above = parentOf(above)) folders.add(above);
-		const rank = (path: string) => landingRank(baseName(path), baseName(folder));
-		const candidates = files.filter((path) => rank(path) >= 0).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-		if (candidates.length > 0) landings.set(folder, candidates[0]);
+	const readable = new Set(allFilePaths);
+	for (const [folder, files] of groupBy([...allFilePaths, ...notReadable], parentOf)) {
+		if (files.some((path) => readable.has(path))) {
+			for (let above = folder; above !== root; above = parentOf(above)) folders.add(above);
+		}
+		const candidates = files
+			.filter((path) => isLandingFileName(baseName(path), baseName(folder)))
+			.sort(byLandingPriority);
+		if (candidates.length > 0 && readable.has(candidates[0])) landings.set(folder, candidates[0]);
 		// The author should pick one, but the result does not depend on it.
 		if (candidates.length > 1) landingConflicts.push({ folderRelPath: relativeTo(root, folder), candidates });
 	}

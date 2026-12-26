@@ -103,6 +103,7 @@ test("a folder page that cannot be written is reported by the name of its folder
 	h.dc.intercept = (r) => (r.method === "PUT" && r.body?.title === "x" ? failure(500, "No") : undefined);
 	const { failedFiles } = await h.publish();
 	assert.deepEqual(failedFiles, [{ fileName: '(folder "x")', reason: "HTTP 500: No" }]);
+	assert.ok(Object.keys(h.plugin.history.publishedPages).every((path) => path.startsWith("Docs/")));
 });
 
 test("an update leaves the parent of a page to the move that follows", async () => {
@@ -184,8 +185,8 @@ test("a note that its author withdraws during a publish is not published, also w
 	h.whenWriting("a", () => h.write("Docs/n.md", "---\nconnie-publish: false\ntitle: Part 2: more\n---\nPrivate"));
 	const results = await h.publish();
 	assert.deepEqual(h.dc.titles(), ["Home", "a"]);
-	assert.deepEqual(problemsOf(results), ["note-unreadable: Docs/n.md"]);
 	assert.deepEqual(failedPaths(results), ["Docs/n.md"]);
+	assert.match(results.failedFiles[0].reason, /^This note or its properties cannot be read/);
 });
 
 test("a landing note that its author withdraws during a publish is not published with a note below it", async () => {
@@ -197,6 +198,64 @@ test("a landing note that its author withdraws during a publish is not published
 	assert.deepEqual(failedPaths(await h.publish("Docs/Sub/a.md")), []);
 	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"]);
 	assert.doesNotMatch(h.dc.page("Sub").body, /Private/);
+});
+
+test("a landing note that gets a slip in its properties during a publish keeps its page", async () => {
+	const path = "Docs/Sub/README.md";
+	const h = await startPlugin(
+		{ "Docs/a.md": "A", [path]: { frontmatter: { "connie-title": "People" } }, "Docs/Sub/x.md": "X" },
+		{ batchSize: 1 },
+	);
+	await h.publish();
+	const id = h.pageId(path);
+	h.setFrontmatter(path, (fm) => (fm["connie-title"] = "Team"));
+	for (const note of ["Docs/a.md", "Docs/Sub/x.md"]) h.edit(note, "New");
+	h.whenWriting("a", () => h.write(path, `---\nconnie-page-id: "${id}"\ntitle: Part 2: more\n---\nR`));
+	assert.deepEqual(failedPaths(await h.publish()), [path]);
+	const [, folder] = h.dc.breadcrumb("x");
+	assert.equal(h.dc.page(folder).id, id);
+	assert.equal(h.dc.live().length, 4);
+});
+
+test("the choice in the text that is published counts, also when Obsidian still gives an older one", async () => {
+	const withdrawn = {
+		"opted out": { frontmatter: { "connie-publish": false }, body: "Private" },
+		"with a slip": "---\nconnie-publish: false\ntitle: Part 2: more\n---\nPrivate",
+		"opt-in removed": "Private",
+	};
+	for (const [how, note] of Object.entries(withdrawn)) {
+		for (const path of ["Other/n.md", "Other/Sub/README.md"]) {
+			const optedIn = { frontmatter: { "connie-publish": true }, body: "N" };
+			const h = await startPlugin({ "Docs/a.md": "A", [path]: optedIn, "Other/Sub/b.md": optedIn });
+			await h.publish();
+			h.outOfDate.add(path);
+			h.write(path, note);
+			const { failedFiles } = await h.publish(undefined, true);
+			assert.deepEqual(
+				[...h.dc.pages.values()].filter(({ body }) => /Private/.test(body)),
+				[],
+				`${how}: ${path}`,
+			);
+			assert.deepEqual(
+				failedFiles.map(({ fileName }) => fileName),
+				[path],
+			);
+			assert.doesNotMatch(failedFiles[0].reason, /converted/, how);
+		}
+	}
+});
+
+test("the properties of a page belong to its text, also when Obsidian still gives older ones", async () => {
+	const h = await startPlugin({ "Docs/n.md": { frontmatter: { tags: ["old"] }, body: "N" } });
+	await h.publish();
+	h.outOfDate.add("Docs/n.md");
+	h.edit("Docs/n.md", "N again", { ...h.frontmatter("Docs/n.md"), tags: ["new"] });
+	await h.publish();
+	assert.match(h.dc.page("n").body, /again/);
+	assert.deepEqual([...h.dc.page("n").labels], ["new"]);
+	h.outOfDate.clear();
+	h.write("Docs/n.md", h.text("Docs/n.md"));
+	assert.equal((await h.publish()).skipped, 1, "nothing is left to do when Obsidian has taken it in");
 });
 
 test("the other notes of a folder are published when its landing note is deleted meanwhile", async () => {

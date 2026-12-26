@@ -23,7 +23,14 @@ import {
 import { prepareAdfToUpload } from "@markdown-confluence/lib/dist/AdfProcessing.js";
 import { Api, type Models } from "confluence.js";
 import SparkMD5 from "spark-md5";
-import { BLANK_PAGE_TEXT, isFolderPagePath, isFolderPageText, readablePath, type FolderTreeNode } from "./folderTree";
+import {
+	BLANK_PAGE_TEXT,
+	byLandingPriority,
+	isFolderPagePath,
+	isFolderPageText,
+	readablePath,
+	type FolderTreeNode,
+} from "./folderTree";
 import { makeDiagnostic } from "./diagnostics";
 import type { DataCenterClient } from "./DataCenterClient";
 import { isPageNotFound } from "./httpError";
@@ -122,7 +129,10 @@ export class StructuredPublisher {
 	 * be published again although nothing in them has changed.
 	 */
 	readonly incomplete = new Set<string>();
-	/** Made-up path of a folder page → its page id, once this run has found or made it. */
+	/**
+	 * Made-up path of a folder page → its page id, once this run has found or made it. The page of a
+	 * landing note that cannot be published now is only in `pageIds`.
+	 */
 	readonly folderPages = new Map<string, string>();
 	/** Path of each note and folder page that this run has found or made a page for → its page id. */
 	readonly pageIds = new Map<string, string>();
@@ -153,19 +163,22 @@ export class StructuredPublisher {
 		});
 		this.writer = new Publisher(loader, noSettings, { ...client, contentLabels }, plugins) as unknown as PageWriter;
 		this.writer.myAccountId = target.accountId;
-		const { index } = notes;
 		this.heldBackLandings = new Map(
-			[...target.owners].flatMap(([pageId, path]) => {
-				const folderPage = index.folderPageAfter(path);
-				return folderPage === undefined ? [] : [[folderPage, pageId] as const];
-			}),
+			[...target.owners]
+				.flatMap(([pageId, path]) => {
+					const folderPage = notes.index.folderPageAfter(path);
+					return folderPage === undefined ? [] : [{ folderPage, pageId, path }];
+				})
+				.sort((a, b) => byLandingPriority(b.path, a.path)) // the last one counts
+				.map(({ folderPage, pageId }) => [folderPage, pageId]),
 		);
 	}
 
 	/** Publish one batch. */
 	async publish(paths: readonly string[]): Promise<PageResult[]> {
 		const { owners } = this.target;
-		const { tree: wanted, inBatch, notConverted } = await this.notes.buildPageTree(paths);
+		const inBatch = new Set(paths);
+		const { tree: wanted, leftOut } = await this.notes.buildPageTree(paths);
 		const { tree, refused, lifted, fetched } = await this.findOrMakePages(wanted);
 		const pages = pagesToWrite(tree, fetched, [this.target.parentPage.id]);
 		await Promise.all(pages.map((page) => this.savePageId(page)));
@@ -183,7 +196,7 @@ export class StructuredPublisher {
 		const all = root ? [root, ...pages] : pages;
 		prepareAdfToUpload(all, librarySettings(this.notes.vault.settings));
 		const due = all.filter(({ file: { absoluteFilePath: path, pageId } }) => {
-			if (this.written.has(pageId) || notConverted.has(path)) return false;
+			if (this.written.has(pageId) || leftOut.has(path)) return false;
 			// The page of a landing note that cannot be read just now keeps its text.
 			if (isFolderPagePath(path)) return owners.get(pageId) === path;
 			if (inBatch.has(path)) return true;
@@ -208,9 +221,7 @@ export class StructuredPublisher {
 		const freed = lifted.filter((path) => written.has(path));
 		const waiting = refused.filter(({ waitsFor }) => waitsFor !== undefined && freed.includes(waitsFor));
 		return [
-			...[...notConverted]
-				.filter(([path]) => inBatch.has(path))
-				.map(([path, reason]) => ({ path, reason: `Could not be converted. ${reason}` })),
+			...[...leftOut].filter(([path]) => inBatch.has(path)).map(([path, reason]) => ({ path, reason })),
 			...results,
 			...refused.filter((note) => !waiting.includes(note)),
 			// The folder can have its title now, so publish it and put the lifted notes below it.
@@ -218,10 +229,9 @@ export class StructuredPublisher {
 		];
 	}
 
-	/** The page that the one of this note belongs under. Undefined directly below the parent page, and when this run has not come across it. */
-	parentIdOf(path: string): string | undefined {
-		const parent = this.notes.index.parentChainOf(path).at(-1);
-		return parent === undefined ? undefined : this.pageIds.get(parent);
+	/** The pages of the folders above that of this note, outermost first. Undefined for one that this run has not come across. */
+	parentIdsOf(path: string): (string | undefined)[] {
+		return this.notes.index.parentChainOf(path).map((page) => this.pageIds.get(page));
 	}
 
 	/** Give every page of the tree the id of a page that exists, except the ones that cannot be published. */
@@ -240,6 +250,7 @@ export class StructuredPublisher {
 			ownerOf: (pageId) => owners.get(pageId),
 			isRecorded: (pageId) => ownedLabels.has(pageId),
 			titleOf: (path) => this.notes.index.titleOf(path),
+			isUnreadable: (path) => this.notes.vault.isUnreadable(path),
 			foreignIdOf: (path) => this.notes.vault.foreignIdOf(path),
 			pageOfHeldBackLanding: (path) => this.heldBackLandings.get(path),
 			knownFolderPage: (path) => this.folderPages.get(path),

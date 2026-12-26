@@ -103,6 +103,128 @@ test("a note with unreadable properties is reported, and neither published nor a
 	assert.doesNotMatch(h.dc.page("b").body, /Private/, "its page is left as it was");
 });
 
+test("a note whose properties are no list of names and values is held back, and its text is kept", async () => {
+	for (const block of ["connie-publish:false", "- connie-publish: false", "2024"]) {
+		const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": `---\n${block}\n---\nPrivate` });
+		assert.equal((await h.dryRun()).counts.publishablePages, 1, block);
+		const results = await h.publish();
+		assert.deepEqual(h.dc.titles(), ["Home", "a"], block);
+		assert.deepEqual(problemsOf(results), ["note-unreadable: Docs/b.md"], block);
+		assert.match(h.text("Docs/b.md"), new RegExp(block), block);
+	}
+});
+
+test("only the lines of the two properties count in a block that cannot be read", async () => {
+	for (const [line, isPrivate] of [
+		...["false", '"false"', "no", "Off"].map((choice) => [`connie-publish: ${choice}`, true] as const),
+		["old-connie-publish: false", false],
+		['connie-publish: "no', false],
+	] as const) {
+		const h = await startPlugin({ "Docs/A/x.md": "X", "Docs/b.md": `---\n${line}\ntitle: Part 2: more\n---\nB` });
+		const results = await h.publish();
+		assert.deepEqual(problemsOf(results), ["note-unreadable: Docs/b.md"], line);
+		// A note that would be published counts for the top of the page tree.
+		assert.deepEqual(h.dc.breadcrumb("x"), isPrivate ? ["Home", "x"] : ["Home", "A", "x"], line);
+	}
+});
+
+test("a space after the dashes around the properties changes nothing", async () => {
+	const h = await startPlugin(
+		{
+			"Docs/a.md": { frontmatter: { tags: ["radar"] }, body: "A" },
+			"Docs/b.md": "--- \nconnie-publish: false\n---\nB",
+		},
+		{ labelProperties: ["tags"] },
+	);
+	assert.deepEqual(failedPaths(await h.publish()), ["Docs/b.md"], "not published without its properties");
+	const page = h.dc.page("a");
+	for (const space of [" ", "\t"]) {
+		h.write("Docs/a.md", `---\nconnie-page-id: "${page.id}"\ntags: [radar]\n---${space}\nA${space}\n\n---\n\nMore`);
+		await h.publish("Docs/a.md");
+		assert.deepEqual([...page.labels], ["radar"]);
+		assert.equal(page.body, "<p>A</p><hr /><p>More</p>");
+	}
+});
+
+test("the page id goes into the properties of a note, also when a space follows their dashes", async () => {
+	const h = await startPlugin(
+		{
+			"Docs/a.md": "---\ntitle: Alpha\ntags: [radar]\n--- \nText",
+			"Docs/Sub/README.md": "---\t\nconnie-publish: false\n---\nPRIVATE",
+			"Docs/Sub/x.md": "X",
+			"Docs/b.md": "--- \n---\nB",
+		},
+		{ labelProperties: ["tags"] },
+	);
+	await h.publish();
+	h.edit("Docs/a.md", "Text again");
+	h.write("Docs/b.md", `${h.text("Docs/b.md")} again`);
+	await h.publish();
+	assert.deepEqual(h.dc.titles(), ["Alpha", "Home", "Sub", "b", "x"]);
+	assert.equal(h.dc.page("b").body, "<hr /><hr /><p>B again</p>", "for Obsidian these are two rules");
+	const page = h.dc.page("Alpha");
+	assert.deepEqual([page.body, [...page.labels]], ["<p>Text again</p>", ["radar"]]);
+	assert.doesNotMatch(h.dc.page("Sub").body, /PRIVATE/);
+	assert.equal(h.frontmatter("Docs/Sub/README.md")?.["connie-publish"], false);
+});
+
+test("a block that is no properties is never replaced by the page id", async () => {
+	for (const [space, block] of [
+		[" ", "# Meeting notes"],
+		[" ", "Meeting notes"],
+		["", "Meeting notes"],
+		[" ", "connie-publish:false"],
+		["", "connie-publish:false"],
+	]) {
+		const note = `---${space}\n${block}\n---${space}\nPRIVATE`;
+		const h = await startPlugin({ "Docs/Sub/README.md": note, "Docs/Sub/x.md": "X", "Docs/z.md": "Z" });
+		for (let run = 0; run < 3; run++) await h.publish();
+		assert.ok(h.text("Docs/Sub/README.md").endsWith(note), "the text of the author stays");
+		if (block.startsWith("#")) assert.match(h.dc.page("Meeting notes").body, /^<hr \/><hr \/><p>PRIVATE/);
+		else assert.doesNotMatch(h.dc.page("Sub").body, /PRIVATE/, block);
+		await h.command("disable-publishing", "Docs/Sub/README.md");
+		assert.ok(h.text("Docs/Sub/README.md").endsWith(note));
+	}
+});
+
+test("the text below a block of comments stays when the page id takes their place", async () => {
+	for (const space of ["", " ", "\t"]) {
+		const h = await startPlugin({ "Docs/a.md": `---\n# why\n---${space}\nIntro\n\n---\n\nRest` });
+		for (let run = 0; run < 3; run++) {
+			await h.publish();
+			assert.equal(h.dc.page("a").body, "<p>Intro</p><hr /><p>Rest</p>");
+		}
+		assert.match(h.text("Docs/a.md"), /^---\nconnie-page-id: "\d+"\n---\nIntro\n\n---\n\nRest$/);
+	}
+});
+
+test("a heading that would become a comment in the properties stays, and the results say why", async () => {
+	const note = "--- \n# Meeting\nDate: 3 May\n---\nText";
+	const h = await startPlugin({ "Docs/a.md": note, "Docs/z.md": "Z" });
+	for (let run = 0; run < 2; run++) {
+		const { diagnostics } = await h.publish(undefined, true);
+		assert.deepEqual(
+			diagnostics.map(({ kind, sourcePath }) => [kind, sourcePath]),
+			[["page-id-not-saved", "Docs/a.md"]],
+		);
+		assert.equal(h.text("Docs/a.md"), note);
+	}
+	h.write("Docs/a.md", note.replace("Date", "connie-publish: false\nDate"));
+	assert.equal((await h.publish()).published.length, 0);
+});
+
+test("the page id goes into the properties of a note with a byte order mark", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "\uFEFF---\ntags: [radar]\n---\nText", "Docs/z.md": "Z" },
+		{ labelProperties: ["tags"] },
+	);
+	await h.publish();
+	assert.equal(h.text("Docs/a.md"), '---\ntags: ["radar"]\nconnie-page-id: "1001"\n---\nText');
+	await h.publish(undefined, true);
+	assert.equal(h.dc.page("a").body, "<p>Text</p>");
+	assert.deepEqual([...h.dc.page("a").labels], ["radar"]);
+});
+
 test("a frontmatter block without properties is not an error", async () => {
 	const h = await startPlugin({ "Docs/a.md": "---\n# nothing yet\n---\nA", "Docs/b.md": "B" });
 	const results = await h.publish();
@@ -178,6 +300,12 @@ test("a note outside the publish folder keeps its page when a published one has 
 	assert.deepEqual(Object.keys(reasons).sort(), ["Docs/Y/A copy.md", "Docs/Y/Overview.md"]);
 	assert.match(reasons["Docs/Y/A copy.md"], /belongs to "Docs\/X\/Overview\.md"/);
 	assert.match(reasons["Docs/Y/Overview.md"], /the page of "Docs\/X\/Overview\.md", which is not published now/);
+	assert.match(reasons["Docs/Y/Overview.md"], /connie-publish: false/);
+
+	h.setFrontmatter("Docs/X/Overview.md", (fm) => (fm["connie-publish"] = false));
+	assert.deepEqual(failedPaths(await h.publish()), [], "as the message advises");
+	assert.match(h.dc.page("Overview").body, /Of Y/);
+	assert.match(h.dc.page("A copy").body, /Copy/);
 });
 
 test("a landing note that cannot be published now keeps its page, with its folder's notes below it", async () => {
@@ -200,6 +328,48 @@ test("a landing note that cannot be published now keeps its page, with its folde
 		assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"], why);
 		assert.ok(h.plugin.history.publishedPages["Docs/Sub/README.md"], `still tracked: ${why}`);
 	}
+});
+
+test("a folder with two landing notes keeps its page while the first one cannot be read", async () => {
+	for (const [first, second] of [
+		["index", "README"],
+		["index", "readme"],
+		["README", "Sub"],
+	]) {
+		for (const unreadable of [[first], [first, second]]) {
+			const what = `${first} and ${second}, ${unreadable.length} cannot be read`;
+			const landing = (name: string) => ({ frontmatter: { "connie-title": `Of ${name}` }, body: `Text of ${name}` });
+			const notes = { [`Docs/Sub/${first}.md`]: landing(first), [`Docs/Sub/${second}.md`]: landing(second) };
+			const h = await startPlugin({ ...notes, "Docs/Sub/a.md": "A", "Docs/z.md": "Z" });
+			await h.publish();
+			const { id } = h.dc.page(`Of ${first}`);
+			for (const name of unreadable) {
+				const pageId = h.dc.page(`Of ${name}`).id;
+				h.write(`Docs/Sub/${name}.md`, `---\nconnie-page-id: "${pageId}"\ntitle: Part 2: more\n---\nX`);
+			}
+			const results = await h.publish(undefined, true);
+			assert.deepEqual(results.failedFiles, [], what);
+			assert.ok(!problemsOf(results).some((problem) => problem.startsWith("page-not-moved")), what);
+			assert.equal(h.dc.page(`Of ${first}`).id, id, what);
+			assert.match(h.dc.page(`Of ${first}`).body, new RegExp(`Text of ${first}`), what);
+			assert.deepEqual(h.dc.breadcrumb("a"), ["Home", `Of ${first}`, "a"], what);
+		}
+	}
+});
+
+test("a landing note becomes a note of its folder when another one is written that cannot be read yet", async () => {
+	const h = await startPlugin({ "Docs/Sub/README.md": "R", "Docs/Sub/a.md": "A", "Docs/z.md": "Z" });
+	await h.publish();
+	h.write("Docs/Sub/index.md", "---\ntitle: Part 2: more\n---\nIndex");
+	const results = await h.publish();
+	assert.deepEqual(results.failedFiles, []);
+	assert.match(h.dc.page("README").body, /R/);
+	for (const title of ["README", "a"]) assert.deepEqual(h.dc.breadcrumb(title), ["Home", "Sub", title]);
+	const { id } = h.dc.page("Sub");
+	h.write("Docs/Sub/index.md", "Index");
+	assert.deepEqual((await h.publish()).failedFiles, []);
+	assert.equal(h.dc.page("Sub").id, id);
+	assert.match(h.dc.page("Sub").body, /Index/);
 });
 
 test("a page someone else edited last is not touched at all, and the note does not get its id", async () => {

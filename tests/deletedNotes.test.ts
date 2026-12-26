@@ -6,7 +6,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { failedPaths, failure, PARENT_ID, publishedPaths, startPlugin, type Harness } from "./support/pluginHarness";
+import {
+	failedPaths,
+	failure,
+	PARENT_ID,
+	problemsOf,
+	publishedPaths,
+	startPlugin,
+	type Harness,
+} from "./support/pluginHarness";
 
 const TRASH = { onDeletedNote: "trash" } as const;
 
@@ -66,7 +74,7 @@ const ROOT_LANDING_CHANGES: Record<string, (h: Harness) => unknown> = {
 	"opts out of publishing": (h) => h.setFrontmatter("Docs/README.md", (fm) => (fm["connie-publish"] = false)),
 	"stops being promoted": (h) => h.configure({ publishRootLanding: false }),
 	"is deleted after the parent page setting changed": async (h) => {
-		h.dc.addPage({ id: "200", title: "Other home" });
+		h.dc.addPage({ id: "200", title: "Other home", body: "<p>Home</p>" });
 		await h.configure({ confluenceParentId: "200" });
 		h.remove("Docs/README.md");
 	},
@@ -79,10 +87,13 @@ for (const [change, apply] of Object.entries(ROOT_LANDING_CHANGES)) {
 		);
 		await h.publish();
 		assert.match(h.dc.page("Home").body, /Welcome/, "the landing note was promoted");
+		assert.deepEqual(problemsOf(await h.publish()), []);
 		await apply(h);
 
-		await h.publish();
-		await h.publish();
+		assert.ok(!problemsOf(await h.publish("Docs/a.md")).includes("parent-page-outdated: Docs/README.md"), "only one");
+		const told = problemsOf(await h.publish()).filter((problem) => problem === "parent-page-outdated: Docs/README.md");
+		assert.equal(told.length, change.includes("setting changed") ? 0 : 1, "the text is still there");
+		assert.ok(!problemsOf(await h.publish()).includes("parent-page-outdated: Docs/README.md"), "once is enough");
 
 		assert.equal(h.dc.pages.get(PARENT_ID)?.trashed, false);
 		assert.deepEqual(h.dc.trashedTitles(), []);
@@ -186,43 +197,147 @@ test("a note with a slip in its properties keeps its page when it is moved durin
 	assert.deepEqual(h.dc.trashedTitles(), []);
 });
 
+const LANDING = "Docs/Sub/README.md";
+
 /** Ways to take a landing note back. */
 const WITHDRAWALS: Record<string, (h: Harness) => unknown> = {
-	deleted: (h) => h.remove("Docs/Sub/README.md"),
-	"opted out": (h) => h.write("Docs/Sub/README.md", { frontmatter: { "connie-publish": false }, body: "Private" }),
+	deleted: (h) => h.remove(LANDING),
+	"opted out": (h) => h.write(LANDING, { frontmatter: { "connie-publish": false }, body: "Private" }),
+};
+
+/** Publish while Confluence does not take a new text for the page with this title. */
+async function publishWithout(h: Harness, title: string): Promise<void> {
+	h.dc.intercept = ({ method, body }) => (method === "PUT" && body?.title === title ? failure(500, "Busy") : undefined);
+	await h.publish();
+	h.dc.intercept = undefined;
+}
+
+/** What can go wrong around that. The landing note has the title of its folder, or else "People". */
+const TROUBLES: Record<string, (h: Harness, withdraw: () => unknown, title: string) => Promise<unknown>> = {
+	slip: async (h, withdraw) => {
+		h.write(LANDING, "---\ntitle: Part 2: more\n---\nPrivate");
+		await h.publish();
+		withdraw();
+	},
+	"refused page": async (h, withdraw) => {
+		withdraw();
+		await publishWithout(h, "Sub");
+	},
+	"refused page, then a slip": async (h, withdraw, title) => {
+		h.edit(LANDING, "Private, and more");
+		await publishWithout(h, title);
+		await TROUBLES.slip(h, withdraw, title);
+	},
+	"refused page, then one note on its own": async (h, withdraw, title) => {
+		h.edit(LANDING, "Private, and more");
+		await publishWithout(h, title);
+		withdraw();
+		await h.publish("Docs/Sub/a.md");
+	},
 };
 
 for (const [change, withdraw] of Object.entries(WITHDRAWALS)) {
 	test(`the text of a landing note that is ${change} goes, whatever happened to the publishes before`, async () => {
 		for (const onDeletedNote of ["trash", "report", "off"] as const) {
-			for (const trouble of ["slip", "refused page", "refused title"]) {
-				const what = `${trouble}, ${onDeletedNote}`;
-				const frontmatter = trouble === "refused title" ? { "connie-title": "People" } : {};
-				const h = await startPlugin(
-					{ "Docs/Sub/README.md": { frontmatter, body: "Private" }, "Docs/Sub/a.md": "A", "Docs/z.md": "Z" },
-					{ onDeletedNote },
-				);
-				await h.publish();
-				if (trouble === "slip") {
-					h.write("Docs/Sub/README.md", "---\ntitle: Part 2: more\n---\nPrivate");
+			for (const title of ["Sub", "People"]) {
+				for (const [trouble, cause] of Object.entries(TROUBLES)) {
+					const what = `${trouble}, ${onDeletedNote}, ${title}`;
+					const frontmatter = title === "People" ? { "connie-title": title } : {};
+					const h = await startPlugin(
+						{ [LANDING]: { frontmatter, body: "Private" }, "Docs/Sub/a.md": "A", "Docs/z.md": "Z" },
+						{ onDeletedNote },
+					);
 					await h.publish();
-					withdraw(h);
-				} else {
-					withdraw(h);
-					h.dc.intercept = ({ method, body }) =>
-						method === "PUT" && body?.title === "Sub" ? failure(500, "Busy") : undefined;
-					await h.publish();
-					h.dc.intercept = undefined;
-				}
+					const { id } = h.dc.page(title);
+					await cause(h, () => withdraw(h), title);
 
-				await h.publish();
-				assert.doesNotMatch(h.dc.page("Sub").body, /Private/, what);
-				assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"], what);
-				assert.deepEqual((await h.publish()).published, [], `${what}: once is enough`);
+					const { orphansHandled } = await h.publish();
+					assert.doesNotMatch(h.dc.page("Sub").body, /Private/, what);
+					assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"], what);
+					if (h.dc.page("Sub").id !== id && onDeletedNote !== "off") {
+						assert.deepEqual(orphansHandled?.ids ?? h.dc.trashedTitles(), orphansHandled ? [id] : [title], what);
+					}
+					assert.deepEqual((await h.publish()).published, [], `${what}: once is enough`);
+				}
 			}
 		}
 	});
 }
+
+test("the text of a landing note goes when only a deeper folder has notes", async () => {
+	const h = await startPlugin({ [LANDING]: "Private", "Docs/Sub/Deep/a.md": "A", "Docs/z.md": "Z" });
+	await h.publish();
+	h.write(LANDING, "---\ntitle: Part 2: more\n---\nPrivate");
+	await h.publish();
+	h.remove(LANDING);
+	await h.publish();
+	assert.doesNotMatch(h.dc.page("Sub").body, /Private/);
+});
+
+test("notes do not stay below the page of a landing note that is withdrawn twice", async () => {
+	const h = await startPlugin(
+		{ [LANDING]: { frontmatter: { "connie-title": "People" } }, "Docs/Sub/a.md": "A", "Docs/z.md": "Z" },
+		{ onDeletedNote: "report" },
+	);
+	await h.publish();
+	const id = h.pageId(LANDING);
+	WITHDRAWALS["opted out"](h);
+	assert.deepEqual((await h.publish()).orphansHandled?.ids, [id]);
+
+	h.write(LANDING, `---\nconnie-page-id: "${id}"\ntitle: Part 2: more\n---\nX`);
+	h.edit("Docs/Sub/a.md", "A again");
+	await h.publish();
+	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "People", "a"], "the note may come back");
+
+	h.write(LANDING, { frontmatter: { "connie-publish": false, "connie-page-id": id } });
+	assert.deepEqual((await h.publish()).orphansHandled?.ids, [id]);
+	assert.deepEqual(h.dc.breadcrumb("a"), ["Home", "Sub", "a"]);
+});
+
+test("a note that comes back after its page was reported and removed gets a page again", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, { onDeletedNote: "report" });
+	await h.publish();
+	const choose = (choice?: false) => h.setFrontmatter("Docs/b.md", (fm) => (fm["connie-publish"] = choice));
+	choose(false);
+	assert.equal((await h.publish()).orphansHandled?.ids.length, 1);
+	h.dc.trash(h.dc.page("b"));
+	choose();
+	await h.publish();
+	assert.deepEqual(h.dc.titles(), ["Home", "a", "b"]);
+	assert.equal((await h.publish()).skipped, 2);
+});
+
+test("the page of a new note that Confluence did not take in full goes when the note does", async () => {
+	for (const refused of ["text", "labels"]) {
+		const h = await startPlugin({ "Docs/a.md": "A" }, TRASH);
+		await h.publish();
+		h.write("Docs/n.md", { frontmatter: { tags: ["radar"] }, body: "N" });
+		h.dc.intercept = ({ method, path, body }) => {
+			const isRefused = refused === "text" ? method === "PUT" && body?.title === "n" : /label$/.test(path) && body;
+			return isRefused ? failure(500, "Busy") : undefined;
+		};
+		assert.deepEqual(failedPaths(await h.publish()), ["Docs/n.md"], refused);
+		h.dc.intercept = undefined;
+		h.remove("Docs/n.md");
+		await h.publish();
+		assert.deepEqual(h.dc.titles(), ["Home", "a"], refused);
+	}
+});
+
+test("a label that Confluence took, but answered with an error, goes with its tag", async () => {
+	const h = await startPlugin({ "Docs/n.md": { frontmatter: { tags: ["radar"] }, body: "N" } });
+	h.dc.intercept = ({ method, path }) => {
+		if (method !== "POST" || !path.endsWith("/label")) return undefined;
+		h.dc.page("n").labels.add("radar");
+		return failure(500, "Busy");
+	};
+	assert.deepEqual(failedPaths(await h.publish()), ["Docs/n.md"]);
+	h.dc.intercept = undefined;
+	await h.publish();
+	h.setFrontmatter("Docs/n.md", (fm) => delete fm.tags);
+	await h.publish();
+	assert.deepEqual([...h.dc.page("n").labels], []);
+});
 
 test("a landing note that was moved and cannot be published does not hold up the notes next to it", async () => {
 	const landing = "---\ntitle: Overview\n---\nR";
@@ -247,18 +362,33 @@ test("the page of a new note that is deleted while it is written goes with the n
 	assert.deepEqual(h.dc.titles(), ["Home", "a"]);
 });
 
-test("the page made for a landing note that is deleted before its turn goes with the next publish", async () => {
-	const h = await startPlugin({ "Docs/a.md": "A", "Docs/z.md": "Z" }, { ...TRASH, batchSize: 1 });
-	await h.publish();
-	h.edit("Docs/a.md", "A again");
-	h.write("Docs/Sub/b.md", "B");
-	h.write("Docs/Sub/index.md", { frontmatter: { "connie-title": "People" } });
-	h.whenWriting("a", () => h.remove("Docs/Sub/index.md"));
+test("the page made for a landing note that is withdrawn before its turn goes with the next publish", async () => {
+	const slip = "---\nconnie-publish: false\ntitle: Part 2: more\n---\nPrivate";
+	const changes = Object.entries({
+		...WITHDRAWALS,
+		"opted out, with a slip": (h: Harness) => h.write(LANDING, slip),
+	});
+	const landing = [LANDING, { frontmatter: { "connie-title": "People" } }] as const;
+	const other = ["Docs/Sub/X.md", "X"] as const;
+	for (const [change, withdraw] of changes) {
+		for (const notes of [
+			[landing, other],
+			[other, landing],
+		]) {
+			const what = `${change}, ${notes[0][0]} first`;
+			const h = await startPlugin({ "Docs/a.md": "A", "Docs/z.md": "Z" }, { ...TRASH, batchSize: 1 });
+			await h.publish();
+			h.edit("Docs/a.md", "A again");
+			for (const [path, note] of notes) h.write(path, note);
+			h.whenWriting("a", () => withdraw(h));
 
-	assert.deepEqual(failedPaths(await h.publish()), ["Docs/Sub/index.md"]);
-	await h.publish();
-	assert.deepEqual(h.dc.titles(), ["Home", "Sub", "a", "b", "z"]);
-	assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "b"]);
+			assert.deepEqual(failedPaths(await h.publish()), [LANDING], what);
+			if (change !== "deleted") WITHDRAWALS["opted out"](h);
+			await h.publish();
+			assert.deepEqual(h.dc.titles(), ["Home", "Sub", "X", "a", "z"], what);
+			assert.deepEqual(h.dc.breadcrumb("X"), ["Home", "Sub", "X"], what);
+		}
+	}
 });
 
 test("a label goes with its tag although the note was moved while it was written", async () => {
@@ -443,15 +573,40 @@ test("a title is refused only while the note that owns the page still exists", a
 	assert.equal(h.pageId("Docs/Two/Guide.md"), id);
 });
 
-test("a failed trash is reported and retried", async () => {
-	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B" }, TRASH);
+test("a failed trash is reported and retried, also for the note that gave a folder its title", async () => {
+	for (const gone of ["Docs/b.md", LANDING]) {
+		const h = await startPlugin(
+			{
+				"Docs/a.md": "A",
+				"Docs/b.md": "B",
+				[LANDING]: { frontmatter: { "connie-title": "People" } },
+				"Docs/Sub/x.md": "X",
+			},
+			TRASH,
+		);
+		await h.publish();
+		const id = h.pageId(gone);
+		h.remove(gone);
+		h.dc.intercept = (r) => (r.method === "DELETE" ? failure(403, "No permission") : undefined);
+		for (let i = 0; i < 2; i++) assert.deepEqual((await h.publish()).orphansHandled?.failed, [id], gone);
+		h.dc.intercept = undefined;
+		assert.deepEqual((await h.publish()).orphansHandled?.removed, [id], gone);
+	}
+});
+
+test("the page of a deleted landing note goes although the next one of its folder cannot be read", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "A", "Docs/Sub/index.md": "Index", [LANDING]: "Readme", "Docs/Sub/x.md": "X" },
+		TRASH,
+	);
 	await h.publish();
-	const id = h.pageId("Docs/b.md");
-	h.remove("Docs/b.md");
-	h.dc.intercept = (r) => (r.method === "DELETE" ? failure(403, "No permission") : undefined);
-	assert.deepEqual((await h.publish()).orphansHandled?.failed, [id]);
-	h.dc.intercept = undefined;
+	const id = h.pageId("Docs/Sub/index.md");
+	h.remove("Docs/Sub/index.md");
+	h.write(LANDING, "---\ntitle: Part 2: more\n---\nReadme");
 	assert.deepEqual((await h.publish()).orphansHandled?.removed, [id]);
+	const { version } = h.dc.page("x");
+	await h.publish();
+	assert.equal(h.dc.page("x").version, version, "nothing has changed");
 });
 
 for (const [change, apply] of Object.entries<(h: Harness) => unknown>({

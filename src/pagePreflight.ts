@@ -39,6 +39,8 @@ export interface PreflightContext {
 	isRecorded(pageId: string): boolean;
 	/** The title a note is published under in this run. */
 	titleOf(path: string): string | undefined;
+	/** Whether a note is only not published because it cannot be read now. */
+	isUnreadable(path: string): boolean;
 	/** The page id in a note that has been ignored so far, because it is from another address of Confluence. */
 	foreignIdOf(path: string): string | undefined;
 	/** The page of the landing note of this folder page, while that note cannot be published. */
@@ -154,7 +156,9 @@ function choosePage(
 		return {
 			reason:
 				`The title "${title}" is used by the page of "${owner}", which is not published now. ` +
-				"Give one of the two notes another title.",
+				(context.isUnreadable(owner)
+					? "Mend that note, or wait until Obsidian has indexed it, and publish again."
+					: "Choose another title here, or put connie-publish: false into that note, which gives its page up."),
 		};
 	}
 	return {

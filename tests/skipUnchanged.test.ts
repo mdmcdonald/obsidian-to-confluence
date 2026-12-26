@@ -148,6 +148,62 @@ test("unchanged notes follow when their folder gets another page", async () => {
 	}
 });
 
+test("the folders below follow as well", async () => {
+	const changes: Record<string, (h: Harness) => unknown> = {
+		"landing note replaced": (h) => {
+			h.move("Docs/Sub/README.md", "Docs/guide.md");
+			h.write("Docs/Sub/README.md", "New");
+		},
+		"page deleted in Confluence": (h) => {
+			h.dc.trash(h.dc.page("Sub"));
+			h.edit("Docs/Sub/README.md", "New");
+		},
+	};
+	for (const [change, apply] of Object.entries(changes)) {
+		for (const first of [undefined, "Docs/Sub/README.md"]) {
+			const what = `${change}, first ${first ?? "all"}`;
+			const h = await startPlugin({
+				"Docs/Sub/README.md": "Old",
+				"Docs/Sub/Deep/b.md": "B",
+				"Docs/Sub/Deep/Deeper/c.md": "C",
+				"Docs/z.md": "Z",
+			});
+			await h.publish();
+			apply(h);
+			await h.publish(first);
+			await h.publish();
+			assert.deepEqual(h.dc.breadcrumb("b"), ["Home", "Sub", "Deep", "b"], what);
+			assert.deepEqual(h.dc.breadcrumb("c"), ["Home", "Sub", "Deep", "Deeper", "c"], what);
+			assert.match(h.dc.page("Sub").body, /New/, what);
+			assert.deepEqual((await h.publish()).published, [], what);
+		}
+	}
+});
+
+test("notes do not stay below the page of a landing note that has gone to another folder", async () => {
+	const withdrawals = {
+		"opted out": { frontmatter: { "connie-publish": false }, body: "R" },
+		slip: "---\ntitle: Part 2: more\n---\nR",
+	};
+	for (const [why, withdrawn] of Object.entries(withdrawals)) {
+		for (const note of ["Docs/Sub/a.md", "Docs/Sub/Deep/a.md"]) {
+			const h = await startPlugin({ "Docs/Sub/README.md": "R", [note]: "A", "Docs/z.md": "Z" });
+			await h.publish();
+			const { id } = h.dc.page("Sub");
+			h.write("Docs/Sub/README.md", withdrawn);
+			await h.publish();
+			assert.deepEqual((await h.publish()).published, [], `${why}: nothing changes meanwhile`);
+
+			h.move("Docs/Sub/README.md", "Docs/Other/guide.md");
+			h.write("Docs/Other/guide.md", { frontmatter: { "connie-page-id": id }, body: "R" });
+			await h.publish();
+			assert.deepEqual(h.dc.breadcrumb("guide"), ["Home", "Other", "guide"], `${why}, ${note}`);
+			assert.deepEqual(h.dc.breadcrumb("a").slice(0, 2), ["Home", "Sub"], `${why}, ${note}`);
+			assert.deepEqual((await h.publish()).published, [], `${why}, ${note}`);
+		}
+	}
+});
+
 test("a folder page deleted in Confluence comes back with its text and its notes", async () => {
 	const h = await startPlugin({
 		"Docs/Sub/README.md": "S",

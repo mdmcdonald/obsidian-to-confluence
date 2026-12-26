@@ -238,6 +238,7 @@ export class PublishIndex {
 	folderPageAfter(path: string): string | undefined {
 		const folder = parentOf(path);
 		if (this.landings.has(folder) || !isLandingFileName(baseName(path), baseName(folder))) return undefined;
+		if (this.titles.has(path)) return undefined; // the second candidate has a page of its own
 		return this.folderPageOf(folder);
 	}
 

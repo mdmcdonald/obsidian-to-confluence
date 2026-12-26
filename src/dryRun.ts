@@ -78,6 +78,7 @@ export async function checkNotes(vault: ObsidianAdaptor, isStopped: () => boolea
 		try {
 			await notes.checkNote(path);
 		} catch (error) {
+			if (vault.publishStatus(path) !== "published") continue; // withdrawn since the check began
 			notes.recordDiagnostic(makeDiagnostic("not-converted", path, errorText(error)));
 		}
 	}
@@ -183,7 +184,7 @@ function renderLandingConflicts({ landingConflicts }: DryRunInput): string {
 		[
 			"These folders have more than one note that can be the page of the folder",
 			"(`index.md`, then `README.md`, then a note with the name of the folder). The first",
-			"one is used. Remove or rename the others.",
+			"one is used, and none while that one cannot be read. Remove or rename the others.",
 		],
 		landingConflicts.flatMap(({ folderRelPath, candidates: [used, ...ignored] }) => [
 			`- \`${folderRelPath || "(publish root)"}\``,

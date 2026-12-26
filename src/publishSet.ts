@@ -20,7 +20,7 @@ import { preprocessMarkdown } from "./obsidianPreprocess";
 import { completePage } from "./parsedPage";
 import { baseName, parentOf } from "./paths";
 import { parsePropertyLines, type Frontmatter, type PropertyLine } from "./propertyLists";
-import { NOT_PUBLISHED_REASON } from "./publishFilter";
+import { NOT_PUBLISHED_REASON, NotPublishedError } from "./publishFilter";
 import { publishHash } from "./publishHash";
 import { PublishIndex, type NoteSource } from "./publishIndex";
 import { encodeBlock, METADATA_LANGUAGE } from "./sentinels";
@@ -48,10 +48,11 @@ interface RenderedPage {
 /** The notes of a batch as a page tree (see folderTree.ts). */
 interface BatchTree {
 	tree: FolderTreeNode;
-	/** The notes of the batch that are still to be published. The author may have changed some meanwhile. */
-	inBatch: ReadonlySet<string>;
-	/** Note → why it cannot be read or converted. The landing note of a folder is in the tree all the same, without its text. */
-	notConverted: ReadonlyMap<string, string>;
+	/**
+	 * Note → why it cannot be published after all: it cannot be converted, or its author has just withdrawn it.
+	 * The landing note of a folder is in the tree all the same, without its text.
+	 */
+	leftOut: ReadonlyMap<string, string>;
 }
 
 /**
@@ -169,35 +170,26 @@ export class PublishSet {
 
 	/** Convert a batch of notes, and the landing notes that give the folders around them their page. */
 	async buildPageTree(paths: readonly string[]): Promise<BatchTree> {
-		const inBatch = new Set<string>();
-		const notConverted = new Map<string, string>();
+		const leftOut = new Map<string, string>();
 		const files = new Map<string, LocalAdfFile>();
 		const load = async (path: string) => {
 			try {
 				files.set(path, this.convert((await this.renderWithHash(path)).file));
 			} catch (error) {
-				notConverted.set(path, errorText(error));
+				const what = error instanceof NotPublishedError ? "" : "Could not be converted. ";
+				leftOut.set(path, what + errorText(error));
 			}
 		};
-		const isPublished = (path: string) =>
-			this.vault.isStillPublished(path, (diagnostic) => this.recordDiagnostic(diagnostic));
-		for (const path of paths) {
-			if (!(await isPublished(path))) continue;
-			inBatch.add(path);
-			await load(path);
-		}
+		for (const path of paths) await load(path);
 		// The page of a folder is that of its landing note. Load the landing notes
 		// this batch leaves out as well, or their folders would look as if they had
 		// none. The publisher decides whether their content is written.
 		for (const path of new Set([...files.keys()].flatMap((path) => this.index.landingNotesAbove(path)))) {
-			if (!inBatch.has(path)) {
-				if (await isPublished(path)) await load(path);
-				else notConverted.set(path, "It is not published any more.");
-			}
-			if (notConverted.has(path)) files.set(path, this.convert(this.withoutContent(path)));
+			if (!paths.includes(path)) await load(path);
+			if (leftOut.has(path)) files.set(path, this.convert(this.withoutContent(path)));
 		}
 		const tree = buildTree([...files.values()], { folderFileAdf: folderFile, index: this.index });
-		return { tree, inBatch, notConverted };
+		return { tree, leftOut };
 	}
 
 	/** Parse a rendered note, and report text that the library lost on the way. */
@@ -279,11 +271,10 @@ export class PublishSet {
 
 	/** Turn a note into the Markdown the library can parse. The note itself is not changed. */
 	private async renderPage(path: string): Promise<RenderedPage> {
+		const { text, properties } = await this.vault.readToPublish(path);
 		const plainTitle = this.index.plainTitleOf(path);
-		if (!this.vault.exists(path) || plainTitle === undefined) {
-			throw new Error(`${path} is not in the publish set.`);
-		}
-		const frontmatter = { ...this.vault.frontmatterOf(path) };
+		if (plainTitle === undefined) throw new Error(`${path} is not in the publish set.`);
+		const frontmatter = { ...properties };
 		// With either of these, the library can make a blog post or refuse the note.
 		delete frontmatter["connie-content-type"];
 		delete frontmatter["connie-blog-post-date"];
@@ -292,7 +283,7 @@ export class PublishSet {
 		const report: ReportLink = (kind, target, detail) =>
 			void diagnostics.push(makeDiagnostic(kind, path, target, detail));
 
-		const body = noteBody(await this.vault.read(path));
+		const body = noteBody(text);
 		let contents = this.settings.removeRepeatedHeading ? removeRepeatedHeading(body, plainTitle) : body;
 		contents = preprocessMarkdown(contents, links, report);
 

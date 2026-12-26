@@ -158,17 +158,6 @@ export class Plugin {
 	}
 }
 
-const FRONTMATTER = /^---\r?\n([\s\S]*?\n)?---(?:\r?\n|$)/;
-
-export function getFrontMatterInfo(content: string) {
-	const match = FRONTMATTER.exec(content);
-	return {
-		exists: match !== null,
-		frontmatter: match?.[1] ?? "",
-		contentStart: match?.[0].length ?? 0,
-	};
-}
-
 /**
  * Obsidian's own parser only exists in the app. Like that one, this keeps dates as text, and
  * throws on invalid YAML with a message that goes on with the line and a pointer to the mistake.
