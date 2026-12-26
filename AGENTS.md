@@ -25,7 +25,7 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 - `src/DataCenterClient.ts`: the Data Center HTTP client, with retries from `src/retry.ts` and errors from `src/httpError.ts`. `src/dataCenterRequest.ts` and `src/dataCenterResponse.ts` translate between Data Center and the Cloud shapes the library uses, and `src/connection.ts` checks the address and the token. `src/AdfToStorageFormat.ts` converts the library's ADF into storage format.
 - `src/obsidianPreprocess.ts`: the order of the passes that turn Obsidian syntax into Markdown the library reads correctly. The passes are in `src/comments.ts`, `src/quoteBlocks.ts` (quotes and callouts), `src/maths.ts`, `src/linkSyntax.ts` (links and embeds) and `src/nestedBlocks.ts` (tables, and headings and rules in lists).
 - `src/sentinels.ts`: how those passes tell `src/AdfToStorageFormat.ts` about links, images, code spans, maths and quotes, as marks in the text that the library lets through. `src/parsedPage.ts` completes the page after the library has parsed it, and `src/missingText.ts` finds text that the library lost.
-- `src/markdownBlocks.ts`: the block structure of a note, read with the same parser as the library. `src/maskedMarkdown.ts` takes the code out of a note, so that no pass changes it.
+- `src/markdownBlocks.ts`: the block structure of a note, read with the same parser as the library, and Obsidian's own rule for a formula between two `$$`. `src/maskedMarkdown.ts` takes the code out of a note, so that no pass changes it.
 - `src/ConfluenceSettingTab.ts` and `src/CompletedModal.tsx`: the user interface.
 - `src/MermaidPngRenderer.ts` draws Mermaid diagrams on a canvas, with the Mermaid that comes with Obsidian, and `src/mermaidSvg.ts` prepares their SVG for that.
 - `src/diagnostics.ts` has every kind of problem that is reported to the author. `src/paths.ts`, `src/text.ts`, `src/plainText.ts`, `src/collections.ts` and `src/breather.ts` are small helpers.
@@ -34,7 +34,7 @@ The Data Center-native Python successor, `md2conf`, lives in a separate reposito
 ## Conventions
 
 - Do not modify `@markdown-confluence/lib`. All behaviour lives in `src/`.
-- Keep `markdown-it` at the exact version that `@markdown-confluence/lib` depends on. Other versions see different blocks in the same note.
+- Keep `markdown-it` and `markdown-it-table` at the exact versions that `@markdown-confluence/lib` uses. Other versions see different blocks in the same note.
 - Test what a page looks like through `render` in `tests/support/pipeline.ts`, which runs a note through every step up to storage format.
 - Put new logic in a module under `src/` that does not import `obsidian`, and test it in `tests/<module>.test.ts` with `node:test` and `node:assert/strict`, as `tests/folderTree.test.ts` does. Keep Obsidian-dependent code thin.
 - Test what a publish does to Confluence through `tests/support/pluginHarness.ts`, which runs the real plugin against an in-memory vault and the simulated Data Center, as `tests/deletedNotes.test.ts` does.
