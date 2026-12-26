@@ -168,10 +168,35 @@ test("a number within a text starts no list, also while the comments are read", 
 	assert.equal(pageOf("a\n2. b\n\n     %% shown %%"), `<p>a<br />2. b</p>${code(" %% shown %%")}`);
 });
 
+test("a formula that starts within a line of text can end after punctuation or a brace", () => {
+	for (const end of ["y", "y.", "y,", "f(y)", "\\end{aligned}", "\\end{aligned}.", "\\end{aligned} "]) {
+		const page = `<p>The loss is</p>${mathsBlock(`L\n- ${end.trim()}`)}<p>here</p>`;
+		assert.equal(pageOf(`The loss is $$L\n- ${end}$$ here`), page, end);
+	}
+	assert.equal(pageOf("Hotels $$ up\n- Ritz...$$"), "<p>Hotels $$ up</p><ul><li><p>Ritz...$$</p></li></ul>");
+});
+
+test("dollar signs after a word in code, a comment or a formula end no formula", () => {
+	const callout = "> [!tip]\n> `END$$`";
+	const item = `<ul><li><p>Use $$ here</p>${pageOf(callout)}</li><li><p>b</p></li></ul>`;
+	assert.equal(pageOf(`- Use $$ here\n  ${callout.replace("\n", "\n  ")}\n- b`), item);
+	assert.equal(
+		pageOf("- From $$ up\n  ### Cost\n  A $$ room costs $$x$$ a night\n- b"),
+		`<ul><li><p>From $$ up</p><h3>Cost</h3><p>A</p>${mathsBlock("room costs")}<p>x$$ a night</p></li><li><p>b</p></li></ul>`,
+	);
+	const list = "<ul><li><p>Ritz</p></li><li><p>b</p></li></ul>";
+	for (const hidden of ["%%was 90$$%%", "<!-- was 90$$ -->"]) {
+		assert.equal(pageOf(`Hotels from $$ up:\n- Ritz ${hidden}\n- b`), `<p>Hotels from $$ up:</p>${list}`);
+	}
+	assert.doesNotMatch(pageOf("Hotels in $$ range: %%\n- Ritz 90$$\n%%\n- b"), /Ritz/);
+});
+
 test("a heading, a table or a comment after a price is no part of a formula", () => {
 	assert.equal(pageOf("Hotel $$ a night\n===\n$$ is fair"), "<h1>Hotel $$ a night</h1><p>$$ is fair</p>");
-	const table = "Price | Hotel\n---|---\n$$ | Ritz";
-	assert.equal(pageOf(`Hotels from $$ up\n${table}`), `<p>Hotels from $$ up</p>${pageOf(table)}`);
+	for (const row of ["---|---", "- | -", "|-|-|", ":-:|:-:"]) {
+		const table = `Price | Hotel\n${row}\n$$ | Ritz`;
+		assert.equal(pageOf(`Hotels from $$ up\n${table}`), `<p>Hotels from $$ up</p>${pageOf(table)}`, row);
+	}
 	assert.equal(
 		pageOf("Hotel: $$\n- pool\n%%\nwhy\n$$ a night\n%%\nafter"),
 		"<p>Hotel: $$</p><ul><li><p>pool</p></li></ul><p>after</p>",
