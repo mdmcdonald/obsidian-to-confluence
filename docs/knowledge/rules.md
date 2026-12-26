@@ -20,6 +20,12 @@ Hand the library plain text with the marks of `src/sentinels.ts`, and turn them 
 
 **High confidence. Last applied 24 December 2026.** See the [decision](../decisions/2026-12-24-marks-through-the-library.md). Marks next to an address got into the link until `b6a8551`.
 
+## Ask the original, do not imitate it
+
+When the plugin has to know how the library, YAML or Obsidian reads something, run their own code: the rule for tables of `markdown-it-table`, `parseYaml`, or a rule inside the block parser. A pattern of our own agrees in the cases that come to mind and differs in the others. Where only Obsidian's app has the code, read it there, and write down in the [facts](knowledge.md) what it does.
+
+**High confidence. Last applied 26 December 2026.** Three imitations failed in one review, each with text lost or hidden text published: tables with a short header (`c217c05`), exclusion lists in YAML (`511f575`, `582d032`), and where a formula ends (`085c4f4`).
+
 ## Look in the history before you delete code that seems unused
 
 Read `git log -S` for the code and the commits around it. Quirks of the server look like dead code from here.
