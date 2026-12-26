@@ -2,7 +2,7 @@
  * Runs the real plugin entry point against an in-memory vault and a mock Data
  * Center, so a test can drive `doPublish` the way the commands do.
  */
-import { getFrontMatterInfo, parseYaml, TFile, TFolder } from "obsidian";
+import { parseYaml, TFile, TFolder } from "obsidian";
 import ConfluencePlugin from "../../src/main";
 import type { UploadResults } from "../../src/publishResults";
 import type { PublishHistory } from "../../src/publishState";
@@ -21,19 +21,33 @@ type VaultFile = TFile & { raw: string; cache?: object };
 
 type VaultListener = (file: TFile, oldPath?: string) => void;
 
-/** Throws when the frontmatter is not valid, as `processFrontMatter` does. */
-function parseNote(raw: string): { frontmatter: Frontmatter | undefined; body: string } {
-	const { exists, frontmatter, contentStart } = getFrontMatterInfo(raw);
-	return { frontmatter: exists ? (parseYaml(frontmatter) ?? {}) : undefined, body: raw.slice(contentStart) };
+/** Throws when the YAML is not valid. A block that holds only a text or a number counts as none. */
+function propertiesIn(yaml: string): Frontmatter | undefined {
+	const properties: unknown = parseYaml(yaml);
+	return typeof properties === "object" && properties !== null ? (properties as Frontmatter) : undefined;
 }
 
-/** What Obsidian's metadata cache holds for a note. */
+/** A note as `processFrontMatter` reads it, which throws when the frontmatter is not valid. */
+function parseNote(raw: string): { frontmatter: Frontmatter | undefined; body: string } {
+	const [block = "", yaml = ""] = /^---\r?\n([^]*?\n)??---(?:\r?\n|$)/.exec(raw) ?? [];
+	return { frontmatter: propertiesIn(yaml), body: raw.slice(block.length) };
+}
+
+/** Obsidian leaves out a byte order mark when it reads a note, but not when it changes one. */
+function withoutMark(raw: string): string {
+	return raw.replace(/^\uFEFF/, "");
+}
+
+/**
+ * What Obsidian's metadata cache holds for a note. For its index, the properties end at the first
+ * "---" that starts a line, whatever follows it there.
+ */
 function metadataOf(raw: string): object {
-	const sections = getFrontMatterInfo(raw).exists ? [{ type: "yaml" }] : [];
+	const [block = "", yaml = ""] = /^---\r?\n([^]*?\n)??---/.exec(raw) ?? [];
+	const sections = block ? [{ type: "yaml" }] : [];
 	try {
-		const { frontmatter, body } = parseNote(raw);
-		const headings = [...body.matchAll(/^#+ (.+)$/gm)].map(([, heading]) => ({ heading }));
-		return { frontmatter, sections, headings };
+		const headings = [...raw.slice(block.length).matchAll(/^#+ (.+)$/gm)].map(([, heading]) => ({ heading }));
+		return { frontmatter: propertiesIn(yaml), sections, headings };
 	} catch {
 		return { sections };
 	}
@@ -49,6 +63,8 @@ export class Harness {
 	plugin!: ConfluencePlugin;
 	/** Notes Obsidian has not indexed yet, so their metadata is unknown. */
 	readonly unindexed = new Set<string>();
+	/** Notes whose latest change Obsidian has not taken in yet, so that it still gives their old properties. */
+	readonly outOfDate = new Set<string>();
 	/** Files that the system does not let Obsidian read, or write. */
 	readonly unreadable = new Set<string>();
 	readonly readOnly = new Set<string>();
@@ -73,8 +89,9 @@ export class Harness {
 	private put(path: string, raw: string): void {
 		const known = this.files.get(path);
 		const file = known ?? this.newFile(path);
+		if (this.outOfDate.has(path)) file.cache ??= metadataOf(withoutMark(file.raw));
+		else file.cache = undefined;
 		file.raw = raw;
-		file.cache = undefined;
 		this.emit(known ? "modify" : "create", file);
 	}
 
@@ -123,6 +140,11 @@ export class Harness {
 		const { raw } = this.take(from);
 		const file = Object.assign(this.newFile(to), { raw });
 		this.emit("rename", file, from);
+	}
+
+	/** All that is in a file. */
+	text(path: string): string {
+		return this.file(path).raw;
 	}
 
 	frontmatter(path: string): Frontmatter | undefined {
@@ -214,10 +236,14 @@ export class Harness {
 				cachedRead: async (f: VaultFile) => {
 					this.onRead?.(f.path);
 					if (this.unreadable.has(f.path)) throw new Error(`EACCES: permission denied, open '${f.path}'`);
-					return f.raw;
+					return withoutMark(f.raw);
 				},
 				readBinary: async (f: VaultFile) => new TextEncoder().encode(f.raw).buffer,
 				modify: async (f: VaultFile, raw: string) => this.put(f.path, raw),
+				process: async (f: VaultFile, change: (raw: string) => string) => {
+					const raw = change(f.raw);
+					if (raw !== f.raw) this.put(f.path, raw);
+				},
 				create: async (path: string, raw: string) => this.put(path, raw),
 				on: (event: string, listener: VaultListener) =>
 					void this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]),
@@ -233,7 +259,7 @@ export class Harness {
 				getCache: (path: string) => {
 					const file = this.files.get(path);
 					if (!file || this.unindexed.has(path)) return null;
-					return (file.cache ??= metadataOf(file.raw));
+					return (file.cache ??= metadataOf(withoutMark(file.raw)));
 				},
 				getFirstLinkpathDest: (link: string) =>
 					this.files.get(link) ??

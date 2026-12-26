@@ -27,14 +27,22 @@ export interface PublishRecord {
 	 * a republish (F8). Absent on records written before label ownership existed.
 	 */
 	labels?: string[];
-	/** The page that this one was put under. Absent when that is the configured parent page. */
-	parentId?: string;
+	/**
+	 * The pages of the folders above this one, outermost first. Absent when the page was not
+	 * finished, and on records from earlier versions.
+	 */
+	parents?: string[];
 	/**
 	 * The note was written into the configured parent page (root landing). The
 	 * plugin did not create that page, so it must never remove it, even after
 	 * the parent page setting has changed.
 	 */
 	isParentPage?: true;
+	/**
+	 * The note is gone or left out, and no folder shows it any more, so its page only
+	 * waits to be reported or trashed.
+	 */
+	isOrphan?: true;
 }
 
 /** What the plugin remembers of earlier publishes. It is kept in the same file as the settings. */
@@ -113,7 +121,12 @@ export class PublishRecords {
 
 	/** The old paths of notes that are gone or left out, and whose page can still show them. */
 	leftBehind(owners: ReadonlyMap<string, string>): string[] {
-		return this.here().flatMap(([path, { pageId, hash }]) => (hash === "" || owners.has(pageId) ? [] : [path]));
+		return this.here().flatMap(([path, { pageId, isOrphan }]) => (isOrphan || owners.has(pageId) ? [] : [path]));
+	}
+
+	/** The note that was written into the configured parent page. */
+	noteOnParentPage(parentPageId: string): string | undefined {
+		return this.here().find(([, { pageId, isParentPage }]) => isParentPage && pageId === parentPageId)?.[0];
 	}
 
 	/** What was published here for the note at a path. */
@@ -231,7 +244,10 @@ export class PublishRecords {
 		const orphans = new Set<string>();
 		const recordedIds = new Set([...live.paths].map((path) => this.of(path)?.pageId));
 		for (const [path, record] of Object.entries(this.history.publishedPages)) {
-			if (live.paths.has(path)) continue;
+			if (live.paths.has(path)) {
+				delete record.isOrphan;
+				continue;
+			}
 			const { pageId, isParentPage } = record;
 			const isObsolete =
 				!this.isHere(record) || // the id is some other page here
@@ -242,10 +258,12 @@ export class PublishRecords {
 			if (isObsolete) delete this.history.publishedPages[path];
 			// Keep tracking the page under its old path while its new use is not
 			// settled: the note moved but has not been published from its new path,
-			// or the folder it was the landing note of has not been written since.
-			else if (!live.pageIds.has(pageId) && !live.isFolderPending(path)) {
+			// or the folder it was the landing note of has not been written since. An orphan
+			// that is still here after an earlier publish is settled.
+			else if (!live.pageIds.has(pageId) && (record.isOrphan || !live.isFolderPending(path))) {
 				orphans.add(pageId);
-				record.hash = ""; // no folder shows this note any more
+				record.isOrphan = true;
+				record.hash = ""; // someone can remove the page before the note comes back
 			}
 		}
 		return orphans;

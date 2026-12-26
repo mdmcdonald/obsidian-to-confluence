@@ -1,5 +1,5 @@
 /** What the vault says about its notes: which are published, their text and properties, and the files they use. */
-import { Vault, MetadataCache, App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
+import { Vault, MetadataCache, App, TFile, parseYaml } from "obsidian";
 import type { BinaryFile, LoaderAdaptor } from "@markdown-confluence/lib";
 import { lookup } from "mime-types";
 import { makeDiagnostic, type Diagnostic } from "../diagnostics";
@@ -11,6 +11,7 @@ import {
 	isExcluded,
 	isHeldBack,
 	matchesExclusion,
+	NotPublishedError,
 	parseExcludeFile,
 	publishStatus,
 	type ExcludePredicate,
@@ -19,7 +20,7 @@ import {
 } from "../publishFilter";
 import type { Frontmatter } from "../propertyLists";
 import type { ObsidianPluginSettings } from "../settings";
-import { errorText } from "../text";
+import { errorText, frontmatterBlock, withPlainDashes } from "../text";
 
 export type ReportDiagnostic = (diagnostic: Diagnostic) => void;
 
@@ -32,6 +33,30 @@ function readYaml(text: string): unknown {
 	}
 }
 
+/** What the frontmatter block of a note says. One with nothing but comments says nothing. */
+function propertiesIn(block: string): Frontmatter | undefined {
+	const properties = readYaml(block) ?? undefined;
+	if (properties === undefined || isProperties(properties)) return properties;
+	throw new Error("It is not a list of names and values, such as connie-publish: false");
+}
+
+function isProperties(value: unknown): value is Frontmatter {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** What two lines of a frontmatter block say, when the block as a whole cannot be read. */
+function propertiesByLine(block: string): Frontmatter {
+	const valueOf = (property: string) => {
+		const value = new RegExp(`^${property}:(.*)$`, "m").exec(block)?.[1];
+		try {
+			return value === undefined ? undefined : readYaml(value);
+		} catch {
+			return undefined;
+		}
+	};
+	return Object.fromEntries(["connie-page-id", "connie-publish"].map((name) => [name, valueOf(name)]));
+}
+
 /** The part of the library's interface that its page writer uses. */
 type NoteLoader = Pick<LoaderAdaptor, "readBinary">;
 
@@ -40,11 +65,11 @@ export default class ObsidianAdaptor implements NoteLoader {
 	exclusionProblem: { setting: string; reason: string } | undefined;
 	/** Compiled exclusion predicate, rebuilt by loadExclusionRules(). */
 	private excludes: ExcludePredicate = () => false;
-	/** Notes that cannot be read, or whose frontmatter is not valid YAML (see checkUnparsedNotes). */
+	/** Notes that cannot be read, or whose frontmatter is no list of names and values (see checkUnparsedNotes). */
 	private readonly unreadable: Set<string> = new Set();
 	/**
 	 * What notes whose frontmatter Obsidian does not give say in `connie-page-id` and
-	 * `connie-publish` (see checkUnparsedNotes).
+	 * `connie-publish` (see checkUnparsedNotes and readToPublish).
 	 */
 	private readonly unparsed: Map<string, Frontmatter> = new Map();
 	/**
@@ -119,10 +144,14 @@ export default class ObsidianAdaptor implements NoteLoader {
 		return this.notesWithStatus("not-indexed").filter((path) => this.isMissed(path));
 	}
 
+	/** Whether it is not known what a note says, because it cannot be read now. */
+	isUnreadable(path: string): boolean {
+		return ["unreadable", "not-indexed"].includes(this.publishStatus(path));
+	}
+
 	/** Notes that would be published if they could be read. */
 	notReadable(): string[] {
-		const paths = [...this.notesWithStatus("unreadable"), ...this.notesWithStatus("not-indexed")];
-		return paths.filter((path) => this.wouldBePublished(path));
+		return this.allNotes().filter((path) => this.isUnreadable(path) && this.wouldBePublished(path));
 	}
 
 	/** Whether a note that cannot be read now would be published if it could, as far as anyone can tell. */
@@ -212,9 +241,9 @@ export default class ObsidianAdaptor implements NoteLoader {
 
 	/**
 	 * Look into the notes whose frontmatter Obsidian does not give, because it has not
-	 * indexed them yet or because it is not valid YAML. In the second case writing the page id
-	 * into the note fails, so it is held back. Both kinds can have a page, which must not look
-	 * as if its note were gone.
+	 * indexed them yet or because it is no list of names and values. In the second case the page
+	 * id cannot be added to it, so the note is held back. Both kinds can have a page, which must
+	 * not look as if its note were gone.
 	 */
 	async checkUnparsedNotes(report: ReportDiagnostic): Promise<void> {
 		for (const path of this.allNotes()) await this.checkUnparsedNote(path, report);
@@ -222,25 +251,41 @@ export default class ObsidianAdaptor implements NoteLoader {
 
 	private async checkUnparsedNote(path: string, report: ReportDiagnostic): Promise<void> {
 		const cache = this.metadataCache.getCache(path);
-		if (cache && (cache.frontmatter || cache.sections?.[0]?.type !== "yaml")) return;
+		if (cache && (isProperties(cache.frontmatter) || cache.sections?.[0]?.type !== "yaml")) return;
 		const text = await this.readOrHoldBack(path, report);
 		if (text === undefined) return;
-		const { frontmatter } = getFrontMatterInfo(text);
-		const pageId = /^connie-page-id:\s*["']?(\d+)/m.exec(frontmatter)?.[1];
-		const choice = /^connie-publish:\s*(?:(true)|["']?(?:false|no|off))\b/im.exec(frontmatter);
-		this.unparsed.set(path, { "connie-page-id": pageId, "connie-publish": choice && choice[1] !== undefined });
+		const frontmatter = frontmatterBlock(text);
+		this.unparsed.set(path, propertiesByLine(frontmatter));
 		if (!cache) return;
 		try {
-			readYaml(frontmatter);
+			propertiesIn(frontmatter);
 		} catch (error) {
 			this.holdBack(path, error, report);
 		}
 	}
 
-	/** Whether a note is published at this moment. Its author can have changed that since the publish began. */
-	async isStillPublished(path: string, report: ReportDiagnostic): Promise<boolean> {
-		if (this.publishStatus(path) === "published") await this.checkUnparsedNote(path, report);
-		return this.publishStatus(path) === "published";
+	/**
+	 * The text of a note, and the properties in that very text. Those that Obsidian gives can be older, and
+	 * a note that its author has just withdrawn would look published.
+	 *
+	 * @throws NotPublishedError when the note is not published any more.
+	 */
+	async readToPublish(path: string): Promise<{ text: string; properties: Frontmatter | undefined }> {
+		const check = (status: PublishStatus) => {
+			if (status !== "published") throw new NotPublishedError(status);
+		};
+		check(this.publishStatus(path));
+		const text = await this.read(path);
+		const frontmatter = frontmatterBlock(text);
+		let properties: Frontmatter | undefined;
+		try {
+			properties = propertiesIn(frontmatter);
+		} catch {
+			this.unparsed.set(path, propertiesByLine(frontmatter)); // its page remains its own
+			throw new NotPublishedError("unreadable");
+		}
+		check(publishStatus(path, { frontmatter: properties }, this.scope));
+		return { text, properties };
 	}
 
 	/** The text of a note, or undefined when it cannot be read, which holds the note back. */
@@ -306,6 +351,11 @@ export default class ObsidianAdaptor implements NoteLoader {
 	async writeProperty(path: string, key: string, value: string | boolean | undefined): Promise<void> {
 		const file = this.vault.getAbstractFileByPath(path);
 		if (!(file instanceof TFile)) return;
+		await this.vault.process(file, (raw) => {
+			const text = raw.replace(/^\uFEFF/, ""); // with a byte order mark, Obsidian would add a second block
+			propertiesIn(frontmatterBlock(text)); // or it would write the property in place of a text
+			return withPlainDashes(text); // or it would add a second block
+		});
 		await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
 			if (value === undefined) delete frontmatter[key];
 			else frontmatter[key] = value;

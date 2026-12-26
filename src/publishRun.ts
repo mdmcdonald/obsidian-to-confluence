@@ -20,7 +20,7 @@ import { NOT_PUBLISHED_REASON } from "./publishFilter";
 import type { PublishedNote, UploadResults } from "./publishResults";
 import { PublishSet } from "./publishSet";
 import { PublishRecords, type PublishHistory } from "./publishState";
-import { rootLandingRefusal, type ParentPage } from "./rootLanding";
+import { hasContent, rootLandingRefusal, type ParentPage } from "./rootLanding";
 import type { ObsidianPluginSettings } from "./settings";
 import { isWritten, StructuredPublisher, type PageResult, type WrittenPage } from "./StructuredPublisher";
 import { errorText, excerpt } from "./text";
@@ -86,7 +86,10 @@ export class PublishRun {
 				`${setting}: ${reason}. Nothing was published, because the plugin cannot tell which notes to leave out.`,
 			);
 		}
-		if (!onlyPath) this.reportNotIndexed();
+		if (!onlyPath) {
+			this.reportNotIndexed();
+			this.reportOutdatedParentPage(notes, parentPage, accountId);
+		}
 
 		const owners = this.settleOwnership(notes.paths);
 		const canSkip = !onlyPath && !force;
@@ -172,6 +175,16 @@ export class PublishRun {
 		}
 	}
 
+	/** Without a landing note, the plugin does not write the parent page. So the text of the last one stays there. */
+	private reportOutdatedParentPage(notes: PublishSet, parentPage: ParentPage, accountId: string): void {
+		const path = this.records.noteOnParentPage(parentPage.id);
+		if (path === undefined || notes.index.rootLanding !== undefined) return;
+		if (parentPage.lastEditor !== accountId || !hasContent(parentPage.body)) return;
+		if (this.parts.vault.heldBackNotes().includes(path)) return;
+		const detail = "Take its text off that page in Confluence.";
+		notes.recordDiagnostic(makeDiagnostic("parent-page-outdated", path, parentPage.title, detail));
+	}
+
 	private publisherFor(
 		notes: PublishSet,
 		owners: Map<string, string>,
@@ -199,7 +212,16 @@ export class PublishRun {
 		// The page can belong to another note by now, or the author has pointed this one
 		// at another page. The root landing note can still carry the id of a page of its own
 		// from before, and then `owners` does not give it the parent page.
-		if (!record.isParentPage && owners.get(record.pageId) !== path) return false;
+		const noteOnPage = record.isParentPage ? notes.index.rootLanding : owners.get(record.pageId);
+		if (noteOnPage !== path) return false;
+		// The page of a folder above it can belong to another note as well, when the landing note has
+		// gone to another folder.
+		const chain = notes.index.parentChainOf(path);
+		const isInPlace = (record.parents ?? []).every((pageId, at) => {
+			const owner = owners.get(pageId);
+			return owner === undefined || owner === chain[at] || notes.index.folderPageAfter(owner) === chain[at];
+		});
+		if (!isInPlace) return false;
 		try {
 			return record.hash === (await notes.computePublishHash(path));
 		} catch {
@@ -228,15 +250,14 @@ export class PublishRun {
 	/**
 	 * A folder can have another page now, because its landing note was replaced or its
 	 * page was deleted in Confluence. Notes in it that have not changed were left out,
-	 * and have to follow to that page.
+	 * and have to follow to that page, also from the folders below it.
 	 *
 	 * @param now publish them in this run. Otherwise the next full publish does it.
 	 */
 	private async followFolders(publisher: StructuredPublisher, now: boolean): Promise<void> {
 		const left = publisher.notes.paths.filter((path) => {
-			const record = this.records.of(path);
-			const parentId = publisher.parentIdOf(path);
-			return record?.hash && parentId !== undefined && record.parentId !== parentId;
+			const before = this.records.of(path)?.parents;
+			return publisher.parentIdsOf(path).some((id, at) => id && id !== before?.[at]);
 		});
 		for (const path of left) this.records.publishAgain(path);
 		if (!now) return;
@@ -264,7 +285,7 @@ export class PublishRun {
 			const reported = new Set(results.map(({ path }) => path));
 			const missing = paths
 				.filter((path) => !reported.has(path))
-				.map((path) => ({ path, reason: this.whyMissing(path) }));
+				.map((path) => ({ path, reason: "The publisher returned no result." }));
 			for (const result of [...results, ...missing]) {
 				if (!isFolderPagePath(result.path) && !vault.exists(result.path)) this.lose(result, publisher);
 				else if (isWritten(result)) this.record(result, publisher);
@@ -273,6 +294,12 @@ export class PublishRun {
 		} catch (error) {
 			console.error("[Confluence] A batch failed:", error);
 			for (const path of paths) this.fail({ path, reason: errorText(error) });
+		}
+		// Without a record, the page made for a note that was not written would stay when the note
+		// goes. Nobody knows which labels it has got.
+		for (const [path, pageId] of publisher.pageIds) {
+			if (isFolderPagePath(path) || !publisher.made.has(pageId)) continue;
+			if (this.records.of(path)?.pageId !== pageId) this.records.add(path, { pageId, hash: "" });
 		}
 		// Also landing notes that this run does not write: their page is moved all the same.
 		for (const path of publisher.incomplete) this.records.publishAgain(path);
@@ -309,7 +336,7 @@ export class PublishRun {
 			// An empty hash never matches, so the note is published again next time.
 			hash: isComplete ? hash : "",
 			labels: ownLabels,
-			parentId: publisher.parentIdOf(path),
+			parents: publisher.parentIdsOf(path).map((id) => id ?? ""),
 			...(pageId === settings.confluenceParentId ? { isParentPage: true as const } : {}),
 		});
 	}
@@ -340,25 +367,19 @@ export class PublishRun {
 	}
 
 	/**
-	 * Report a note that was moved or deleted since the publish began. If this run has made or
-	 * written a page for it, record that, so that the next publish deals with the page as with
-	 * that of any other such note.
+	 * Report a note that was moved or deleted since the publish began. If this run has written
+	 * its page, record that, so that the next publish deals with the page as with that of any
+	 * other such note.
 	 */
 	private lose(result: PageResult, publisher: StructuredPublisher): void {
 		const { path } = result;
-		// Undefined for the parent page, which is nobody's to remove.
-		const pageId = publisher.pageIds.get(path);
-		if (pageId !== undefined && (isWritten(result) || publisher.made.has(pageId))) {
-			this.records.add(path, { pageId, hash: "", labels: isWritten(result) ? result.ownLabels : [] });
-		}
 		const reason = "This note was moved or deleted during the publish. Publish again to pick up the change.";
 		this.fail({ path, reason });
-	}
-
-	/** Why the publisher returned nothing for a note it was asked to publish. */
-	private whyMissing(path: string): string {
-		const status = this.parts.vault.publishStatus(path);
-		return status === "published" ? "The publisher returned no result." : NOT_PUBLISHED_REASON[status];
+		// Undefined for the parent page, which is nobody's to remove.
+		const pageId = publisher.pageIds.get(path);
+		if (pageId !== undefined && isWritten(result)) {
+			this.records.add(path, { pageId, hash: "", labels: result.ownLabels });
+		}
 	}
 
 	/**
@@ -386,7 +407,7 @@ export class PublishRun {
 			parentPageId: settings.confluenceParentId,
 			isFolderPending: (path) => {
 				const folderPage = notes.index.folderPageAfter(path);
-				return folderPage !== undefined && !publisher.folderPages.has(folderPage);
+				return folderPage !== undefined && !publisher.pageIds.has(folderPage);
 			},
 		});
 		const action = settings.onDeletedNote;

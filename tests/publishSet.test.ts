@@ -66,14 +66,24 @@ test("the enable and disable commands follow the list file when it changes", asy
 	assert.equal(await canEnable(), true, "put in place");
 });
 
-test("a note that is moved or deleted while the check runs is not called a problem", async () => {
-	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/c.md": "C" }, { titleSource: "filename" });
+test("a note that is moved, deleted or withdrawn while the check runs is not called a problem", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "A", "Docs/b.md": "B", "Docs/c.md": "C", "Docs/e.md": "E" },
+		{ titleSource: "filename" },
+	);
 	h.onRead = () => {
 		h.onRead = undefined;
 		h.remove("Docs/b.md");
 		h.move("Docs/c.md", "Docs/d.md");
+		h.write("Docs/e.md", { frontmatter: { "connie-publish": false }, body: "E" });
 	};
 	assert.deepEqual(problemsOf(await h.dryRun()), []);
+});
+
+test("the check names a note whose properties only Obsidian can read, as a publish does", async () => {
+	const h = await startPlugin({ "Docs/a.md": "A", "Docs/b.md": "---\ntags: [x]\n----\nText\n\n---\n\nmore" });
+	assert.deepEqual(failedPaths(await h.publish()), ["Docs/b.md"]);
+	assert.deepEqual(problemsOf(await h.dryRun()), ["not-converted: Docs/b.md"]);
 });
 
 test("disabling the plugin stops a check, and no report is written", async () => {
@@ -125,6 +135,7 @@ test("the check names the notes that Obsidian has not indexed yet", async () => 
 		{ excludeGlobs: ["_drafts/"] },
 	);
 	for (const path of ["Docs/b.md", "Docs/_drafts/d.md"]) h.unindexed.add(path);
+	h.unreadable.add("Docs/b.md");
 	assert.deepEqual(problemsOf(await h.dryRun()), ["note-unreadable: Docs/b.md"]);
 	const { failedFiles, diagnostics } = await h.publish();
 	assert.deepEqual([failedFiles.map(({ fileName }) => fileName), diagnostics], [["Docs/b.md"], []]);
@@ -204,6 +215,7 @@ test("a note that cannot be read is reported exactly when it would have been pub
 			},
 			{ titleSource, excludeGlobs: ["_drafts/"] },
 		);
+		h.write("Docs/drawing.excalidraw.md", "---\ntitle: Part 2: more\n---\nX");
 		for (const path of ["Docs/_drafts/in.md", "Docs/_drafts/out.md", "Other/in.md", "Other/out.md"])
 			h.unreadable.add(path);
 		const results = await h.publish();
@@ -248,6 +260,9 @@ test("publishing one note that is held back says why", async () => {
 	assert.match(await reasonFor("Docs/_drafts/d.md"), /exclusion pattern/);
 	assert.match(await reasonFor("Other/o.md"), /outside "Folder to publish"/);
 	assert.match(await reasonFor("Docs/Sketch.excalidraw.md"), /drawing/);
+	h.write("Docs/new.md", "N");
+	h.unindexed.add("Docs/new.md");
+	assert.match(await reasonFor("Docs/new.md"), /^Obsidian has not indexed this note yet/);
 	assert.deepEqual(h.dc.titles(), ["Home"]);
 });
 

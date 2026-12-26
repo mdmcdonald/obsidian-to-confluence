@@ -105,6 +105,10 @@ test("landing selection is case-insensitive", () => {
 	assert.equal(s.landings.get("r/Guide"), "r/Guide/INDEX.md");
 	const s2 = deriveStructure(["r/Guide/ReadMe.md", "r/Guide/topic.md", "r/other.md"]);
 	assert.equal(s2.landings.get("r/Guide"), "r/Guide/ReadMe.md");
+	// Some file systems allow both. The order in which Obsidian lists them must not matter.
+	const both = ["r/Guide/readme.md", "r/Guide/README.md"];
+	const [first, second] = [both, [...both].reverse()].map((paths) => deriveStructure([...paths, "r/other.md"]));
+	assert.equal(first.landings.get("r/Guide"), second.landings.get("r/Guide"));
 });
 
 test("a folder with several landing candidates is reported as a conflict", () => {
@@ -116,6 +120,14 @@ test("a folder with several landing candidates is reported as a conflict", () =>
 	assert.deepEqual(conflict.candidates, ["r/Guide/index.md", "r/Guide/README.md"]);
 	// It still resolves deterministically rather than failing.
 	assert.equal(s.landings.get("r/Guide"), "r/Guide/index.md");
+});
+
+test("while the first candidate cannot be read, the folder has no landing note", () => {
+	const s = deriveStructure(["r/Guide/README.md", "r/other.md"], ["r/Guide/index.md", "r/Empty/README.md"]);
+	assert.deepEqual([...s.landings], []);
+	assert.deepEqual(s.landingConflicts[0].candidates, ["r/Guide/index.md", "r/Guide/README.md"]);
+	assert.deepEqual(s.folders, ["r/Guide"], "nothing is published in the other one");
+	assert.equal(deriveStructure(["r/Guide/index.md"], ["r/Guide/README.md"]).landings.size, 1);
 });
 
 test("a folder with exactly one candidate raises no conflict", () => {

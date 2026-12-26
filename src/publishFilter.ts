@@ -216,7 +216,7 @@ function patternInLine(line: string): string {
  *
  *   `not-a-note`   a drawing, or the generated dry-run report
  *   `not-indexed`  Obsidian has not read the note's frontmatter yet
- *   `unreadable`   it cannot be read, or its frontmatter is not valid YAML, so its choices are unknown
+ *   `unreadable`   it cannot be read, or its frontmatter is no list of names and values, so its choices are unknown
  *   `opted-out`    `connie-publish: false`
  *   `excluded`     an exclusion pattern matches
  *   `out-of-scope` outside the publish folder, and not opted in
@@ -240,7 +240,7 @@ export interface PublishScope {
 	folderToPublish: string;
 	/** Compiled exclusion patterns, matched relative to the publish folder. */
 	excludes: ExcludePredicate;
-	/** Notes that cannot be read, or whose frontmatter is not valid YAML. */
+	/** Notes that cannot be read, or whose frontmatter is no list of names and values. */
 	unreadable: ReadonlySet<string>;
 }
 
@@ -290,6 +290,13 @@ export const NOT_PUBLISHED_REASON: Record<Exclude<PublishStatus, "published">, s
 		"Its connie-content-type is not page, and the plugin only publishes pages. To publish the note as a page, " +
 		"remove connie-content-type from it. If its connie-page-id is the number of a blog post, remove that too.",
 };
+
+/** Thrown for a note that was to be published, but whose author has changed that since. */
+export class NotPublishedError extends Error {
+	constructor(status: Exclude<PublishStatus, "published">) {
+		super(NOT_PUBLISHED_REASON[status]);
+	}
+}
 
 /**
  * What becomes of the page that a note had before. An excluded note gives its page up, because

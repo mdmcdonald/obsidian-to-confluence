@@ -61,6 +61,22 @@ export function frontmatterBlock(raw: string): string {
 	return blockAtTop(withUnixLines(raw)).yaml;
 }
 
+/**
+ * A note with no spaces after the dashes around its properties. With them, Obsidian does not find the block.
+ *
+ * @throws when a line in it starts with "#". That can be a heading so far, and Obsidian would remove it as a comment.
+ */
+export function withPlainDashes(raw: string): string {
+	const { block, yaml } = blockAtTop(withUnixLines(raw));
+	if (!block) return raw;
+	if (/^---[\t ]/.test(block) && /^[\t ]*#/m.test(yaml)) {
+		throw new Error(
+			"The dashes at its top have a space after them. Take the space away if there are properties below them, and put an empty line above them if not",
+		);
+	}
+	return raw.replace(/^---[\t ]*(\r?\n(?:[^]*?\n)??)---[\t ]*(?=\r?\n|$)/, "---$1---");
+}
+
 /** What went wrong, for the person who has to act on it. */
 export function errorText(error: unknown): string {
 	if (error instanceof Error) return error.message;

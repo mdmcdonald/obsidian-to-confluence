@@ -43,6 +43,7 @@ function space(pages: RemotePage[], more: Partial<PreflightContext> = {}) {
 		ownerOf: () => undefined,
 		isRecorded: () => false,
 		titleOf: () => undefined,
+		isUnreadable: () => false,
 		foreignIdOf: () => undefined,
 		pageOfHeldBackLanding: () => undefined,
 		knownFolderPage: () => undefined,
@@ -189,8 +190,17 @@ test("the page of a landing note that cannot be published still holds its folder
 	});
 	const { tree } = await checkPages(root(folder("Sub", [page("Sub/a.md", "a")])), context);
 	assert.deepEqual(outcome(tree), { Sub: "1", a: "new" });
-	const other = await checkPages(root(page("Other/x.md", "The whole of Sub")), context);
-	assert.match(other.refused[0].reason, /used by the page of "Sub\/README\.md", which is not published now/);
+	for (const [isUnreadable, advice] of [
+		[true, /Mend that note, or wait until Obsidian has indexed it/],
+		[false, /Choose another title here, or put connie-publish: false into that note/],
+	] as const) {
+		const { refused } = await checkPages(root(page("Other/x.md", "The whole of Sub")), {
+			...context,
+			isUnreadable: () => isUnreadable,
+		});
+		assert.match(refused[0].reason, /used by the page of "Sub\/README\.md", which is not published now/);
+		assert.match(refused[0].reason, advice);
+	}
 });
 
 test("an id from another address is right when the title fits it as well", async () => {

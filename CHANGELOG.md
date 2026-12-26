@@ -124,11 +124,14 @@
   of a deleted note. Before, it stayed in Confluence and nothing mentioned it.
 * Stop tracking a page that is already missing from Confluence, instead of failing to trash
   it or reporting it on every publish.
-* Keep track of a page that is made or written while its note is moved or deleted. Before, it stayed in
-  Confluence and nothing mentioned it, and its labels counted as labels that people had added.
+* Keep track of a page that is made or written while its note is moved or deleted, and of a new page
+  that Confluence did not take in full. Before, it stayed in Confluence and nothing mentioned it, and its
+  labels counted as labels that people had added.
 * When a landing note is deleted or left out, its text goes from the page of its folder, even if a
   publish before that failed or the note had a slip in its properties. The text could stay there for
-  good.
+  good. The parent page is an exception (see the known limitations), and the results say so.
+* Try again to trash the page of a landing note after Confluence refused or the limit stopped it, and go
+  on reporting it, as with any other note. Before, that happened only when a note of its folder was published.
 * Say in the results when the removal limit stopped a clean-up, and which setting raises it.
 * Work out which notes to publish from the current exclusion list, not the one read by the
   previous publish.
@@ -162,7 +165,21 @@
 * Keep a note published when its page was deleted in Confluence. Before, it was set to
   `connie-publish: false`. The page is created again.
 * Leave a note out when its `connie-publish: false` is added while a publish runs, also when there is a
-  slip in its properties, and also when it is the landing note of a folder. Its text was published.
+  slip in its properties, and also when it is the landing note of a folder. Its text was published. The
+  choice and the other properties are read from the very text that is published, because Obsidian can
+  still give older ones just after a change.
+* Leave a note out as well when its `connie-publish: false` is in a block that starts with dashes and a
+  space. Obsidian does not take that for properties, and the text below the block was published. When the
+  plugin writes the page number into such a block of properties, it takes the space away. Before, the
+  number went into a second block above, and from the next publish on the page had no labels and showed
+  the author's properties as text. The plugin does not mend such a note: move your properties up into the
+  first block, or a `connie-publish: false` among them does nothing. The same went wrong in a note with a
+  byte order mark, which some Windows programs write.
+* When a line in such a block starts with `#`, the plugin writes nothing into the note and reports it. The
+  line can be a heading, and Obsidian would remove it as a comment.
+* Hold a note back, and report it, when the block at its top is not a list of names and values, as with
+  `connie-publish:false` without the space. The note was published, and the block was replaced by the page
+  number.
 * Leave a note out when its `connie-publish` is the text `"false"`, or `no` or `off`. Before, only
   `false` did that, and nothing said that the note was published.
 * Exclusion patterns: `drafts/` now matches at any depth, `/drafts` matches only at the top
@@ -244,9 +261,13 @@
 * When a landing note is moved or deleted during a publish, the other notes of its folder are published
   all the same. They failed, with a message about two pages with the same title.
 * When a landing note cannot be read or converted, its folder keeps its page, its title and its
-  text, and the notes below it are published.
+  text, and the notes below it are published. When a folder has two such notes, the second one does not
+  take the place of the first meanwhile.
 * When the page of a folder is deleted in Confluence, or the folder gets another landing note, the
-  pages of the unchanged notes in it move to the new page.
+  pages of the unchanged notes in it and in the folders below it move to the new page. They also move when
+  the landing note goes to another folder after it was left out.
+* When the page of a note that is not published now has the title that another note needs, say what
+  helps: to mend that note, or to give its page up.
 * Write each folder page and the parent page once per publish, not once per batch, and count
   each note once in the results. Publishing one note leaves its folder's landing page alone.
 * When the note at the top of the publish folder cannot be read, such as a README with a slip in its
@@ -276,8 +297,13 @@ Known limitations:
 * The page of a folder without a landing note is not tracked. When such a folder is renamed or
   emptied, its old page stays in Confluence. If a note later needs that title, the note is
   reported until you delete or rename the page.
-* When you turn "Publish the root landing note into the parent page" on, the page that the note had
-  before stays in Confluence.
+* When a note that has a page is written into the parent page from then on, its former page stays in
+  Confluence. That is so when you turn "Publish the root landing note into the parent page" on, and when
+  the page tree starts at another folder because the notes above it are gone.
+* When the note in the parent page is deleted or left out, or you turn that setting off, its text stays
+  there. The results say so once. Take it off in Confluence.
+* While a note cannot be read, its title does not count when titles are made unique. Another note or
+  folder with that title can fail or be called something else until the note is mended.
 * A note that the plugin may read but not write to does not get the id of its page, which is
   reported. When its title changes, it gets another page, and the first one counts as that of a
   deleted note.
