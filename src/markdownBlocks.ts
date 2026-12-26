@@ -139,12 +139,14 @@ export function codeSpans(text: string): TextRange[] {
 }
 
 /** A comment that starts on a line of its own, or dashes under a heading or table. */
-const ENDS_TEXT = /^(?:%%$|(?=.*(?:--|==))[-=|:\s]+$)/;
+const ENDS_TEXT = /^(?:%%$|(?=.*(?:--|==|-:?\s*\||\|\s*:?-))[-=|:\s]+$)/;
+/** The end of a formula right before its "$$". A price has a space, a bracket or dots there. */
+const FORMULA_END = /(?:[\p{L}\p{N})\]}'][.,;]?|\} )$/u;
 
 /**
  * Finds the line that ends maths which opens within a line of text, as in "The loss is $$", "+ x", "$$".
  * Nothing in that maths can be another block either. Its "$$" starts a line or touches the formula, as
- * in "x$$", because one after a space or a bracket can be a price.
+ * in "x$$", but not in code or a comment, which are still in the text for some of the readers.
  */
 function closingLine(state: MarkdownIt.StateBlock, first: number, line: number, end: number): number | undefined {
 	if (!FENCE_IN_LINE.test(lineOf(state, line))) return undefined;
@@ -155,7 +157,9 @@ function closingLine(state: MarkdownIt.StateBlock, first: number, line: number, 
 		if (state.sCount[at] < container && !goesOn(state, at, end)) return undefined;
 		const fence = text.search(FENCE_IN_LINE);
 		if (fence < 0) continue;
-		const canClose = fence === 0 || /[\p{L}\p{N})\]}]/u.test(text[fence - 1]);
+		const before = text.slice(0, fence);
+		const hasOther = /[`\p{Co}]|<!--/u.test(before) || `${textBetween(state, line, at)}${before}`.includes("%%");
+		const canClose = fence === 0 || (FORMULA_END.test(before) && !hasOther);
 		return canClose && endsInMaths(textBetween(state, first, at)) ? at : undefined;
 	}
 	return undefined;
