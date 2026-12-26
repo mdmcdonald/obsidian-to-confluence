@@ -295,6 +295,8 @@ Known limitations:
   warning and `success` is a tip. Show a link in a callout's title as a link.
 * Keep a quote or callout in its list item, also when the list marker has a line of its own or a tab
   after it.
+* Tabs in a quote in a numbered list keep their width. A nested list in such a quote lost a level, and
+  a quote in it took the whole list item off the page.
 * Images: follow a width such as `![[a.png|300]]`, and keep an image inside its paragraph,
   list item or table cell. An image that is also a link is published without the link. Show an
   image that has something after its name, such as `![a](a.png#center)`.
@@ -320,16 +322,28 @@ Known limitations:
   whole note failed.
 * Show a file name such as `README.md` as text. It became a link to a website in Moldova.
 * Maths: leave amounts of money such as `$5k-$10k`, signs such as `$, $$ or $$$`, and addresses
-  with a dollar sign alone. Handle maths in lists, quotes and tables, and `\$` in a formula. A
-  `$$` at the end of one list item is not joined to that of the next. Links in indented code stay as
-  they are, also after a formula with a line that starts with `+` or `-`.
+  with a dollar sign alone. Handle maths in lists, quotes and tables, and `\$` in a formula.
+* Read a formula between two `$$` as Obsidian does. One that starts at the start of a line goes on to
+  the next `$$` at the end of a line, and nothing in it is a list, a quote or indented code. Nor is
+  anything in one that starts within a line of text and ends with a `$$` at the start of a line or
+  directly after the formula, as in `x$$`. Only a formula whose two `$$` stand alone on their lines can have
+  a blank line in it. Any other stays in its paragraph, table cell or callout title, so the price `$$` in
+  two list items or two rows is a price. Before, what was between them became a formula, with the hidden
+  comments in it.
+* What follows such a formula starts anew, as in Obsidian: a line of dashes is a rule, text with dashes
+  under it is a heading, and a list can start with any number. The formula became a part of the heading,
+  and `2. ...` became text, with a hidden comment below it shown as code.
 * Table cells: show `> 3`, `2. Test`, `- none` and `# 1` as written, and `\|` in code and maths
   as `|`. A cell with nothing but `1)` stopped Obsidian from responding.
 * Keep the first letter of a table row that does not start with a `|`.
 * A table whose header has fewer cells than the line under it no longer stops Obsidian from
   responding when a list with an empty item comes after it.
-* Do not report a table as missing when it starts in a list item and its other lines are not
-  indented. It is shown as text.
+* End such a table at the first line that is something else, such as a callout, a list item or a line of
+  dashes, also when there is a `|` in that line.
+* Keep a list item that starts with a table without a `|` at the start of its lines, when a heading or
+  a rule follows in it.
+* A table that starts in a list item and whose other lines are not indented is shown as text, and
+  not reported as missing.
 * Highlights and tags such as `<sub>` work around links, and only in pairs. A tag without
   a partner is shown as text, because Confluence refuses a page with one. So are escaped ones,
   such as `\<b>` and `\==`.

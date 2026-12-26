@@ -115,7 +115,7 @@ export function decodeBlock<L extends keyof Blocks>(language: L, code: string): 
 // -- Messages to the author -----------------------------------------------------
 
 /** Text in which every mark is replaced by what a reader would see. */
-export function readable(text: string): string {
+export function withoutMarks(text: string): string {
 	return splitAtMarks(text)
 		.map((part) => {
 			const mark = decodeMark(part);
@@ -124,9 +124,10 @@ export function readable(text: string): string {
 				mark.link?.display ?? mark.code ?? mark.maths ?? mark.mathsBlock ?? mark.image?.path ?? mark.image?.url ?? ""
 			);
 		})
-		.join("")
-		.replaceAll(INVISIBLE, "")
-		.split(ADDRESS_END)
-		.join("")
-		.trim();
+		.join("");
+}
+
+/** A piece of a note as a message shows it. */
+export function readable(text: string): string {
+	return withoutMarks(text).replaceAll(INVISIBLE, "").replaceAll(ADDRESS_END, "").trim();
 }

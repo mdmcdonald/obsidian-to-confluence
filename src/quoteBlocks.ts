@@ -7,9 +7,15 @@
  * paragraph that marks its start, its content without the ">", and a paragraph that
  * marks its end. The storage format converter puts them back together.
  */
-import { containerPrefix, indentLike, indentUpTo, missingFence, outermostQuotes } from "./markdownBlocks";
-import { outsideCode } from "./maskedMarkdown";
-import { markBlockMaths } from "./maths";
+import {
+	CALLOUT,
+	containerPrefix,
+	indentLike,
+	indentUpTo,
+	missingFence,
+	outermostQuotes,
+	withoutLeadingTabs,
+} from "./markdownBlocks";
 import { plainText } from "./plainText";
 import { encodeMark, type QuoteMark } from "./sentinels";
 
@@ -25,18 +31,14 @@ function calloutMacro(type: string): string {
 	return Object.keys(MACRO_TYPES).find((macro) => MACRO_TYPES[macro].includes(name)) ?? "info";
 }
 
-/** `[!type|metadata]- title`, where a "+" or "-" makes the callout foldable. */
-const CALLOUT = /^[ \t]*\[!([^\]|[]+)(?:\|[^\]]*)?\]([+-]?)[ \t]*(.*?)[ \t]*$/;
 const LINK = /\]\(|\[\[/;
 
 export function unwrapQuotes(markdown: string): string {
 	if (!markdown.includes(">")) return markdown;
-	// A line of maths can start with ">".
-	const text = markdown.includes("$$") ? outsideCode(markdown, markBlockMaths) : markdown;
-	const lines = text.split("\n");
+	const lines = markdown.split("\n");
 	const out: string[] = [];
 	let next = 0;
-	for (const { start, end, listIndent, isBelowMarker } of outermostQuotes(text)) {
+	for (const { start, end, listIndent, isBelowMarker } of outermostQuotes(markdown)) {
 		const quote = lines.slice(start, end);
 		// An item that starts with two empty lines ends there.
 		if (isBelowMarker) quote[0] = `${lines[start - 1].trimEnd()} ${quote[0].trimStart()}`;
@@ -53,7 +55,8 @@ function unwrapQuote([first, ...rest]: string[], listIndent: number): string[] {
 	const prefix = before.trim() === "" ? indentUpTo(before, listIndent) : before;
 	const indent = indentLike(prefix);
 	const { mark, body } = readQuote([first.slice(before.length), ...rest].map(withoutQuoteMarker));
-	const content = unwrapQuotes(body.join("\n")).split("\n");
+	const unwrapped = unwrapQuotes(body.join("\n"));
+	const content = (indent ? withoutLeadingTabs(unwrapped) : unwrapped).split("\n");
 	// The end of the quote also ends the code in it.
 	const fence = missingFence(content.join("\n"));
 	if (fence) content.push(fence);
