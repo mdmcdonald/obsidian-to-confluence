@@ -66,3 +66,24 @@ export function decodeAddress(address: string): string {
 		return address;
 	}
 }
+
+/** Characters `start` up to, but not including, `end`. */
+export interface TextRange {
+	start: number;
+	end: number;
+}
+
+/** Change the text in some ranges, which are in order and do not overlap. */
+export function changeRanges<Range extends TextRange>(
+	text: string,
+	ranges: readonly Range[],
+	change: (part: string, range: Range) => string,
+): string {
+	let out = "";
+	let done = 0;
+	for (const range of ranges) {
+		out += text.slice(done, range.start) + change(text.slice(range.start, range.end), range);
+		done = range.end;
+	}
+	return out + text.slice(done);
+}

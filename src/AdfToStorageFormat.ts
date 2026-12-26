@@ -15,6 +15,7 @@ import {
 	INVISIBLE,
 	METADATA_LANGUAGE,
 	splitAtMarks,
+	withoutMarks,
 	type Mark,
 	type MetaField,
 	type PageLink,
@@ -339,7 +340,8 @@ function applyMark(mark: AdfMark, innerHtml: string): string {
 
 function convertCodeBlock(node: AdfNode, context: StorageFormatOptions): string {
 	const language = node.attrs?.language;
-	const code = (node.content ?? []).map((child) => child?.text ?? "").join("");
+	// Marks are only in text, but the library can take a line for code that was read as text before.
+	const code = withoutMarks((node.content ?? []).map((child) => child?.text ?? "").join(""));
 	if (language === METADATA_LANGUAGE) {
 		const fields = decodeBlock(METADATA_LANGUAGE, code);
 		if (fields) return renderMetadataPanel(fields, context);

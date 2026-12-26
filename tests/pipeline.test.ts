@@ -81,6 +81,141 @@ test("indented text in a list is not code", () => {
 	);
 });
 
+test("a number within a paragraph starts no list", () => {
+	assert.equal(pageOf("In\n2.     see [[Page]]"), `<p>In<br />2.     see ${link("Page")}</p>`);
+	assert.equal(pageOf("$$x$$\n2.     see [[Page]]"), `${mathsBlock("x")}<p>2.     see ${link("Page")}</p>`);
+});
+
+test("directly after a formula, a list can start with any number", () => {
+	const list = (item: string) => `<ol><li><p>a</p></li></ol>${mathsBlock("x")}<ol><li>${item}</li></ol>`;
+	assert.equal(pageOf("1. a\n\n$$\nx\n$$\n2. b\n\n\tc %% hidden %%"), list("<p>b</p><p>c</p>"));
+	assert.equal(pageOf("1. a\n\n$$\nx\n$$\n2) see [[Page]]"), list(`<p>see ${link("Page")}</p>`));
+	assert.equal(
+		pageOf("- $$\n  x\n  $$\n  2. b\n\n  \tc <!-- hidden -->"),
+		pageOf("- $$\n  x\n  $$\n\n  2. b\n\n  \tc"),
+	);
+	assert.equal(
+		pageOf("> $$\n> x\n> $$\n> 2. b"),
+		`<blockquote>${mathsBlock("x")}<ol><li><p>b</p></li></ol></blockquote>`,
+	);
+});
+
+test("directly after a formula, a new paragraph starts", () => {
+	const formula = "$$\nx\n$$\n";
+	assert.equal(pageOf(`${formula}Title\n---\ntext`), `${mathsBlock("x")}<h2>Title</h2><p>text</p>`);
+	const linked = pageOf("see [a]\n\n[a]: https://example.org/a");
+	assert.equal(pageOf(`${formula}[a]: https://example.org/a\n\nsee [a]`), mathsBlock("x") + linked);
+	const text = `${mathsBlock("x")}<p>===<br />see ${link("Page")}</p>`;
+	assert.equal(pageOf(`${formula}\t===\n\tsee [[Page]]`), text, "not code, and no mark in it");
+	assert.equal(pageOf("   $$\n   x\n   $$\n     ---\n     see [[Page]]"), text.replace("===", "---"));
+});
+
+test("a code block ends the list above it, also while the formulas are read", () => {
+	const codeBlock = "```\nnpm i\n```\n";
+	assert.equal(
+		pageOf(`- a\n${codeBlock}$$\nx\n$$\n\tsee $y$ and [[Page]]`),
+		`<ul><li><p>a</p></li></ul>${code("npm i")}${mathsBlock("x")}<p>see ${maths("y")} and ${link("Page")}</p>`,
+	);
+	const steps = (second: string) =>
+		`<ol><li><p>a</p></li></ol>${code("npm i")}<ol><li><p>b</p>${second}</li><li><p>c</p></li></ol>`;
+	const note = (second: string) => `1. a\n\n${codeBlock}2. b\n\n${second.replace(/^(?=.)/gm, "\t")}\n3. c`;
+	assert.equal(pageOf(note("$$\nx\n> 0\n$$")), steps(mathsBlock("x\n> 0")));
+	assert.equal(pageOf(note("Here $r$ is it. %% hidden %%")), steps(`<p>Here ${maths("r")} is it.</p>`));
+	assert.equal(pageOf(note("$$\n%% note\ny\n$$\n\nlater")), steps(`${mathsBlock("%% note\ny")}<p>later</p>`));
+});
+
+test("a formula that starts within a line of text ends at the next two dollar signs", () => {
+	const rest = "\n\nText and [[Page]]. %% hidden %%\n\n$$\ny\n$$";
+	const page = `<p>Text and ${link("Page")}.</p>${mathsBlock("y")}`;
+	assert.equal(pageOf(`The loss is $$\nx\n$$${rest}`), `<p>The loss is</p>${mathsBlock("x")}${page}`);
+	assert.equal(
+		pageOf(`1. The loss is $$\nx\n$$\n2. b${rest}`),
+		`<ol><li><p>The loss is</p>${mathsBlock("x")}</li><li><p>b</p></li></ol>${page}`,
+	);
+	assert.equal(pageOf("Rated $$ for `a`\n$$\n- x\n$$"), `<p>Rated $$ for <code>a</code></p>${mathsBlock("- x")}`);
+	assert.equal(pageOf("Rated $$\n$$\n- x\n$$"), `<p>Rated $$</p>${mathsBlock("- x")}`);
+	assert.doesNotMatch(pageOf("Price $$ per night %% hidden %%\n$$\nx\n$$"), /hidden/);
+});
+
+test("nothing in a formula that starts within a line of text is another block", () => {
+	for (const line of ["+ y", "- y", "> 0", "# h", "2. y", "L\n=", "L\n-"]) {
+		const formula = `The loss is $$\n${line}\nx\n$$ for [[Page]]`;
+		const rest = (text: string) => `<p>${text}</p>${mathsBlock(`${line}\nx`)}<p>for ${link("Page")}</p>`;
+		assert.equal(pageOf(formula), rest("The loss is"));
+		assert.equal(pageOf(`- ${formula.replace(/\n/g, "\n  ")}`), `<ul><li>${rest("The loss is")}</li></ul>`);
+		assert.equal(pageOf(`- a\n${formula}`), `<ul><li>${rest("a<br />The loss is")}</li></ul>`);
+	}
+	const formula = "The loss is $$\nL\n=\nx\n$$";
+	assert.equal(pageOf(`a\n${formula}`), `<p>a<br />The loss is</p>${mathsBlock("L\n=\nx")}`);
+	const below = `<h1>Hotel $$ a night</h1><p>The loss is</p>${mathsBlock("L\n=\nx")}`;
+	assert.equal(pageOf(`Hotel $$ a night\n===\n${formula}`), below);
+	const aligned = "\\begin{aligned}\nL &= x \\\\\n+ y\n\\end{aligned}";
+	assert.equal(pageOf(`The loss is $$${aligned}$$ here`), `<p>The loss is</p>${mathsBlock(aligned)}<p>here</p>`);
+	assert.equal(pageOf("- Hotel: $$\n- Food: $$"), "<ul><li><p>Hotel: $$</p></li><li><p>Food: $$</p></li></ul>");
+	assert.equal(pageOf("Hotel: $$\n- Food: $$"), "<p>Hotel: $$</p><ul><li><p>Food: $$</p></li></ul>");
+	const items = "<ul><li><p>Hotel: $$ each</p></li><li><p>Food<br />$$</p></li></ul>";
+	assert.equal(pageOf("- Hotel: $$ each\n- Food\n  $$"), items);
+});
+
+test("dollar signs with code between them are no pair, also when more follow", () => {
+	assert.equal(
+		pageOf("- [ ] a $$, `b`\n  c $$\n  d $$\n  > 0\n  $$"),
+		`<ul><li><p>🔲 a $$, <code>b</code><br />c</p>${mathsBlock("d")}<blockquote><p>0<br />$$</p></blockquote></li></ul>`,
+	);
+});
+
+test("a number within a text starts no list, also while the comments are read", () => {
+	assert.equal(pageOf("a\n2. b\n\n     %% shown %%"), `<p>a<br />2. b</p>${code(" %% shown %%")}`);
+});
+
+test("a heading, a table or a comment after a price is no part of a formula", () => {
+	assert.equal(pageOf("Hotel $$ a night\n===\n$$ is fair"), "<h1>Hotel $$ a night</h1><p>$$ is fair</p>");
+	const table = "Price | Hotel\n---|---\n$$ | Ritz";
+	assert.equal(pageOf(`Hotels from $$ up\n${table}`), `<p>Hotels from $$ up</p>${pageOf(table)}`);
+	assert.equal(
+		pageOf("Hotel: $$\n- pool\n%%\nwhy\n$$ a night\n%%\nafter"),
+		"<p>Hotel: $$</p><ul><li><p>pool</p></li></ul><p>after</p>",
+	);
+	assert.equal(pageOf("Hotel: $$\n%%\n$$\nx\n$$\n%%\nafter"), "<p>Hotel: $$</p><p>after</p>");
+});
+
+test("a code block after dollar signs is no part of a formula", () => {
+	assert.equal(
+		pageOf("Write $$ so:\n- ```\n  $$\n  x\n  $$\n  ```\n\nLater. %% hidden %%"),
+		`<p>Write $$ so:</p><ul><li>${code("$$\nx\n$$")}</li></ul><p>Later.</p>`,
+	);
+	assert.equal(
+		pageOf("Use `$$` or\n$$ so:\n```\n$$\nx\n$$\n```\nLater. %% hidden %%"),
+		`<p>Use <code>$$</code> or<br />$$ so:</p>${code("$$\nx\n$$")}<p>Later.</p>`,
+	);
+	assert.equal(
+		pageOf("Write it between $$:\n```\n$$\nx\n$$\n```\nLater. %% hidden %%"),
+		`<p>Write it between $$:</p>${code("$$\nx\n$$")}<p>Later.</p>`,
+	);
+});
+
+test("dollar signs in a code span start no formula", () => {
+	const note = "Write `$$` around it:\n$$\n- x\n$$\nAnd `%%` around a comment. %% hidden %%\n\n$$\ny\n$$";
+	assert.equal(
+		pageOf(note),
+		`<p>Write <code>$$</code> around it:</p>${mathsBlock("- x")}` +
+			`<p>And <code>%%</code> around a comment.</p>${mathsBlock("y")}`,
+	);
+	assert.equal(pageOf("Rated $$, `a`\n$$\n> 0\n$$"), `<p>Rated $$, <code>a</code></p>${mathsBlock("> 0")}`);
+});
+
+test("a private-use character that starts a line changes nothing in it", () => {
+	for (const icon of ["\uE000", "\uE004"]) {
+		const page = `<p>${icon} see <code>[[Page]]</code> and ${maths("x")}</p>`;
+		assert.equal(pageOf(`${icon} see \`[[Page]]\` and $x$`), page);
+	}
+});
+
+test("text that turns out to be code only in the library is shown as text", () => {
+	const page = pageOf("| a |\n|---|\n| b |\n$$\nx\n$$\n\tsee `c` in ![[img.png]]\n\t$$\n\ty\n\t$$");
+	assert.ok(page.endsWith(code("see c in img.png\ny")), page);
+});
+
 test("a backtick without a partner does not swallow what follows", () => {
 	assert.equal(pageOf("stray `[[Page]]"), `<p>stray \`${link("Page")}</p>`);
 	assert.equal(
@@ -95,6 +230,18 @@ test("a backtick without a partner does not swallow what follows", () => {
 		pageOf("`C:\\temp\\` and [[Page]] `x`"),
 		`<p><code>C:\\temp\\</code> and ${link("Page")} <code>x</code></p>`,
 	);
+	assert.equal(
+		pageOf("- press ` key\n$$\nx\n$$\nand ` x"),
+		`<ul><li><p>press \` key</p>${mathsBlock("x")}<p>and \` x</p></li></ul>`,
+	);
+});
+
+test("a backtick in a name or an address stays as it is, also next to a dollar sign", () => {
+	assert.match(pageOf("[a](it`s.py) for $5"), /<ri:attachment ri:filename="it`s\.py" \/>/);
+	assert.match(pageOf("$5: <https://a.test/x`y>"), /href="https:\/\/a\.test\/x%60y"/);
+	const { page, problems } = render("[[It`s]]\n$$\nx\n$$\na `` b\n\n![[it`s.png]]");
+	assert.deepEqual(problems, ["image-not-found: it`s.png", "target-not-in-vault: It`s"]);
+	assert.equal(page, `<p>It\`s</p>${mathsBlock("x")}<p>a \`\` b</p><p>it\`s.png</p>`);
 });
 
 test("things that touch stay separate", () => {
@@ -140,6 +287,22 @@ test("a comment in a quote or a callout's title is not published", () => {
 	assert.equal(pageOf("> [!tip] A %%x\n> secret%%\n> body"), macro("tip", "A", "<p>body</p>"));
 	assert.equal(pageOf("> a\n>\n> %%\n> > secret\n> %%\n>\n> b"), "<blockquote><p>a</p><p>b</p></blockquote>");
 	assert.equal(pageOf("> - %%x%%\n>\n>   a"), "<blockquote><ul><li><p>a</p></li></ul></blockquote>");
+});
+
+test("a sign in a callout's title has no partner in the text of the callout", () => {
+	for (const sign of ["$$", "`"]) {
+		const callout = `> [!note] A ${sign} %% ask %% b\n> c ${sign}`;
+		assert.equal(pageOf(callout), macro("note", `A ${sign}  b`, `<p>c ${sign}</p>`));
+		assert.equal(
+			pageOf(`> d\n>\n${callout.replace(/^/gm, "> ")}`),
+			`<blockquote><p>d</p>${macro("note", `A ${sign}  b`, `<p>c ${sign}</p>`)}</blockquote>`,
+		);
+	}
+});
+
+test("only the title of a callout is read apart from the next line", () => {
+	assert.equal(pageOf("> `a\n> %% b %%`"), "<blockquote><p><code>a %% b %%</code></p></blockquote>");
+	assert.equal(pageOf("[!note] `a\n%% b %%`"), "<p>[!note] <code>a %% b %%</code></p>");
 });
 
 test("a link in a comment is not reported", () => {
@@ -194,6 +357,11 @@ test("a percent sign in code or maths does not start or end a comment", () => {
 		pageOf("100%% sure\n\n```mermaid\n%% theme\n```\n\nend"),
 		`<p>100%% sure</p>${code("%% theme")}<p>end</p>`,
 	);
+	assert.equal(
+		pageOf("`code` $$a %% b$$ `c %% d` %% e %% f"),
+		`<p><code>code</code></p>${mathsBlock("a %% b")}<p><code>c %% d</code>  f</p>`,
+	);
+	assert.equal(pageOf("Pay $$ at [a](https://a.test/%%b%%c)"), '<p>Pay $$ at <a href="https://a.test/c">a</a></p>');
 });
 
 // -- Quotes and callouts ----------------------------------------------------------
@@ -255,6 +423,8 @@ test("a quote stays in its list item when a tab follows the marker", () => {
 			`<ul><li><p>x</p><ul><li><p>a</p>${quote}</li><li><p>b</p></li></ul></li></ul>`,
 		);
 	}
+	const spaced = "1.\ta\n\n\t  >   quote\n2.\tb";
+	assert.equal(pageOf(spaced), `<ol><li><p>a</p>${quote}</li><li><p>b</p></li></ol>`, "no code");
 	const nested = "<ul><li><p>c</p><ul><li><p>d</p></li></ul></li></ul>";
 	assert.equal(
 		pageOf("1. a\n\t> - c\n\t> \t- d\n2. b"),
@@ -264,6 +434,18 @@ test("a quote stays in its list item when a tab follows the marker", () => {
 		pageOf("-\ta\n\n       > b\n       >\n       >    c"),
 		"<ul><li><p>a</p><blockquote><p>b</p><p>c</p></blockquote></li></ul>",
 	);
+});
+
+test("tabs in a quote mean the same when the quote is in a numbered list", () => {
+	const inItem = (quote: string) => `<ol><li><p>a</p><blockquote>${quote}</blockquote></li><li><p>b</p></li></ol>`;
+	const inQuote = (...lines: string[]) => pageOf(`1. a\n${lines.map((line) => `   > ${line}\n`).join("")}2. b`);
+	assert.equal(inQuote("- c", "\t- d"), inItem("<ul><li><p>c</p><ul><li><p>d</p></li></ul></li></ul>"));
+	assert.equal(inQuote("-\tc", "", "\td"), inItem("<ul><li><p>c</p><p>d</p></li></ul>"));
+	assert.equal(inQuote("c", "", "\td"), inItem(`<p>c</p>${code("d")}`));
+	assert.equal(inQuote("```", "\tif c", "```"), inItem(code("\tif c")), "a tab in code");
+	assert.equal(inQuote("- ```", "\tif c", "  ```"), inItem(`<ul><li>${code("  if c")}</li></ul>`), "code in a list");
+	assert.equal(inQuote("- $$", "\tx", "\t> 0", "\t$$"), inItem(`<ul><li>${mathsBlock("x\n  > 0")}</li></ul>`));
+	assert.equal(pageOf("> \t\tx"), `<blockquote>${code("\tx")}</blockquote>`, "a tab in indented code, outside a list");
 });
 
 test("a callout becomes the closest macro, with its title", () => {
@@ -648,7 +830,7 @@ test("block maths works in the text, a list, a quote and a table", () => {
 	assert.equal(pageOf("$$\n- `a'\n- `b'\n$$\n\ntext"), `${mathsBlock("- `a'\n- `b'")}<p>text</p>`, "no code");
 	assert.equal(pageOf("$$\nx\n\n    $$\n\n    [[Page]]"), mathsBlock("x") + code("[[Page]]"), "code after it");
 	assert.equal(pageOf("1. $$\n\t- x\n\t$$\n2. b"), `<ol><li>${mathsBlock("- x")}</li><li><p>b</p></li></ol>`);
-	assert.equal(pageOf("` a\n$$\n- b\n$$\nc `"), "<p><code>a $$ - b $$ c</code></p>");
+	assert.equal(pageOf("` a\n$$\n- b\n$$\nc `"), `<p>\` a</p>${mathsBlock("- b")}<p>c \`</p>`);
 	assert.equal(pageOf("$$\nx\n>= 0\n$$"), mathsBlock("x\n>= 0"), "no quote");
 	assert.equal(pageOf("> $$\n> x\n> >= 0\n> $$"), `<blockquote>${mathsBlock("x\n>= 0")}</blockquote>`);
 	assert.equal(
@@ -675,11 +857,119 @@ test("block maths in a quote does not reach out of it", () => {
 	assert.equal(pageOf(`Rated $$${rest}`), `<p>Rated $$</p>${after}`);
 });
 
-test("two dollar signs as a price do not take in the next list item", () => {
+test("a line of a formula in a quote is not a quote in that quote", () => {
 	assert.equal(
-		pageOf("- Sushi: $$\n- Pizza: $$\n\n- $$a\n  - b$$"),
-		`<ul><li><p>Sushi: $$</p></li><li><p>Pizza: $$</p></li><li>${mathsBlock("a\n- b")}</li></ul>`,
+		pageOf("> $$x\n> > 0$$\n> a\n> > \t`b` %% c %%"),
+		`<blockquote>${mathsBlock("x\n> 0")}<p>a</p><blockquote>${code("`b` %% c %%")}</blockquote></blockquote>`,
 	);
+});
+
+test("block maths starts at the start of a line and ends at the end of one", () => {
+	const quote = (text: string) => `<blockquote><p>${text}</p></blockquote>`;
+	assert.equal(pageOf("$$a \\$5\n- b\n>\nc$$"), mathsBlock("a \\$5\n- b\n>\nc"));
+	assert.equal(pageOf("$$ is dear.\n\nMore $$"), "<p>$$ is dear.</p><p>More $$</p>", "a blank line");
+	assert.equal(pageOf("$$\na\n\nis $$"), "<p>$$<br />a</p><p>is $$</p>", "a blank line, and text before the end");
+	assert.equal(pageOf("$$\nx\n$$ where `n`"), `${mathsBlock("x")}<p>where <code>n</code></p>`);
+	assert.equal(pageOf("- $$\n\nx\n$$"), "<ul><li><p>$$</p></li></ul><p>x<br />$$</p>", "not out of its list");
+	assert.equal(pageOf("$$\n\\text{`a'}\n$$\nwhere `n`"), `${mathsBlock("\\text{`a'}")}<p>where <code>n</code></p>`);
+	assert.equal(pageOf("Text\n\n  $$\n\ta\n\n\t- b\n  $$\n\nend"), `<p>Text</p>${mathsBlock("a\n\n  - b")}<p>end</p>`);
+	assert.equal(pageOf("- > $$\n  > x\n  > $$"), `<ul><li><blockquote>${mathsBlock("x")}</blockquote></li></ul>`);
+	assert.equal(pageOf("- a\n$$\n- b\n$$"), `<ul><li><p>a</p>${mathsBlock("- b")}</li></ul>`);
+	assert.equal(pageOf("- so $$a\n  b$$"), `<ul><li><p>so</p>${mathsBlock("a\nb")}</li></ul>`);
+	assert.equal(pageOf("> a\n$$\nx\n$$\n> b"), `${quote("a")}${mathsBlock("x")}${quote("b")}`, "no quote");
+	assert.equal(pageOf("> a\n     $$\nx $$"), `<blockquote><p>a</p>${mathsBlock("x")}</blockquote>`, "no code");
+	assert.equal(pageOf("$$a$$ costs\nmany $$"), `${mathsBlock("a")}<p>costs<br />many $$</p>`);
+	assert.equal(pageOf("$$ a\n\nb\n$$"), "<p>$$ a</p><p>b<br />$$</p>", "a blank line, and text after the start");
+	assert.equal(pageOf("Costs \\$$5 or $$"), "<p>Costs $$5 or $$</p>");
+	assert.equal(pageOf("\\` a ` $$x$$"), `<p>\` a \`</p>${mathsBlock("x")}`, "no code");
+	assert.equal(pageOf("$$ \nx\n\ny\n$$ \nend"), `${mathsBlock("x\n\ny")}<p>end</p>`, "spaces after the signs");
+});
+
+test("what comes after block maths in a list or a paragraph is still a part of it", () => {
+	const formula = "$$\nx\n$$";
+	const item = `<p>a</p>${mathsBlock("x")}`;
+	const page = link("Page");
+	for (const indent of ["\t", "    ", "  "]) {
+		assert.equal(
+			pageOf(`- a\n${formula}\n${indent}- b [[Page]] %% c %%\n${indent}- d`),
+			`<ul><li>${item}<ul><li><p>b ${page}</p></li><li><p>d</p></li></ul></li></ul>`,
+		);
+	}
+	assert.equal(
+		pageOf(`- a\n${formula}\n\n\tb [[Page]] %% c %%\n- d`),
+		`<ul><li>${item}<p>b ${page}</p></li><li><p>d</p></li></ul>`,
+	);
+	assert.equal(
+		pageOf(`1. a\n${formula}\n\t> [!note] T\n\t> b\n2. c`),
+		`<ol><li>${item}${macro("note", "T", "<p>b</p>")}</li><li><p>c</p></li></ol>`,
+	);
+	assert.equal(
+		pageOf(`1. a\n${formula}\n   > b\n2. c`),
+		`<ol><li>${item}<blockquote><p>b</p></blockquote></li><li><p>c</p></li></ol>`,
+	);
+	assert.equal(pageOf(`${formula}\n\tb [[Page]] %% c %%`), `${mathsBlock("x")}<p>b ${page}</p>`);
+	assert.equal(pageOf(`${formula}\n${formula}\n\tb $y$`), `${mathsBlock("x").repeat(2)}<p>b ${maths("y")}</p>`);
+	assert.equal(
+		pageOf("> $$\n> x\n> $$\nb\n\t- c %% d %%"),
+		`<blockquote>${mathsBlock("x")}<p>b</p><ul><li><p>c</p></li></ul></blockquote>`,
+		"lines without the sign of the quote",
+	);
+	assert.equal(
+		pageOf(`${formula}\n\n\t[[Page]]`),
+		mathsBlock("x") + code("[[Page]]"),
+		"a blank line ends the paragraph",
+	);
+});
+
+test("a line of dashes or equals signs under block maths does not make a heading of it", () => {
+	assert.equal(pageOf("$$\nx\n$$\n---\na"), `${mathsBlock("x")}<hr /><p>a</p>`);
+	assert.equal(pageOf("a\n$$\nx\n$$\n---"), `<p>a</p>${mathsBlock("x")}<hr />`);
+	assert.equal(pageOf("$$\nx\n$$\n==="), `${mathsBlock("x")}<p>===</p>`);
+	assert.equal(pageOf("- a\n$$\nx\n$$\n- b"), `<ul><li><p>a</p>${mathsBlock("x")}</li><li><p>b</p></li></ul>`);
+});
+
+test("dollar signs in code start no formula", () => {
+	for (const indent of ["\t", "    "]) {
+		assert.equal(
+			pageOf(`    $$\n\ntext\n\n- a\n\n${indent}$$\n${indent}y\n${indent}$$\n\n${indent}b ![[img.png]] %% c %%`),
+			`${code("$$")}<p>text</p><ul><li><p>a</p>${mathsBlock("y")}<p>b ${image("img.png")}</p></li></ul>`,
+		);
+	}
+	assert.equal(pageOf("Use `$$` %% ask %% or `$$`"), "<p>Use <code>$$</code>  or <code>$$</code></p>");
+	assert.equal(pageOf("$$ a\n`x $$` b $$"), "<p>$$ a<br /><code>x $$</code> b $$</p>");
+	assert.equal(
+		pageOf("$$ uses `$$` %% ask %% here\nand ends $$"),
+		"<p>$$ uses <code>$$</code>  here<br />and ends $$</p>",
+	);
+	assert.equal(
+		pageOf("- $$ a | $$x$$ b\n  ---|---\n  c | $$\n- d"),
+		`<ul><li>${table(["$$ a", "@"], ["c", "$$"]).replace("<p>@</p>", `${mathsBlock("x")}<p>b</p>`)}</li><li><p>d</p></li></ul>`,
+	);
+	assert.equal(pageOf("10.     c\n\n    $$x$$"), `<ol><li>${code("c")}${mathsBlock("x")}</li></ol>`);
+});
+
+test("dollar signs as prices do not make a formula of what is between them", () => {
+	const items = (...texts: string[]) => texts.map((text) => `<li><p>${text}</p></li>`).join("");
+	assert.equal(pageOf("- Sushi: $$\n- Pizza %% a %% $$"), `<ul>${items("Sushi: $$", "Pizza  $$")}</ul>`);
+	assert.equal(
+		pageOf("- Sushi: $$\n\t- Pizza %% a %% $$\n- $$ b\n\t- $$ c"),
+		`<ul><li><p>Sushi: $$</p><ul>${items("Pizza  $$")}</ul></li><li><p>$$ b</p><ul>${items("$$ c")}</ul></li></ul>`,
+	);
+	assert.equal(
+		pageOf("> - Sushi: $$\n> - Pizza %% a %% $$"),
+		`<blockquote><ul>${items("Sushi: $$", "Pizza  $$")}</ul></blockquote>`,
+	);
+	assert.equal(
+		pageOf("> Lunch $$\n>\n> 1. Dinner $$\n>\n>     Booked %% a %% for six\n>\n> $$ x"),
+		"<blockquote><p>Lunch $$</p><ol><li><p>Dinner $$</p><p>Booked  for six</p></li></ol><p>$$ x</p></blockquote>",
+	);
+	assert.equal(
+		pageOf("| a | $$ |\n|---|---|\n| b %% c %% | $$ |\n| `d\\|e` | <!-- f -->$ |\n| ` | $$ |\n| ` | g |"),
+		table(["a", "$$"], ["b", "$$"], ["<code>d|e</code>", "$"], ["`", "$$"], ["`", "g"]),
+	);
+	assert.equal(pageOf("| $$ | a %% b %% | $$ |\n|---|---|---|"), table(["$$", "a", "$$"]));
+	assert.equal(pageOf("# A $$\n## B %% c %% $$"), "<h1>A $$</h1><h2>B  $$</h2>");
+	assert.equal(pageOf("- $$a\n  - b$$"), `<ul><li>${mathsBlock("a\n- b")}</li></ul>`, "a formula");
 });
 
 test("without the maths app, maths is shown as code", () => {
@@ -726,6 +1016,18 @@ test("what comes after a table is read as it is anywhere else", () => {
 	assert.equal(pageOf("| a |\n|---|\n| b |\n> c | d"), `${table(["a"], ["b"])}<blockquote><p>c | d</p></blockquote>`);
 });
 
+test("a line of dashes under a table is a rule, and makes no heading of the table", () => {
+	const rows = "| a | b |\n|---|---|\n| c | d |\n";
+	const page = table(["a", "b"], ["c", "d"]);
+	assert.equal(pageOf(`${rows}---\ntext`), `${page}<hr /><p>text</p>`);
+	assert.equal(pageOf(`${rows}---\ntext`.replace(/^/gm, "> ")), `<blockquote>${page}<hr /><p>text</p></blockquote>`);
+	assert.equal(pageOf(`${rows}\n---`.replace(/^(?=.)/gm, "  ").replace(" ", "-")), `<ul><li>${page}<hr /></li></ul>`);
+	assert.equal(pageOf("a | b\n---"), "<h2>a | b</h2>");
+	assert.equal(pageOf("Choice a | b\n==="), "<h1>Choice a | b</h1>");
+	assert.equal(pageOf("a |\n---"), "<h2>a |</h2>");
+	assert.equal(pageOf("- | a |\n  -"), "<ul><li><h2>| a |</h2></li></ul>");
+});
+
 test("a cell holds text, whatever it starts with", () => {
 	assert.equal(
 		pageOf("| a | b |\n|---|:-:|\n| 2. Test | - |\n| - none | # 1 |\n| --- | *c* -1 |"),
@@ -734,20 +1036,6 @@ test("a cell holds text, whatever it starts with", () => {
 	const cells = ["1)", "2.", "#", "***", "```", "~~~", "+", "---", "- - -"];
 	const rows = cells.map((cell) => `|${cell}|x|\n`).join("");
 	assert.equal(pageOf(`|a|b|\n|-|-|\n${rows}`), table(["a", "b"], ...cells.map((cell) => [cell, "x"])));
-});
-
-test("a line of a formula in a quote is not a quote in that quote", () => {
-	assert.equal(
-		pageOf("> $$x\n> > 0$$ a\n> > \t`b` %% c %%"),
-		`<blockquote>${mathsBlock("x\n> 0")}<p>a</p><blockquote>${code("`b` %% c %%")}</blockquote></blockquote>`,
-	);
-});
-
-test("two prices with dollar signs in a quote do not make a formula of the text between them", () => {
-	assert.equal(
-		pageOf("> Lunch is $$ per head\n>\n> 1. Dinner is $$ per head\n>\n>     Booked %% ask first %% for six"),
-		"<blockquote><p>Lunch is $$ per head</p><ol><li><p>Dinner is $$ per head</p><p>Booked  for six</p></li></ol></blockquote>",
-	);
 });
 
 test("a table whose header has a cell too few is a table like any other", () => {
@@ -768,6 +1056,20 @@ test("the library says where a table starts, and Markdown where it ends", () => 
 	assert.equal(pageOf("a|b\n---\u00a0|---\nc|d"), "<p>a|b<br />---\u00a0|---<br />c|d</p>");
 	const list = `<ul><li><p>item</p>${table(["a"])}</li></ul>`;
 	assert.equal(pageOf("- item\n\n  | a |\n  |---|---|\n| b | c |"), `${list}<p>| b | c |</p>`);
+	assert.equal(
+		pageOf("| a |\n|---|---|\n| b | c |\n> [!note|x] [[Page|T]]\n> d"),
+		table(["a"], ["b", "c"]) + macro("note", undefined, `<p>${link("Page", "T")}</p><p>d</p>`),
+	);
+	assert.equal(
+		pageOf("| a |\n|---|---|\n| b | c |\n- see [[Page|T]]\n\n    d ![[img.png]]"),
+		`${table(["a"], ["b", "c"])}<ul><li><p>see ${link("Page", "T")}</p><p>d ${image("img.png")}</p></li></ul>`,
+	);
+	assert.equal(pageOf("| a |\n|---|---|\n## b | c"), `${table(["a"])}<h2>b | c</h2>`);
+	assert.equal(
+		pageOf("> | a |\n> |---|---|\n>\n> ```\n> x\n\ntext"),
+		`<blockquote>${table(["a"])}${code("x")}</blockquote><p>text</p>`,
+		"what follows is not inside the table",
+	);
 	const code4 = code("code | [[Page]]");
 	assert.equal(pageOf("| a |\n|---|---|\n| b | c |\n    code | [[Page]]"), table(["a"], ["b", "c"]) + code4);
 });
@@ -808,5 +1110,9 @@ test("a list keeps the tables, headings and rules in it", () => {
 			"<li><p>b</p><hr /><p>c</p></li></ol>",
 	);
 	assert.equal(pageOf("1. - - -\n\n   a"), "<ol><li><hr /><p>a</p></li></ol>");
+	assert.equal(
+		pageOf("1. a | b\n   --|--\n\n   # H\n2. |c|\n   |-|-|\n\n   > d"),
+		`<ol><li>${table(["a", "b"])}<h1>H</h1></li><li>${table(["c"])}<blockquote><p>d</p></blockquote></li></ol>`,
+	);
 	assert.equal(pageOf("- a\n  > # H\n\n  b"), "<ul><li><p>a</p><blockquote><h1>H</h1></blockquote><p>b</p></li></ul>");
 });

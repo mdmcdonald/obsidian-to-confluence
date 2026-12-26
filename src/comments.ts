@@ -10,8 +10,8 @@
  */
 import { containerEnd, containerPrefix, lineBefore } from "./markdownBlocks";
 import { literalRanges } from "./maskedMarkdown";
-import type { TextRange } from "./maths";
 import { INVISIBLE } from "./sentinels";
+import { changeRanges, type TextRange } from "./text";
 
 interface Comment extends TextRange {
 	/** Whether it has an end of its own. */
@@ -30,16 +30,11 @@ const CLOSING_MARKS = /^[*_~=]+(?:[\s.,;:!?)\]]|$)/;
  * Each line of a range stays in the lists and quotes that the first one is in.
  */
 function overwrite(text: string, ranges: readonly TextRange[], filler: string): string {
-	let out = "";
-	let next = 0;
-	for (const { start, end } of ranges) {
+	return changeRanges(text, ranges, (part, { start }) => {
 		const { length } = CONTAINERS.exec(lineBefore(text, start))![0];
 		const kept = new RegExp(`\\n[ \\t>]{0,${length}}|[^]`, "g");
-		out += text.slice(next, start);
-		out += text.slice(start, end).replace(kept, (piece) => (piece.startsWith("\n") ? piece : filler));
-		next = end;
-	}
-	return out + text.slice(next);
+		return part.replace(kept, (piece) => (piece.startsWith("\n") ? piece : filler));
+	});
 }
 
 /**

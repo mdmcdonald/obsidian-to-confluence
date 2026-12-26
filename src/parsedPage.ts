@@ -60,7 +60,7 @@ export function completePage(
 			}
 			const nested = nestedMarkdown(child);
 			if (nested === undefined) {
-				complete(child);
+				if (child.type !== "codeBlock") complete(child);
 				return [child];
 			}
 			const blocks: AdfNode = parseMarkdownToADF(nested, confluenceBaseUrl);

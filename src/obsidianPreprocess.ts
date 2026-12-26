@@ -12,14 +12,14 @@ import {
 	type PageLinks,
 	type ReportLink,
 } from "./linkSyntax";
-import { hasAddress, LINE_START } from "./markdownBlocks";
+import { hasAddress, LINE_START, textBlocks } from "./markdownBlocks";
 import { MaskedMarkdown, outsideCode } from "./maskedMarkdown";
 import { markMaths } from "./maths";
 import { wrapNestedBlocks } from "./nestedBlocks";
 import { plainText } from "./plainText";
 import { unwrapQuotes } from "./quoteBlocks";
 import { ADDRESS_END, INVISIBLE, readable } from "./sentinels";
-import { excerpt } from "./text";
+import { changeRanges, excerpt } from "./text";
 
 /**
  * The mark of a footnote's text. The library knows no footnotes, takes `[^1]: word`
@@ -59,6 +59,21 @@ const NOT_AN_IMAGE = /\\[^]|!(?=\[)/g;
 /** Three backticks that start no code block, because there are more in their line. Marks take those away. */
 const LITERAL_FENCE = new RegExp(`${LINE_START}(?=\`{3})`, "gm");
 
+const LEFTOVER_BACKTICK = /<[a-z][a-z0-9+.-]*:[^\s<>]*>|\\[^]|`/gi;
+
+/**
+ * The backticks that are left start no code. But a mark for block maths can join the paragraphs
+ * around it (see `needsGap` in markdownBlocks.ts), and the library would pair one before it with
+ * one after it. Those in a table stay, because the library finds the cells by them, and so do
+ * those in an address.
+ */
+function escapeBackticks(text: string): string {
+	if (!text.includes("`")) return text;
+	return changeRanges(text, textBlocks(text), (part, { kind }) =>
+		kind === "paragraph" ? part.replace(LEFTOVER_BACKTICK, (found) => (found === "`" ? "\\`" : found)) : part,
+	);
+}
+
 /** @param markdown the note's text without its frontmatter. */
 export function preprocessMarkdown(markdown: string, links: PageLinks, report: ReportLink): string {
 	// Comments go first, so that nothing in them is published or reported, and maths
@@ -80,7 +95,8 @@ export function preprocessMarkdown(markdown: string, links: PageLinks, report: R
 		resolveReferences(text, (piece) => note.reveal(piece)),
 		pass,
 	);
-	text = text
+	// After the links, because the name of a file can have a backtick too.
+	text = escapeBackticks(text)
 		.replace(NOT_AN_IMAGE, (found) => (found === "!" ? "!\\" : found))
 		.replace(NETWORK_PATH, `/${INVISIBLE}/`)
 		.replace(LITERAL_FENCE, INVISIBLE);
