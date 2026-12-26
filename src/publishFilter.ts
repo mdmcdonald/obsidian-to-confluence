@@ -6,8 +6,9 @@
  * they belong in one list, in the settings or in a file of the vault.
  */
 
-import { foldersAbove, isPathInFolder, relativeTo } from "./paths";
+import { asInVault, foldersAbove, isPathInFolder, relativeTo } from "./paths";
 import type { Frontmatter } from "./propertyLists";
+import { errorText, frontmatterBlock, noteBody, withUnixLines } from "./text";
 
 /** A compiled predicate: true when the (publish-folder-relative) path is excluded. */
 export type ExcludePredicate = (relativePath: string) => boolean;
@@ -53,6 +54,25 @@ function globToRegExpSource(glob: string): string {
 }
 
 /**
+ * What a line of a list has when it is not one pattern. Read as a pattern, it would leave out nothing,
+ * without a word. A name can look like that too, and then needs a "?" in place of the sign.
+ */
+const NOT_ONE_PATTERN = new RegExp(
+	[
+		/^(?:[-+•–—>]\s|exclude:|---$|\{|\[?")/, // the format of another list
+		/^'.*'$|^[“”„«‘’].*[“”»‘’]$|[,"]$/, // quotes around the pattern, or a comma after it
+		/\/\*{0,2}[,;|]|\/\s|\/\*\*\s+\S*\/|\.(?:md|canvas|base)\s*[,;|]|\.\w+,\s*[*!]|\{[^}]*,/, // two patterns
+		/[\p{Cc}\\]/u, // the backslash of a Windows path, or what YAML makes of one
+	]
+		.map(({ source }) => source)
+		.join("|"),
+	"u",
+);
+/** A line of a note that is an item of a list, a link or code. But "1. Inbox/" can be the name of a folder. */
+const NOT_PATTERN_IN_NOTE = /^[^\S\n]*(?:\*[^\S\n]|(?:\d+[.)][^\S\n]+)?(?:!?\[\[|!?\[[^\]\n]*\]\(|`+[^`\n]+`)).*/m;
+const CHARACTER_CLASS = /\[[^\]/"]+\]/g;
+
+/**
  * Compile a pattern list into a single predicate. Patterns are applied in
  * order and the LAST match wins, so a `!` negation after a broad exclusion
  * re-includes what it names. Matching is case-sensitive and uses POSIX
@@ -61,21 +81,25 @@ function globToRegExpSource(glob: string): string {
  * A pattern also matches a path when it matches one of the path's ancestor
  * directories, so a bare `_templates` excludes everything inside it.
  *
- * @returns the predicate, and the patterns it leaves out because they mean nothing.
+ * @returns the predicate, and the patterns it cannot read, which it leaves out.
  */
 export function compileExcludes(patterns: readonly string[]): { excludes: ExcludePredicate; invalid: string[] } {
 	const compiled: CompiledPattern[] = [];
 	const invalid: string[] = [];
 	for (const raw of patterns) {
-		const trimmed = raw.trim();
+		const trimmed = asInVault(raw);
 		if (!trimmed) continue;
 		const negated = trimmed.startsWith("!");
 		const body = negated ? trimmed.slice(1).trim() : trimmed;
 		if (!body) continue;
+		if (NOT_ONE_PATTERN.test(body.replace(CHARACTER_CLASS, "?"))) {
+			invalid.push(raw);
+			continue;
+		}
 		try {
 			compiled.push({ regex: new RegExp(globToRegExpSource(body)), negated });
 		} catch {
-			invalid.push(trimmed); // a range such as [z-a]
+			invalid.push(raw); // a range such as [z-a]
 		}
 	}
 
@@ -91,40 +115,89 @@ export function compileExcludes(patterns: readonly string[]): { excludes: Exclud
 }
 
 /** A pattern without quotes that YAML would take for a sign of its own, or for a number. */
-const BARE_PATTERN = /^([ \t]*-[ \t]+|exclude:[ \t]+)([*!].*?|\d+)(?=[ \t]*(?:[ \t]#.*)?$)/gm;
+const BARE_PATTERN = /^([ \t]*-[ \t]+|exclude:[ \t]+)(\*.*?|!(?!!).*?|\d+)(?=[ \t]*(?:[ \t]#.*)?$)/gm;
 
 /**
  * Read exclusion patterns out of a vault file.
  *
  * A file whose name ends in .yaml or .yml has them under its top-level key `exclude:`, as a list
- * or as a single text. In any other file every line is a pattern, and `#` starts a comment.
+ * or as a single text. In any other file every line is a pattern, and `#` starts a comment. The list
+ * in a note starts below the properties.
  *
- * Throws when a YAML file has no such list, or an entry that is not one pattern. Leaving that
- * out would publish what the file was written to hold back.
+ * Throws when a YAML file has no such list, or an entry that is not one text, and when a note
+ * has the list in another place or form. Leaving that out would publish what the file was
+ * written to hold back.
  *
  * @param readYaml throws when the text is not valid YAML.
  */
 export function parseExcludeFile(content: string, path: string, readYaml: (text: string) => unknown): string[] {
-	if (!/\.ya?ml$/i.test(path)) {
-		const lines = content.split(/\r\n?|\n/);
-		return lines.map(patternInLine).filter(Boolean);
+	const text = withUnixLines(content);
+	if (/\.md$/i.test(path)) return patternsInNote(text, readYaml);
+	if (!/\.ya?ml$/i.test(path)) return patternsInText(text);
+	try {
+		return patternsInYaml(text, readYaml);
+	} catch (error) {
+		throw new Error(
+			`${errorText(error)}. Write one "exclude:" list at the top level, and start each line in it with "- " and a pattern in quotes`,
+		);
 	}
+}
 
-	const file = readYaml(content.replace(BARE_PATTERN, (_, before, pattern) => before + JSON.stringify(pattern)));
-	if (typeof file !== "object" || file === null || !("exclude" in file)) {
-		throw new Error('it has no top-level "exclude:" list');
+function patternsInText(text: string): string[] {
+	return text.split("\n").map(patternInLine).filter(Boolean);
+}
+
+function patternsInNote(text: string, readYaml: (text: string) => unknown): string[] {
+	const problem = problemInProperties(frontmatterBlock(text), readYaml);
+	if (problem) {
+		throw new Error(`its properties cannot be used: ${problem}. Write each pattern on a line below the properties`);
 	}
-	const entries: unknown[] = [file.exclude ?? []].flat();
-	// Without the space after its dash, YAML takes a single entry for a text. It makes one
-	// entry of two lines when the dash or the comma between them is missing.
-	const isText = !Array.isArray(file.exclude);
-	const written = content.replace(/''/g, "'");
-	const isBroken = (entry: string) =>
-		(isText && entry.startsWith("-")) || (/\s/.test(entry) && !written.includes(entry));
-	return entries.map((entry) => {
-		if (typeof entry === "string" && entry !== "" && !isBroken(entry)) return entry;
-		const shown = entry === null || entry === "" ? "an empty entry" : JSON.stringify(entry);
-		throw new Error(`its "exclude:" list has ${shown} in place of a pattern. Put every pattern in quotes`);
+	const body = noteBody(text);
+	const notPattern = NOT_PATTERN_IN_NOTE.exec(body)?.[0];
+	if (notPattern === undefined) return patternsInText(body.replace(/^---[ \t]*$/gm, "")); // without its rules
+	throw new Error(
+		`it has ${JSON.stringify(notPattern.trim())} in place of a pattern. Write only the pattern on the line, or put it in quotes`,
+	);
+}
+
+/** Why a block is no properties, or which of them looks like the list of patterns. */
+function problemInProperties(block: string, readYaml: (text: string) => unknown): string | undefined {
+	try {
+		const properties = readYaml(block) ?? {};
+		if (typeof properties !== "object" || Array.isArray(properties)) return "they are no list of names and values";
+		const list = Object.entries(properties).find(
+			([name, value]) => /^exclu(?:de[ds]?|sions?)$/i.test(name) && typeof value !== "boolean",
+		);
+		return list && `"${list[0]}" looks like the list of patterns`;
+	} catch (error) {
+		return errorText(error);
+	}
+}
+
+function patternsInYaml(text: string, readYaml: (text: string) => unknown): string[] {
+	const withQuotes = text
+		.replace(BARE_PATTERN, (line: string, before: string, pattern: string) => {
+			const isAlias = text.includes(` &${pattern.slice(1)}`);
+			return pattern.length > 1 && isAlias ? line : before + JSON.stringify(pattern);
+		})
+		.replace(/\n---\s*$/, "\n"); // written like the properties of a note
+	const file = readYaml(withQuotes);
+	if (typeof file !== "object" || file === null || !("exclude" in file)) throw new Error("it has no such list");
+
+	const onOneLine = (part: string) => part.replace(/\s+/g, " ").trim();
+	const allOnOneLine = onOneLine(text);
+	const isPattern = (entry: string) => {
+		// Without the space after a dash, or the dash or comma between them, YAML makes one text of several lines.
+		if (entry === file.exclude && entry.startsWith("-")) return false;
+		const line = entry.replace(/\n+$/, ""); // YAML ends a text after "exclude: >" with one
+		if (text.includes(line)) return true;
+		// "Work\_drafts" and "\templates" in quotes have such a character in place of the backslash.
+		return !/[\p{Cc}\p{Zl}\p{Zp}\u00a0]/u.test(line) && !allOnOneLine.includes(onOneLine(line));
+	};
+	return [file.exclude ?? []].flat().map((entry: unknown) => {
+		if (entry === null || entry === "") throw new Error("the list has an empty entry");
+		if (typeof entry === "string" && isPattern(entry)) return entry;
+		throw new Error(`the list has ${JSON.stringify(entry)} in place of a pattern`);
 	});
 }
 

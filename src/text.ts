@@ -30,15 +30,35 @@ export function stringList(value: unknown): string[] {
 		.filter(Boolean);
 }
 
+/** A text in which every line ends in a line feed. */
+export function withUnixLines(raw: string): string {
+	return raw.replace(/\r\n?/g, "\n");
+}
+
+/**
+ * The block of properties at the start of a note, which can be empty, and the YAML in it. For Obsidian,
+ * dashes with a space after them are a rule. What is below them only counts here when it is more than
+ * comments, because it can be the author's `connie-publish: false`.
+ */
+function blockAtTop(text: string): { block: string; yaml: string } {
+	const [block = "", space = "", yaml = ""] = /^---([\t ]*)\n([^]*?\n)??---[\t ]*(?:\n|$)/.exec(text) ?? [];
+	const isRule = space !== "" && !/^[\t ]*[^\s#]/m.test(yaml);
+	return isRule ? { block: "", yaml: "" } : { block, yaml };
+}
+
 /**
  * A note's text without its frontmatter, with Unix line endings and no blank
  * lines at the start. Every rule that reads a note's text works on this, so none
  * of them can mistake frontmatter for content.
  */
 export function noteBody(raw: string): string {
-	const text = raw.replace(/\r\n?/g, "\n");
-	const frontmatter = /^---[\t ]*\n(?:[\s\S]*?\n)?---[\t ]*(?:\n|$)/.exec(text);
-	return text.slice(frontmatter?.[0].length ?? 0).replace(/^(?:[\t ]*\n)+/, "");
+	const text = withUnixLines(raw);
+	return text.slice(blockAtTop(text).block.length).replace(/^(?:[\t ]*\n)+/, "");
+}
+
+/** The YAML in the block that noteBody leaves out. */
+export function frontmatterBlock(raw: string): string {
+	return blockAtTop(withUnixLines(raw)).yaml;
 }
 
 /** What went wrong, for the person who has to act on it. */

@@ -93,8 +93,11 @@ A note is published when it is in **Folder to publish** and nothing below leaves
 
 - **Exclusion patterns** and **Exclusion list file** leave notes out by path. The patterns work
   like those of `.gitignore`: `_drafts/` matches at any depth, `/archive/**` only at the top of
-  the publish folder, and `!/archive/keep/**` brings notes back. They do not stop a file from being
-  attached to a published note that links to it.
+  the publish folder, and `!/archive/keep/**` brings notes back. Write a single note with its `.md`,
+  such as `/Budget.md`. The patterns do not stop a file from being attached to a published note that
+  links to it. The list file has one pattern on each line. In a note, the list starts below the
+  properties. If the name of the file ends in `.yaml`, it has a list called `exclude:` instead, with
+  every pattern in quotes. Nothing is published while a line cannot be read.
 - `connie-publish: false` in a note leaves it out. So do `no` and `off`.
 - `connie-publish: true` publishes a note, even one outside the folder or matched by a pattern.
 
@@ -147,7 +150,7 @@ The plugin never overwrites these pages. It reports the note instead:
   (**Remove a first heading that repeats the title**). A heading that says more, or that has a link
   or an image in it, stays.
 - Titles are unique in a Confluence space. Notes that share one get a short code, and folders
-  that share one get the name of their parent folder in front, or a short code when that is not
+  that share one get the title of the folder above in front, or a short code when that is not
   enough.
 - **Publish the root landing note into the parent page** writes the landing note of the folder
   where the tree starts into the parent page itself.

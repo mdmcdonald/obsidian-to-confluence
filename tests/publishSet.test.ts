@@ -28,6 +28,17 @@ test("the patterns in the settings and those in the list file are used together"
 	assert.deepEqual(h.dc.titles(), ["Home", "a"]);
 });
 
+test("a list in a published note still works when the plugin has written the page id into it", async () => {
+	const h = await startPlugin(
+		{ "Docs/a.md": "A", "Docs/list.md": "drafts/", "Docs/drafts/d.md": "D" },
+		{ excludeListFile: "Docs/list.md" },
+	);
+	await h.publish();
+	await h.publish();
+	assert.ok(h.frontmatter("Docs/list.md")?.["connie-page-id"]);
+	assert.deepEqual(h.dc.titles(), ["Home", "a", "list"]);
+});
+
 test("the enable and disable commands follow the list file when it changes", async () => {
 	const h = await startPlugin(
 		{ "Docs/_drafts/d.md": "D", "exclude.txt": "old/", "new.txt": "_drafts/" },
@@ -131,15 +142,37 @@ test("nothing is published when the exclusion list file cannot be used", async (
 });
 
 test("a pattern that cannot be read stops the publish, instead of letting its notes through", async () => {
+	const advice = "Only if a name itself has the special character, write ? in place of it";
 	const h = await startPlugin({ "Docs/a.md": "A", "Docs/drafts/d.md": "D" }, { excludeGlobs: ["[z-a]*", "drafts/"] });
-	await assert.rejects(h.publish(), /Exclusion patterns: \[z-a\]\* cannot be read\. Nothing was published/);
+	await assert.rejects(h.publish(), /Exclusion patterns: cannot read "\[z-a\]\*" .*\. Nothing was published/);
 	assert.deepEqual(h.dc.titles(), ["Home"]);
 	assert.deepEqual(
 		(await h.dryRun()).diagnostics.map(({ kind, subject, detail }) => [kind, subject, detail]),
-		[["setting-unusable", "Exclusion patterns", "[z-a]* cannot be read"]],
+		[
+			[
+				"setting-unusable",
+				"Exclusion patterns",
+				`cannot read "[z-a]*" as a pattern, such as drafts/ or *.md. ${advice}`,
+			],
+		],
 	);
 	// Which notes are published decides titles and folders, also for one note.
 	await assert.rejects(h.publish("Docs/a.md"), /Nothing was published/);
+
+	h.write("Lists/exclude.md", "- drafts/\n- old/");
+	await h.configure({ excludeGlobs: ["drafts/"], excludeListFile: "Lists/exclude.md" });
+	await assert.rejects(h.publish(), /list file Lists\/exclude\.md: cannot read "- drafts\/", "- old\/" as a pattern/);
+	await h.configure({ excludeGlobs: ["Work\\drafts"] });
+	await assert.rejects(
+		h.publish(),
+		/cannot read "Work\\\\drafts" as a pattern, .* Write \/ in place of \\\. If it stands before/,
+	);
+	await h.configure({ excludeGlobs: ["- a/"] });
+	await assert.rejects(
+		h.publish(),
+		/Exclusion patterns: cannot read "- a\/" as a pattern/,
+		"only the line in the settings",
+	);
 });
 
 test("a note that cannot be read is held back, and the others are published", async () => {
@@ -249,9 +282,10 @@ test("the dry run lists notes that override an exclusion", async () => {
 			"Docs/off.md": { frontmatter: { "connie-publish": false } },
 			"Templates/off.md": { frontmatter: { "connie-publish": false } },
 		},
-		{ excludeGlobs: ["# drafts", "_drafts/"] },
+		{ excludeGlobs: ["# drafts/ and such", "_drafts/"] },
 	);
 	const result = await h.dryRun();
+	assert.deepEqual(problemsOf(result), []);
 	assert.deepEqual(result.overruledExclusions, ["Docs/_drafts/kept.md"]);
 	assert.equal(result.counts.excludedByPattern, 1);
 	assert.equal(result.counts.optedOut, 1, "notes outside the publish folder are not counted");

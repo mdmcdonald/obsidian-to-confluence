@@ -143,16 +143,22 @@
   otherwise exclude.
 * A note that is outside "Folder to publish" and has no `connie-publish: true` is no longer
   published. Its page is left alone, not reported or trashed.
-* Publish nothing when the exclusion list file is missing or cannot be read, or when a pattern
-  makes no sense, such as `[z-a]*`. Before, the notes that it should have left out were
-  published.
-* The same goes for a YAML exclusion list that is not valid YAML, or that has an entry which is not one
-  pattern, such as `-drafts/` without the space or `"drafts/` without its second quote. Before, some or
-  all of such a list was left out without a word, and the notes that it was to hold back were published.
-  The list is read with Obsidian's own YAML parser now. A pattern that starts with `[` needs quotes, and
-  so does one that starts with `*` or `!` in a list in square brackets.
-* A `#` or a doubled apostrophe in a quoted pattern of the list file, such as `"Team #1/"`, is read as
-  part of the pattern.
+* Publish nothing when the exclusion list file is missing or cannot be read, or when a line in it or
+  in **Exclusion patterns** is not one pattern. Before, the notes that it should have left out were
+  published without a word. Examples are `[z-a]*`, `drafts/, old/`, `drafts/** old/**`, `"drafts/`
+  without its second quote, `drafts\`, and `- drafts/` in a file that is not YAML. In a note, so are
+  `* drafts/`, a link such as `[[drafts]]`, a pattern in backticks, and a list between the lines of dashes
+  at its top.
+* The same goes for a YAML exclusion list that is not valid YAML, or that breaks off, as at `-drafts/`
+  without the space. The list is read with Obsidian's own YAML parser now. Put a pattern in quotes when
+  it starts with a sign such as `[`, `@`, `%`, `&`, `|` or a backtick, and always when the list itself is in
+  square brackets.
+* A `#` in a quoted pattern of the list file, such as `"Team #1/"`, is read as part of the pattern. So is
+  a doubled apostrophe in a YAML list.
+* Accents and no-break spaces in a pattern and in "Folder to publish" match, however they were typed or
+  copied.
+* Two lines of dashes at the top with nothing between them are an empty block, as in Obsidian. The text
+  below them, down to the next line of dashes, was missing from the page until the second publish.
 * Keep a note published when its page was deleted in Confluence. Before, it was set to
   `connie-publish: false`. The page is created again.
 * Leave a note out when its `connie-publish: false` is added while a publish runs, also when there is a
