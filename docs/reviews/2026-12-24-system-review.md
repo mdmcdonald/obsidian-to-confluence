@@ -91,7 +91,7 @@ Of 20 facts, 13 hold as written and 7 are amended, one of them because of a wron
 
 1. Create `quality-criteria.md` with the four candidates.
 2. Put a corpus check into the repository, with the folder as an argument, so that criteria two and three can be checked. It would replace the temporary scripts.
-3. Take private names out of `docs/navigation-publishing-spec.md`. This repository is public, and since `bd5b602` the document names the owner's vault, its folders and its governance files. The history would keep them.
+3. Take private names out of `docs/navigation-publishing-spec.md`. This repository is public. Done: the document has had invented examples since 24 December 2026, and the history since 27 December 2026, when it was rewritten.
 4. Write `GLOSSARY.md` from the present code, and point `AGENTS.md` to it alone.
 5. Delete three memories, trim one and correct one, as listed above.
 6. Correct one sentence in the decision on marks.
