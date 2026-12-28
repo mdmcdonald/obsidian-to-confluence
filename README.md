@@ -31,17 +31,15 @@ and [REST examples](https://developer.atlassian.com/server/confluence/confluence
 
 ## Installation
 
-This fork has no releases, so install it from the repository. Do not use BRAT or the releases
-of `aaronsb/obsidian-to-confluence`: they install the original plugin, which behaves
-differently.
+Install it from the [releases of this fork](https://github.com/mdmcdonald/obsidian-to-confluence/releases).
+Those of `aaronsb/obsidian-to-confluence` are the original plugin, which behaves differently.
 
-1. Copy `main.js` and `manifest.json` from this repository into
-   `.obsidian/plugins/confluence-integration/` in the vault. Both are kept up to date on
-   `main`, so there is nothing to build.
+1. Download `main.js` and `manifest.json` from the latest release into
+   `.obsidian/plugins/confluence-integration/` in the vault.
 2. In Obsidian, open **Settings → Community plugins** and enable **Confluence Integration**.
 
-To update, copy the two files again and restart Obsidian. Read [CHANGELOG.md](CHANGELOG.md)
-first: an update can make the next publish send every page again.
+To update, replace the two files with those of the new release and restart Obsidian. Read
+[CHANGELOG.md](CHANGELOG.md) first: an update can make the next publish send every page again.
 
 ## Set up the connection
 

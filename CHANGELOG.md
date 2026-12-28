@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [6.0.0](https://github.com/mdmcdonald/obsidian-to-confluence/releases/tag/6.0.0) (2026-12-28)
+
 ### After you update
 
 * **If you signed in with a username and password**, make a Personal Access Token in your Confluence
